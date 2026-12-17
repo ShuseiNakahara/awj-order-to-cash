@@ -1,53 +1,9 @@
 -- =============================================================================
--- Minimal master data for local development and tests.
--- The full-volume master data (≈1,500 customers, ≈3,000 SKUs) is created by the
--- simulator through the API (API-first), not by SQL.
--- Product taxonomy follows AdventureWorks Production.ProductCategory /
--- ProductSubcategory, plus a NUTRITION category to exercise the reduced tax rate.
+-- Small hand-written sample (3 customers, 6 products) used by the SQL smoke
+-- test. Requires bootstrap_org.sql. Not needed when running the simulator.
 -- =============================================================================
 BEGIN;
 SET LOCAL app.principal = 'seed';
-
-INSERT INTO mdm.sales_territory (territory_code, name, territory_group) VALUES
-  ('JP',      '国内営業本部', '国内'),
-  ('OVERSEAS','海外営業部',   '海外');
-INSERT INTO mdm.sales_territory (territory_code, name, territory_group, parent_territory_id)
-SELECT c, n, '国内', (SELECT sales_territory_id FROM mdm.sales_territory WHERE territory_code = 'JP')
-FROM (VALUES ('JP-EAST','東日本営業部'), ('JP-CENTRAL','中部営業部'), ('JP-WEST','西日本営業部')) v(c, n);
-INSERT INTO mdm.sales_territory (territory_code, name, territory_group, parent_territory_id)
-SELECT 'APAC', 'アジア太平洋', '海外', sales_territory_id FROM mdm.sales_territory WHERE territory_code = 'OVERSEAS';
-
-INSERT INTO mdm.employee (employee_code, family_name, given_name, email, department, job_title, hire_date) VALUES
-  ('E0001', '山田', '太郎', 'e0001@awj.example', '営業本部', '営業本部長', '2005-04-01'),
-  ('E0101', '佐藤', '花子', 'e0101@awj.example', '東日本営業部', '営業担当', '2015-04-01'),
-  ('E0201', '鈴木', '一郎', 'e0201@awj.example', '西日本営業部', '営業担当', '2018-04-01');
-UPDATE mdm.employee SET manager_employee_id = (SELECT employee_id FROM mdm.employee WHERE employee_code = 'E0001')
-WHERE employee_code <> 'E0001';
-
-INSERT INTO mdm.sales_territory_assignment (employee_id, sales_territory_id, valid_from, annual_quota_jpy)
-SELECT e.employee_id, t.sales_territory_id, '2026-04-01', 1500000000
-FROM (VALUES ('E0101','JP-EAST'), ('E0201','JP-WEST')) v(e, t)
-JOIN mdm.employee e ON e.employee_code = v.e
-JOIN mdm.sales_territory t ON t.territory_code = v.t;
-
-INSERT INTO mdm.warehouse (warehouse_code, name, country_code, region_code) VALUES
-  ('WH-KANTO', '関東物流センター (埼玉)', 'JP', '11'),
-  ('WH-KANSAI','関西物流センター (大阪)', 'JP', '27');
-
-INSERT INTO mdm.product_category (category_code, name, name_en) VALUES
-  ('BIKES','完成車','Bikes'), ('COMPONENTS','パーツ','Components'),
-  ('CLOTHING','ウェア','Clothing'), ('ACCESSORIES','アクセサリー','Accessories'),
-  ('NUTRITION','補給食','Nutrition');
-
-INSERT INTO mdm.product_subcategory (subcategory_code, product_category_id, name, name_en)
-SELECT s, c.product_category_id, n, ne
-FROM (VALUES ('ROAD_BIKES','BIKES','ロードバイク','Road Bikes'),
-             ('MOUNTAIN_BIKES','BIKES','マウンテンバイク','Mountain Bikes'),
-             ('HANDLEBARS','COMPONENTS','ハンドルバー','Handlebars'),
-             ('JERSEYS','CLOTHING','ジャージ','Jerseys'),
-             ('HELMETS','ACCESSORIES','ヘルメット','Helmets'),
-             ('ENERGY_GELS','NUTRITION','エナジージェル','Energy Gels')) v(s, cat, n, ne)
-JOIN mdm.product_category c ON c.category_code = v.cat;
 
 INSERT INTO mdm.product (sku, jan_code, name, name_en, product_subcategory_id, product_line, color, size,
                          uom_code, tax_category_code, list_price_jpy, standard_cost_jpy, sell_start_date)
@@ -64,11 +20,6 @@ JOIN mdm.product_subcategory s ON s.subcategory_code = v.sub;
 
 INSERT INTO mdm.product_cost_history (product_id, valid_from, standard_cost_jpy)
 SELECT product_id, '2024-04-01', standard_cost_jpy FROM mdm.product;
-
-INSERT INTO mdm.price_list (price_list_code, name, currency_code) VALUES
-  ('PL-JP-DEALER', '国内専門店向け', 'JPY'),
-  ('PL-JP-MASS',   '国内量販店向け', 'JPY'),
-  ('PL-US-DIST',   '海外代理店向け (USD)', 'USD');
 
 -- 仕切率: dealers 65%, mass retailers 60% of list price; FY2026 price revision on 2026-04-01.
 INSERT INTO mdm.price_list_item (price_list_id, product_id, valid_from, valid_to, unit_price)

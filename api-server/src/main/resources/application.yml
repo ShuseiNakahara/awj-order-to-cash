@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: o2c-api
+  datasource:
+    url: ${O2C_DB_URL:jdbc:postgresql://localhost:5432/o2c}
+    username: ${O2C_DB_USER:o2c_app}
+    password: ${O2C_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${O2C_DB_POOL_SIZE:10}
+      connection-init-sql: SET TIME ZONE 'UTC'
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${O2C_OIDC_ISSUER:http://localhost:8180/realms/awj}
+          audiences: o2c-api
+  jackson:
+    default-property-inclusion: always
+
+server:
+  port: ${PORT:8080}
+  servlet:
+    context-path: /api/v1
+  shutdown: graceful
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+    base-path: /
+  endpoints:
+    web:
+      base-path: /actuator
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    correlation: "[%X{traceId:-}] "

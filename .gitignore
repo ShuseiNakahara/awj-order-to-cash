@@ -5,3 +5,6 @@
 __pycache__/
 target/
 build/
+.venv/
+*.egg-info/
+.pytest_cache/
