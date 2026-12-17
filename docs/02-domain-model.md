@@ -80,6 +80,7 @@ stateDiagram-v2
 | **インボイス制度** (適格請求書) | 消費税は **請求書ごと・税率ごとに 1 回だけ端数処理** する (`billing.invoice_tax_summary`)。明細ごとの税額の合計とは一致しない |
 | **軽減税率** | `ref.tax_rate` を有効期間つきで持つ。補給食カテゴリ (NUTRITION) が 8% |
 | **振込手数料の先方負担差引** | 消込に `application_type = 'BANK_FEE'` の行を立てる。現金を伴わずに請求残を減らす |
+| **赤伝の相殺** | 得意先は「請求額 − 赤伝」を 1 回で振り込む。消込で請求書に `INVOICE` (+)、赤伝に `CREDIT_MEMO` (赤伝と同じ符号の −) を立て、1 件の入金で両方を消す。入金 1 件ごとに `INVOICE + CREDIT_MEMO + ON_ACCOUNT = 入金額` が成り立つ |
 | **振込名義による名寄せ** | `mdm.customer_payer_alias`。一致しない入金は `UNIDENTIFIED` (未確認入金) |
 | **電子記録債権 (でんさい)** | `payment_method = 'ELECTRONIC_RECORD'` |
 | **赤伝** | `invoice_type = 'CREDIT_MEMO'` で金額は負。合計すれば純売上になる |

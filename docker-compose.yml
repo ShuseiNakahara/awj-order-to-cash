@@ -1,10 +1,10 @@
-# Local stack: PostgreSQL (logical WAL) + Flyway + Keycloak + Kafka + Debezium.
-# The API service is added once the implementation language is decided
-# (docs/adr/0001-implementation-language.md).
+# Local stack: PostgreSQL (logical WAL) + Flyway + Keycloak + O2C API + Kafka + Debezium,
+# and the transaction simulator under the "sim" profile.
 #
 #   cp .env.example .env    # then set real secrets
 #   docker compose up -d
 #   ./infra/debezium/register.sh
+#   docker compose --profile sim up -d simulator
 name: awj-o2c
 
 services:
@@ -52,15 +52,70 @@ services:
     volumes: ["./db/cdc:/cdc:ro"]
     entrypoint: ["sh", "-c", "psql -h postgres -U o2c_owner -d o2c -v ON_ERROR_STOP=1 -v cdc_password=\"$$CDC_PASSWORD\" -f /cdc/01_logical_replication.sql"]
 
+  db-bootstrap:
+    image: postgres:16
+    depends_on: { flyway: { condition: service_completed_successfully } }
+    environment:
+      PGHOST: postgres
+      PGUSER: o2c_owner
+      PGDATABASE: o2c
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set in .env}
+      READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:?set in .env}
+    volumes: ["./db/roles:/roles:ro", "./db/seed:/seed:ro"]
+    # roles every time (idempotent); the organisation bootstrap only into an empty database
+    entrypoint: ["sh", "-c", "psql -v ON_ERROR_STOP=1 -v app_password=\"$$APP_DB_PASSWORD\" -v readonly_password=\"$$READONLY_DB_PASSWORD\" -f /roles/01_app_roles.sql && if [ \"$$(psql -tAc 'SELECT count(*) FROM mdm.sales_territory')\" = 0 ]; then psql -v ON_ERROR_STOP=1 -f /seed/bootstrap_org.sql; fi"]
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
     command: ["start-dev", "--import-realm", "--http-port=8180"]
     environment:
+      # tokens always carry iss=http://localhost:8180/realms/awj, whichever network they were requested from
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in .env}
-      SIMULATOR_CLIENT_SECRET: ${SIMULATOR_CLIENT_SECRET:?set in .env}
+      SIM_MASTER_SECRET: ${SIM_MASTER_SECRET:?set in .env}
+      SIM_SALES_DESK_SECRET: ${SIM_SALES_DESK_SECRET:?set in .env}
+      SIM_CREDIT_DESK_SECRET: ${SIM_CREDIT_DESK_SECRET:?set in .env}
+      SIM_WAREHOUSE_SECRET: ${SIM_WAREHOUSE_SECRET:?set in .env}
+      SIM_BILLING_SECRET: ${SIM_BILLING_SECRET:?set in .env}
+      SIM_AR_SECRET: ${SIM_AR_SECRET:?set in .env}
+      SIM_FINANCE_SECRET: ${SIM_FINANCE_SECRET:?set in .env}
     ports: ["8180:8180"]
     volumes: ["./infra/keycloak:/opt/keycloak/data/import:ro"]
+
+  api:
+    build: { context: ., dockerfile: api-server/Dockerfile }
+    depends_on:
+      db-bootstrap: { condition: service_completed_successfully }
+      keycloak: { condition: service_started }
+    environment:
+      O2C_DB_URL: jdbc:postgresql://postgres:5432/o2c
+      O2C_DB_USER: o2c_app
+      O2C_DB_PASSWORD: ${APP_DB_PASSWORD}
+      O2C_OIDC_ISSUER: http://localhost:8180/realms/awj
+      # keys are fetched inside the network; the issuer claim is still checked against O2C_OIDC_ISSUER
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8180/realms/awj/protocol/openid-connect/certs
+    ports: ["8080:8080", "8081:8081"]
+
+  simulator:
+    profiles: [sim]
+    build: { context: ./simulator }
+    depends_on: [api]
+    environment:
+      O2C_API_URL: http://api:8080/api/v1
+      O2C_TOKEN_URL: http://keycloak:8180/realms/awj/protocol/openid-connect/token
+      SIM_START: ${SIM_START:-2025-04-01}
+      SIM_SCALE: ${SIM_SCALE:-0.01}
+      SIM_MASTER_SECRET: ${SIM_MASTER_SECRET}
+      SIM_SALES_DESK_SECRET: ${SIM_SALES_DESK_SECRET}
+      SIM_CREDIT_DESK_SECRET: ${SIM_CREDIT_DESK_SECRET}
+      SIM_WAREHOUSE_SECRET: ${SIM_WAREHOUSE_SECRET}
+      SIM_BILLING_SECRET: ${SIM_BILLING_SECRET}
+      SIM_AR_SECRET: ${SIM_AR_SECRET}
+      SIM_FINANCE_SECRET: ${SIM_FINANCE_SECRET}
+    volumes: [simstate:/state]
 
   kafka:
     image: apache/kafka:3.9.0
@@ -93,3 +148,4 @@ services:
 
 volumes:
   pgdata:
+  simstate:

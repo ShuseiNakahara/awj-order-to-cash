@@ -1471,7 +1471,12 @@ components:
       required: [applicationType, appliedAmount, appliedDate]
       properties:
         invoiceNumber: {type: [string, 'null']}
-        applicationType: {type: string, enum: [INVOICE, BANK_FEE, WRITE_OFF, ON_ACCOUNT]}
+        applicationType:
+          type: string
+          enum: [INVOICE, CREDIT_MEMO, BANK_FEE, WRITE_OFF, ON_ACCOUNT]
+          description: >-
+            CREDIT_MEMO nets an issued credit memo (赤伝) against this payment: give the credit used as a
+            positive appliedAmount; it is recorded with the credit memo's (negative) sign.
         appliedAmount: {$ref: '#/components/schemas/Money'}
         appliedDate: {type: string, format: date}
         reversesApplicationId: {type: [integer, 'null']}

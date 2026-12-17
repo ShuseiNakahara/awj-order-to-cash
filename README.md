@@ -18,12 +18,11 @@
 | 設計ドキュメント (`docs/`) | ✅ |
 | DB スキーマ (`db/migration/`, Flyway 形式) | ✅ PostgreSQL 16 で検証済み |
 | CDC 設定 (`db/cdc/`, `infra/debezium/`) | ✅ 論理デコーディングは確認済み。Debezium は未実行 |
-| 開発用マスタデータとスモークテスト | ✅ 受注から消込まで通過 |
-| OpenAPI 契約 (`api/openapi.yaml`) | ✅ OpenAPI 3.1 の仕様検証を通過 |
-| Keycloak の realm (`infra/keycloak/`) | ✅ 定義のみ。未起動 |
-| docker-compose | ⚠️ 構文チェックのみ。未起動 |
-| API の実装 | ⏸ 言語を議論中 (`docs/adr/0001-implementation-language.md`) |
-| 取引シミュレータ | ⏸ 設計のみ (`docs/06-simulator.md`) |
+| OpenAPI 契約 (`api/openapi.yaml`) | ✅ OpenAPI 3.1 の仕様検証を通過。全レスポンスを結合テストでスキーマ検証 |
+| API サーバー (`api-server/`, Java 21 / Spring Boot) | ✅ 結合テスト 11 件 (業務フロー、セキュリティ、契約) |
+| Keycloak の realm (`infra/keycloak/`) | ✅ Keycloak 26 で起動し、シミュレータのトークンで検証済み |
+| 取引シミュレータ (`simulator/`, Python) | ✅ ローカルの PostgreSQL + Keycloak + API で 20 か月分を生成して検証済み |
+| docker-compose | ⚠️ 構文と初期化 SQL のみ検証。Docker では未起動 |
 
 ## ドキュメント
 
@@ -36,6 +35,28 @@
 
 ## クイックスタート
 
+### スタック全体 (Docker)
+
+```bash
+cp .env.example .env
+```
+
+`.env` のパスワードとシークレットをすべて書き換えてから起動します。
+
+```bash
+docker compose up -d
+```
+
+```bash
+./infra/debezium/register.sh
+```
+
+取引シミュレータを起動します。初回は `SIM_START` の日付で初期設定を行い、昨日まで過去分を生成してから、実時間で取引を発生させ続けます。
+
+```bash
+docker compose --profile sim up -d simulator
+```
+
 ### DB だけを検証する (ローカルの PostgreSQL 16, wal_level=logical)
 
 ```bash
@@ -46,19 +67,17 @@ createdb o2c_test
 PGDATABASE=o2c_test ./scripts/test-db.sh
 ```
 
-### スタック全体 (Docker)
+### API の結合テスト (ローカルの PostgreSQL 16 が必要)
+
+テストは `o2c_it` データベースを作り直して使います。接続先は環境変数 `O2C_TEST_PG` (管理用 DB への JDBC URL。既定は `jdbc:postgresql://localhost:54329/postgres?user=postgres`) で変えられます。
 
 ```bash
-cp .env.example .env
+cd api-server && mvn test
 ```
 
-```bash
-docker compose up -d
-```
+### Docker を使わずに全体を動かす
 
-```bash
-./infra/debezium/register.sh
-```
+[docs/06-simulator.md の「ローカルでの実行」](docs/06-simulator.md#ローカルでの実行) を参照してください。
 
 ## 構成
 
@@ -66,8 +85,12 @@ docker compose up -d
 api/openapi.yaml            API 契約 (正)
 db/migration/V*.sql         スキーマ (Flyway)
 db/cdc/                     パブリケーションと CDC 用ロール (環境ごとに別管理)
-db/seed/dev_master.sql      開発用の最小マスタ
+db/roles/                   アプリ用・参照用の DB ロール (最小権限)
+db/seed/bootstrap_org.sql   組織マスタ (テリトリー、社員、倉庫、価格表、商品分類)。本番相当の初期データ
+db/seed/dev_sample.sql      開発用の最小サンプル (商品・得意先 数件)
 db/tests/smoke_o2c.sql      受注〜消込の E2E と、制約の否定テスト
+api-server/                 API サーバー (Java 21 / Spring Boot)
+simulator/                  取引シミュレータ (Python)
 infra/keycloak/             realm 定義
 infra/debezium/             CDC コネクタ / outbox コネクタ
 docs/                       設計書と ADR

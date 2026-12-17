@@ -200,6 +200,28 @@ class OrderToCashFlowIT extends IntegrationTestBase {
         assertThat(cm.get("invoiceType").asString()).isEqualTo("CREDIT_MEMO");
         assertThat(cm.get("totalAmount").asString()).isEqualTo("-6065.00");    // -5616 + trunc(-449.28)
         assertThat(cm.get("originalInvoiceNumber").asString()).isEqualTo(shipped.text("invoiceNumber"));
+
+        // ---- 赤伝相殺: the customer pays invoice minus credit memo; AR clears both from one receipt
+        Res rc = post(AR, "/receipts", map("receiptDate", "2026-10-09", "paymentMethod", "BANK_TRANSFER",
+            "bankAccountCode", "MAIN-001", "payerName", "ｶ) ﾃｽﾄﾘﾝｷﾞﾖｳ" + sfx, "currencyCode", "JPY", "amount", "9098"));
+        String rcNo = rc.text("receiptNumber");
+        Res tooMuchCredit = post(AR, "/receipts/" + rcNo + "/applications", map("applications", List.of(
+            map("invoiceNumber", cm.get("invoiceNumber").asString(), "applicationType", "CREDIT_MEMO", "appliedAmount", "6066",
+                "appliedDate", "2026-10-09"))));
+        assertThat(tooMuchCredit.status()).isEqualTo(422);
+        Res wrongDoc = post(AR, "/receipts/" + rcNo + "/applications", map("applications", List.of(
+            map("invoiceNumber", shipped.text("invoiceNumber"), "applicationType", "CREDIT_MEMO", "appliedAmount", "100",
+                "appliedDate", "2026-10-09"))));
+        assertThat(wrongDoc.status()).isEqualTo(422);
+        Res netted = post(AR, "/receipts/" + rcNo + "/applications", map("applications", List.of(
+            map("invoiceNumber", shipped.text("invoiceNumber"), "applicationType", "INVOICE", "appliedAmount", "15163",
+                "appliedDate", "2026-10-09"),
+            map("invoiceNumber", cm.get("invoiceNumber").asString(), "applicationType", "CREDIT_MEMO", "appliedAmount", "6065",
+                "appliedDate", "2026-10-09"))));
+        assertThat(netted.status()).as(netted.body().toString()).isEqualTo(201);
+        assertThat(netted.text("status")).isEqualTo("APPLIED");
+        assertThat(netted.body().get("applications").get(1).get("appliedAmount").asString()).isEqualTo("-6065.00");
+        assertThat(get(AR, "/receivables/open-items?customerCode=" + cust).body().get("items")).isEmpty();
     }
 
     @Test

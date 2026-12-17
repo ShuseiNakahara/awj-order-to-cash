@@ -31,7 +31,7 @@ public class ReceiptService {
                                @NotBlank String currencyCode, @NotBlank String amount) {}
 
     public record ApplicationInput(String invoiceNumber,
-                                   @NotBlank @Pattern(regexp = "INVOICE|BANK_FEE|WRITE_OFF|ON_ACCOUNT") String applicationType,
+                                   @NotBlank @Pattern(regexp = "INVOICE|CREDIT_MEMO|BANK_FEE|WRITE_OFF|ON_ACCOUNT") String applicationType,
                                    String appliedAmount, @NotNull LocalDate appliedDate, Long reversesApplicationId) {}
 
     public record ApplyInput(@NotEmpty List<@Valid ApplicationInput> applications) {}
@@ -245,14 +245,20 @@ public class ReceiptService {
                 if (inv.customerId() != h.customerId()) {
                     throw ApiException.unprocessable("customer-mismatch", "Invoice belongs to another customer");
                 }
-                if (!inv.status().equals("ISSUED") || !inv.type().equals("INVOICE")) {
-                    throw ApiException.unprocessable("not-applicable", "Only issued invoices can be settled");
+                boolean creditMemo = a.applicationType().equals("CREDIT_MEMO");
+                if (!inv.status().equals("ISSUED") || !inv.type().equals(creditMemo ? "CREDIT_MEMO" : "INVOICE")) {
+                    throw ApiException.unprocessable("not-applicable", creditMemo
+                        ? "CREDIT_MEMO applications settle issued credit memos only"
+                        : "Only issued invoices can be settled");
                 }
                 if (!inv.currency().equals(h.currency())) throw ApiException.unprocessable("currency", "Currency mismatch");
-                if (amount.compareTo(inv.open()) > 0) {
-                    throw ApiException.unprocessable("over-application", "Invoice " + a.invoiceNumber()
-                        + " has only " + inv.open().toPlainString() + " open");
+                // a credit memo's open amount is negative; the request states the credit used as a positive amount
+                BigDecimal open = creditMemo ? inv.open().negate() : inv.open();
+                if (amount.compareTo(open) > 0) {
+                    throw ApiException.unprocessable("over-application", (creditMemo ? "Credit memo " : "Invoice ")
+                        + a.invoiceNumber() + " has only " + open.toPlainString() + " open");
                 }
+                if (creditMemo) amount = amount.negate();
                 if (a.applicationType().equals("WRITE_OFF")
                     && amount.multiply(inv.rate()).compareTo(WRITE_OFF_LIMIT_JPY) > 0
                     && !p.hasAnyRole(Roles.FINANCE, Roles.ADMIN)) {
@@ -264,7 +270,7 @@ public class ReceiptService {
         }
         BigDecimal cash = jdbc.sql("""
                 SELECT COALESCE(sum(applied_amount), 0) FROM ar.receipt_application
-                WHERE receipt_id = :r AND application_type IN ('INVOICE', 'ON_ACCOUNT')
+                WHERE receipt_id = :r AND application_type IN ('INVOICE', 'CREDIT_MEMO', 'ON_ACCOUNT')
                 """).param("r", h.id()).query(BigDecimal.class).single();
         if (cash.compareTo(h.amount()) > 0) {
             throw ApiException.unprocessable("over-application", "Applications exceed the receipt amount");

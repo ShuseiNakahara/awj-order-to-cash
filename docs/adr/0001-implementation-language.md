@@ -1,7 +1,18 @@
 # ADR 0001: API の実装言語
 
-- 状態: **未決定 (議論待ち)**
+- 状態: **採択** — API は Java 21 / Spring Boot、シミュレータは Python
 - 日付: 2026-12-17
+
+## 決定
+
+**分離案** を採ります。
+
+- **API サーバー** (`api-server/`): Java 21 / Spring Boot 4.2。OAuth2 Resource Server、`@PreAuthorize`、`JdbcClient` (JPA は使わない。SQL をそのまま読めるようにするため)
+- **取引シミュレータ** (`simulator/`): Python 3.11 以上 / httpx。API のクライアントとしてのみ動き、DB には書き込まない
+
+両者のあいだにあるのは OpenAPI の契約だけです。シミュレータが API を業務部門ごとのクライアントで呼ぶので、シミュレータ自体が API の E2E テストになります。
+
+以下は、決定前の比較 (記録として残す)。
 
 ## 背景
 

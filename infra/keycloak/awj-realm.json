@@ -45,10 +45,6 @@
       {
         "name": "auditor",
         "description": "監査: 全データ参照のみ"
-      },
-      {
-        "name": "simulator",
-        "description": "取引シミュレータ (サービスアカウント)"
       }
     ]
   },
@@ -175,6 +171,90 @@
           }
         }
       ]
+    },
+    {
+      "name": "basic",
+      "description": "OpenID Connect scope for the subject (sub) claim",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "profile",
+      "description": "preferred_username and name; the API records preferred_username as the actor",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true",
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "full name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "roles",
+      "description": "Realm roles in realm_access.roles (mapped to ROLE_* by the API)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "claim.name": "realm_access.roles",
+            "multivalued": "true",
+            "jsonType.label": "String"
+          }
+        }
+      ]
     }
   ],
   "clients": [
@@ -208,8 +288,9 @@
         "oauth2.device.authorization.grant.enabled": "true"
       },
       "defaultClientScopes": [
-        "openid",
+        "basic",
         "profile",
+        "roles",
         "o2c-audience"
       ],
       "optionalClientScopes": [
@@ -229,42 +310,243 @@
       ]
     },
     {
-      "clientId": "o2c-simulator",
-      "name": "Transaction simulator",
+      "clientId": "sim-master",
+      "name": "商品マスタ管理 (シミュレータ)",
       "enabled": true,
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "${SIMULATOR_CLIENT_SECRET}",
+      "secret": "${SIM_MASTER_SECRET}",
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
       "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles",
+        "o2c-audience",
+        "masterdata.read",
+        "masterdata.write"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "client.secret.creation.time": "0"
+      }
+    },
+    {
+      "clientId": "sim-sales-desk",
+      "name": "営業管理デスク (シミュレータ)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SIM_SALES_DESK_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles",
         "o2c-audience",
         "masterdata.read",
         "masterdata.write",
         "orders.read",
         "orders.write",
         "orders.price_override",
+        "shipments.read"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "client.secret.creation.time": "0"
+      }
+    },
+    {
+      "clientId": "sim-credit-desk",
+      "name": "与信管理 (シミュレータ)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SIM_CREDIT_DESK_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles",
+        "o2c-audience",
+        "masterdata.read",
+        "masterdata.write",
+        "orders.read",
+        "orders.write",
         "credit.approve",
+        "receivables.read"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "client.secret.creation.time": "0"
+      }
+    },
+    {
+      "clientId": "sim-warehouse",
+      "name": "物流センター (シミュレータ)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SIM_WAREHOUSE_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles",
+        "o2c-audience",
+        "masterdata.read",
+        "orders.read",
         "shipments.read",
-        "shipments.write",
+        "shipments.write"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "client.secret.creation.time": "0"
+      }
+    },
+    {
+      "clientId": "sim-billing",
+      "name": "請求担当 (シミュレータ)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SIM_BILLING_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles",
+        "o2c-audience",
+        "masterdata.read",
         "billing.read",
-        "billing.run",
+        "billing.run"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "client.secret.creation.time": "0"
+      }
+    },
+    {
+      "clientId": "sim-ar",
+      "name": "入金消込担当 (シミュレータ)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SIM_AR_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles",
+        "o2c-audience",
+        "masterdata.read",
+        "billing.read",
         "receivables.read",
-        "receivables.write",
+        "receivables.write"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "client.secret.creation.time": "0"
+      }
+    },
+    {
+      "clientId": "sim-finance",
+      "name": "経理・決算 (シミュレータ)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SIM_FINANCE_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles",
+        "o2c-audience",
+        "masterdata.read",
+        "masterdata.write",
+        "receivables.read",
         "finance.close"
       ],
-      "optionalClientScopes": []
+      "optionalClientScopes": [],
+      "attributes": {
+        "client.secret.creation.time": "0"
+      }
     }
   ],
   "users": [
     {
-      "username": "service-account-o2c-simulator",
+      "username": "service-account-sim-master",
       "enabled": true,
-      "serviceAccountClientId": "o2c-simulator",
+      "serviceAccountClientId": "sim-master",
       "realmRoles": [
-        "simulator"
+        "o2c.admin"
+      ]
+    },
+    {
+      "username": "service-account-sim-sales-desk",
+      "enabled": true,
+      "serviceAccountClientId": "sim-sales-desk",
+      "realmRoles": [
+        "sales.manager"
+      ]
+    },
+    {
+      "username": "service-account-sim-credit-desk",
+      "enabled": true,
+      "serviceAccountClientId": "sim-credit-desk",
+      "realmRoles": [
+        "credit.controller"
+      ]
+    },
+    {
+      "username": "service-account-sim-warehouse",
+      "enabled": true,
+      "serviceAccountClientId": "sim-warehouse",
+      "realmRoles": [
+        "warehouse.operator"
+      ]
+    },
+    {
+      "username": "service-account-sim-billing",
+      "enabled": true,
+      "serviceAccountClientId": "sim-billing",
+      "realmRoles": [
+        "billing.clerk"
+      ]
+    },
+    {
+      "username": "service-account-sim-ar",
+      "enabled": true,
+      "serviceAccountClientId": "sim-ar",
+      "realmRoles": [
+        "ar.clerk"
+      ]
+    },
+    {
+      "username": "service-account-sim-finance",
+      "enabled": true,
+      "serviceAccountClientId": "sim-finance",
+      "realmRoles": [
+        "finance.controller"
       ]
     }
+  ],
+  "defaultDefaultClientScopes": [
+    "basic",
+    "profile",
+    "roles"
   ]
 }
