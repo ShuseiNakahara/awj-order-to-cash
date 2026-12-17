@@ -2,10 +2,19 @@
 
 ## AdventureWorks sample databases
 
-Parts of the data model (table structure, product taxonomy, sales territory and
-price history concepts) are derived from the AdventureWorks OLTP sample
-database published by Microsoft in https://github.com/microsoft/sql-server-samples,
-which is licensed under the MIT License:
+The following parts are derived from the AdventureWorks OLTP sample database
+published by Microsoft in https://github.com/microsoft/sql-server-samples:
+
+- the data model: table structure, sales territory, price and cost history
+  concepts (db/migration/; lineage in each migration's header comment)
+- the product taxonomy: the 37 product subcategories and their categories
+  (db/seed/bootstrap_org.sql)
+- product names, model families, colours, sizes and price levels
+  (simulator/o2csim/catalog.py, db/seed/dev_sample.sql), e.g. "Road-150",
+  "HL Road Handlebars", "AWC Logo Cap"; prices are converted to JPY and
+  adjusted, and SKUs and JAN codes are newly assigned
+
+AdventureWorks is licensed under the MIT License:
 
     Copyright (c) Microsoft Corporation.
 
@@ -27,7 +36,6 @@ which is licensed under the MIT License:
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
-Table-level lineage is documented in the header comment of each migration in
-db/migration/. "Adventure Works" is a fictitious company; "Adventure Works
+"Adventure Works" is a fictitious company; "Adventure Works
 Japan K.K." is likewise fictitious. All customer, employee and address data in
 this repository is synthetic.

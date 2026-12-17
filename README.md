@@ -95,3 +95,7 @@ infra/keycloak/             realm 定義
 infra/debezium/             CDC コネクタ / outbox コネクタ
 docs/                       設計書と ADR
 ```
+
+## ライセンス
+
+[MIT License](LICENSE)。AdventureWorks (MIT) から流用した部分と出典は [NOTICE.md](NOTICE.md) に記載しています。
