@@ -1,0 +1,7 @@
+.env
+*.log
+.idea/
+.vscode/
+__pycache__/
+target/
+build/

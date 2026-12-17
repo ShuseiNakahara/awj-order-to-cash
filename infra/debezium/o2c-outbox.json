@@ -1,0 +1,33 @@
+{
+  "name": "o2c-outbox",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "plugin.name": "pgoutput",
+    "publication.name": "o2c_outbox_pub",
+    "publication.autocreate.mode": "disabled",
+    "slot.name": "o2c_outbox",
+    "database.hostname": "postgres",
+    "database.port": "5432",
+    "database.user": "o2c_cdc",
+    "database.password": "${env:CDC_PASSWORD}",
+    "database.dbname": "o2c",
+    "topic.prefix": "awj.o2c.outbox",
+    "table.include.list": "integration.outbox_event",
+    "snapshot.mode": "no_data",
+    "tombstones.on.delete": "false",
+    "transforms": "outbox",
+    "transforms.outbox.type": "io.debezium.transforms.outbox.EventRouter",
+    "transforms.outbox.table.field.event.id": "event_id",
+    "transforms.outbox.table.field.event.key": "aggregate_id",
+    "transforms.outbox.table.field.event.type": "event_type",
+    "transforms.outbox.table.field.event.timestamp": "occurred_at",
+    "transforms.outbox.table.field.event.payload": "payload",
+    "transforms.outbox.route.by.field": "aggregate_type",
+    "transforms.outbox.route.topic.replacement": "awj.o2c.events.${routedByValue}",
+    "transforms.outbox.table.fields.additional.placement": "event_version:header:eventVersion,principal:header:principal,trace_id:header:traceId,business_date:header:businessDate",
+    "transforms.outbox.table.expand.json.payload": "true",
+    "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "false"
+  }
+}

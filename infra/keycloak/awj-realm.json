@@ -1,0 +1,270 @@
+{
+  "realm": "awj",
+  "enabled": true,
+  "displayName": "Adventure Works Japan",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(12) and notUsername and passwordHistory(5)",
+  "roles": {
+    "realm": [
+      {
+        "name": "o2c.admin",
+        "description": "全権限 (運用管理者)"
+      },
+      {
+        "name": "sales.rep",
+        "description": "営業担当: 担当テリトリーの得意先・受注のみ"
+      },
+      {
+        "name": "sales.manager",
+        "description": "営業管理職: 配下テリトリー全体"
+      },
+      {
+        "name": "credit.controller",
+        "description": "与信管理: 与信限度額の変更・与信保留の解除"
+      },
+      {
+        "name": "warehouse.operator",
+        "description": "物流: 出荷計画・出荷実績"
+      },
+      {
+        "name": "billing.clerk",
+        "description": "請求担当: 締め処理・請求書"
+      },
+      {
+        "name": "ar.clerk",
+        "description": "債権担当: 入金登録・消込"
+      },
+      {
+        "name": "finance.controller",
+        "description": "経理: 月次締め"
+      },
+      {
+        "name": "auditor",
+        "description": "監査: 全データ参照のみ"
+      },
+      {
+        "name": "simulator",
+        "description": "取引シミュレータ (サービスアカウント)"
+      }
+    ]
+  },
+  "clientScopes": [
+    {
+      "name": "masterdata.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "masterdata.write",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "orders.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "orders.write",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "orders.price_override",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "credit.approve",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "shipments.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "shipments.write",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "billing.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "billing.run",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "receivables.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "receivables.write",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "finance.close",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "o2c-audience",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "aud-o2c-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "o2c-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "o2c-api",
+      "name": "O2C API (resource server)",
+      "enabled": true,
+      "bearerOnly": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
+      "clientId": "o2c-web",
+      "name": "O2C Web UI / CLI (future)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "http://127.0.0.1:*/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:3000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "true"
+      },
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "o2c-audience"
+      ],
+      "optionalClientScopes": [
+        "masterdata.read",
+        "masterdata.write",
+        "orders.read",
+        "orders.write",
+        "orders.price_override",
+        "credit.approve",
+        "shipments.read",
+        "shipments.write",
+        "billing.read",
+        "billing.run",
+        "receivables.read",
+        "receivables.write",
+        "finance.close"
+      ]
+    },
+    {
+      "clientId": "o2c-simulator",
+      "name": "Transaction simulator",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SIMULATOR_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "o2c-audience",
+        "masterdata.read",
+        "masterdata.write",
+        "orders.read",
+        "orders.write",
+        "orders.price_override",
+        "credit.approve",
+        "shipments.read",
+        "shipments.write",
+        "billing.read",
+        "billing.run",
+        "receivables.read",
+        "receivables.write",
+        "finance.close"
+      ],
+      "optionalClientScopes": []
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-o2c-simulator",
+      "enabled": true,
+      "serviceAccountClientId": "o2c-simulator",
+      "realmRoles": [
+        "simulator"
+      ]
+    }
+  ]
+}

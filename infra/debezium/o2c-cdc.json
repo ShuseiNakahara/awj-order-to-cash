@@ -1,0 +1,26 @@
+{
+  "name": "o2c-cdc",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "plugin.name": "pgoutput",
+    "publication.name": "o2c_pub",
+    "publication.autocreate.mode": "disabled",
+    "slot.name": "o2c_cdc",
+    "database.hostname": "postgres",
+    "database.port": "5432",
+    "database.user": "o2c_cdc",
+    "database.password": "${env:CDC_PASSWORD}",
+    "database.dbname": "o2c",
+    "topic.prefix": "awj.o2c",
+    "schema.include.list": "ref,mdm,sales,fulfillment,billing,ar",
+    "decimal.handling.mode": "string",
+    "time.precision.mode": "adaptive_time_microseconds",
+    "tombstones.on.delete": "true",
+    "snapshot.mode": "initial",
+    "heartbeat.interval.ms": "10000",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "false",
+    "value.converter.schemas.enable": "false"
+  }
+}
