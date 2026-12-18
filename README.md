@@ -44,7 +44,7 @@ flowchart LR
 
 ## 現在の状態
 
-API とシミュレータは動作を確認済みです。Docker 構成は未起動です。
+Docker による全体構成で、取引の生成から Kafka への送信までの動作を確認済みです。
 
 | コンポーネント | 確認済み | 未確認 |
 | --- | --- | --- |
@@ -53,8 +53,8 @@ API とシミュレータは動作を確認済みです。Docker 構成は未起
 | API サーバー (`api-server/`) | 結合テスト 11 件 (業務フロー、セキュリティ、契約) | 負荷試験 |
 | 認証 (`infra/keycloak/`) | Keycloak 26 の起動、シミュレータのトークンによる API 実行 | 人間の利用者によるログイン (利用者は未登録) |
 | シミュレータ (`simulator/`) | 規模 0.01 での 20 か月分の生成 | 規模 1.0 |
-| CDC (`db/cdc/`, `infra/debezium/`) | PostgreSQL の論理デコーディング | Debezium と Kafka |
-| `docker-compose.yml` | 構文と初期化 SQL | コンテナの起動 |
+| CDC (`db/cdc/`, `infra/debezium/`) | 受注・請求書・消込の件数とドメインイベントの総数について、DB と Kafka の一致 | 長時間の連続稼働、障害からの復旧 |
+| `docker-compose.yml` | WSL2 上の Docker Desktop での全コンテナの起動 | 他の環境 |
 
 ## 実行方法
 
@@ -62,7 +62,7 @@ API とシミュレータは動作を確認済みです。Docker 構成は未起
 
 | 方法 | 対象 | 検証状況 |
 | --- | --- | --- |
-| A. Docker による全体構成 | CDC を含む全コンポーネント | 未起動。初回は設定の修正が必要となる可能性がある |
+| A. Docker による全体構成 (推奨) | CDC を含む全コンポーネント | 確認済み |
 | B. Docker を使用しない構成 | データベース、Keycloak、API、シミュレータ | 確認済み |
 | C. スキーマとテスト | データベース、API の結合テスト | 確認済み |
 
@@ -92,6 +92,12 @@ API とシミュレータは動作を確認済みです。Docker 構成は未起
 
    ```bash
    ./infra/debezium/register.sh
+   ```
+
+   登録の成功は、コネクタの正常稼働を保証しません。次のコマンドで、各コネクタの `connector` と `tasks` の `state` が `RUNNING` であることを確認します。
+
+   ```bash
+   curl "http://localhost:8083/connectors?expand=status"
    ```
 
 5. シミュレータを起動します。初回は `SIM_START` の日付を稼働開始日として前日までの取引を一括生成し、その後は実時間で取引を継続的に生成します。
