@@ -3,7 +3,7 @@
 --   * Domain schemas
 --   * Common trigger functions (audit columns / optimistic locking)
 --
--- Portability rules (see docs/05-platform-compatibility.md):
+-- Portability rules (see docs/platform-compatibility.md):
 --   * PostgreSQL 16 core only. No extensions are required.
 --   * No ENUM types: status columns are text + CHECK, so that CDC connectors
 --     and lakehouse sinks see plain strings, and values can be added without

@@ -1,63 +1,126 @@
 # AWJ Order-to-Cash — データエンジニアのための業務ソースシステム
 
-中堅企業 (売上 800〜5,000 億円) の典型的な基幹システムのうち、**受注〜入金 (Order-to-Cash)** を本番相当の品質で再現するプロジェクトです。架空企業は「アドベンチャーワークス・ジャパン株式会社」。データエンジニアが CDC・ストリーミング・ディメンショナルモデリング・データ品質を練習するための **ソースシステム** として使います。
+公開サンプルデータの多くは、過度に整理されています。受注と売上は 1 対 1 で対応し、入金額は請求額と一致し、得意先の担当部署は過去の時点でも現在の値で記録されています。
 
-## 原則
+実際の基幹システムでは、1 件の受注が複数回に分割して出荷され、他の受注と合算して月末に請求され、翌月に振込手数料を控除した金額で入金されます。「売上」として採用する時点と金額によって、集計結果は変動します。
 
-- **API ファースト**: すべての機能は `api/openapi.yaml` の契約が先にあり、GUI や CLI は後から追従する
-- **本番相当のセキュリティ**: OIDC (Keycloak)、スコープ × ロール × データ範囲による認可、全行に監査証跡
-- **下流のモデリングに意味のある設計**: 業務キー、時間の多義性、粒度の連鎖、SCD の題材、意図的に残した DQ の論点
-- **高度な取り込みに対応**: 増分抽出 API、論理レプリケーションによる CDC、transactional outbox
-- **移植性**: PostgreSQL 16 のコア機能のみ使う。Lakebase / Snowflake Postgres への移行を見据える
-- **ライセンスの遵守**: AdventureWorks (MIT) を流用し、出典を明記する (`NOTICE.md`)
+本リポジトリは、中堅企業 (売上 800〜5,000 億円) の基幹システムのうち、**受注〜入金 (Order-to-Cash)** を実行可能な形で再現します。架空の自転車卸売企業「アドベンチャーワークス・ジャパン株式会社」のデータベース、API、認証基盤、および取引を継続的に生成するシミュレータで構成します。CDC、ストリーミング、ディメンショナルモデリング、データ品質テストの **データソース** として利用できます。
+
+## 文書一覧と推奨順序
+
+全文書の通読は不要です。最初に [ドメインモデル](docs/domain-model.md) を参照してください。受注 1 件を入金まで追跡し、締め請求や消込などの用語を定義しています。他の文書は、この業務フローの理解を前提とします。
+
+| 目的 | 推奨順序 |
+| --- | --- |
+| データモデルの設計、SQL による分析 | [ドメインモデル](docs/domain-model.md) → [データエンジニアリング](docs/data-engineering.md) |
+| CDC・ストリーミングの検証 | ドメインモデル → [データ取得経路](docs/data-engineering.md#5-データ取得経路) → 本文書の「実行方法」 |
+| データの生成、量・期間の変更 | ドメインモデル → [取引シミュレータ](docs/simulator.md) |
+| API の利用、権限設計の確認 | ドメインモデル → [認証・認可](docs/security.md) → [`api/openapi.yaml`](api/openapi.yaml) |
+| Lakebase・Snowflake Postgres への移行 | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md) |
+| 題材と構成の選定理由の確認 | [コンセプト](docs/concept.md) → [ADR 0001: API の実装言語](docs/adr/0001-implementation-language.md) |
+
+## システム構成
+
+```mermaid
+flowchart LR
+  SIM["取引シミュレータ<br/>(Python)"] -->|HTTP| API["API サーバー<br/>(Java / Spring Boot)"]
+  KC["Keycloak"] -.->|トークン| SIM
+  API --> DB[("PostgreSQL 16")]
+  DB -->|論理レプリケーション| DBZ["Debezium"] --> K["Kafka"]
+  DB -->|SQL による増分抽出| DE["利用者のパイプライン"]
+  API -->|HTTP による増分抽出| DE
+  K --> DE
+```
+
+シミュレータは、データベースへの直接書込を実施しません。営業、倉庫、経理などの部門として API を実行し、業務ルールと権限の検証を通過した取引のみが記録されます。
+
+設計原則は次のとおりです。
+
+- **API ファースト**: 機能は最初に `api/openapi.yaml` の契約として定義し、GUI と CLI は後続で実装する
+- **本番相当のセキュリティ**: OIDC で認証し、スコープ、ロール、データ範囲の 3 層で認可する。業務データの各行に更新者を記録する
+- **下流工程を考慮した設計**: 業務キー、複数の日付、粒度の異なる明細、変化するマスタを保持する
+- **高度なデータ取得への対応**: API と SQL による増分抽出、行レベルの CDC、ドメインイベントを提供する
+- **移植性**: PostgreSQL 16 のコア機能のみを使用する
 
 ## 現在の状態
 
-| コンポーネント | 状態 |
-|---|---|
-| 設計ドキュメント (`docs/`) | ✅ |
-| DB スキーマ (`db/migration/`, Flyway 形式) | ✅ PostgreSQL 16 で検証済み |
-| CDC 設定 (`db/cdc/`, `infra/debezium/`) | ✅ 論理デコーディングは確認済み。Debezium は未実行 |
-| OpenAPI 契約 (`api/openapi.yaml`) | ✅ OpenAPI 3.1 の仕様検証を通過。全レスポンスを結合テストでスキーマ検証 |
-| API サーバー (`api-server/`, Java 21 / Spring Boot) | ✅ 結合テスト 11 件 (業務フロー、セキュリティ、契約) |
-| Keycloak の realm (`infra/keycloak/`) | ✅ Keycloak 26 で起動し、シミュレータのトークンで検証済み |
-| 取引シミュレータ (`simulator/`, Python) | ✅ ローカルの PostgreSQL + Keycloak + API で 20 か月分を生成して検証済み |
-| docker-compose | ⚠️ 構文と初期化 SQL のみ検証。Docker では未起動 |
+API とシミュレータは動作を確認済みです。Docker 構成は未起動です。
 
-## ドキュメント
+| コンポーネント | 確認済み | 未確認 |
+| --- | --- | --- |
+| DB スキーマ (`db/migration/`) | PostgreSQL 16 でのマイグレーションとスモークテスト | — |
+| API 契約 (`api/openapi.yaml`) | OpenAPI 3.1 の仕様検証、結合テストでのレスポンス検証 | — |
+| API サーバー (`api-server/`) | 結合テスト 11 件 (業務フロー、セキュリティ、契約) | 負荷試験 |
+| 認証 (`infra/keycloak/`) | Keycloak 26 の起動、シミュレータのトークンによる API 実行 | 人間の利用者によるログイン (利用者は未登録) |
+| シミュレータ (`simulator/`) | 規模 0.01 での 20 か月分の生成 | 規模 1.0 |
+| CDC (`db/cdc/`, `infra/debezium/`) | PostgreSQL の論理デコーディング | Debezium と Kafka |
+| `docker-compose.yml` | 構文と初期化 SQL | コンテナの起動 |
 
-1. [コンセプトとドメイン選定](docs/01-concept.md)
-2. [ドメインモデル (業務フロー、ER、状態遷移、日本の商習慣)](docs/02-domain-model.md)
-3. [下流のデータエンジニアリングを見据えた設計](docs/03-data-engineering.md)
-4. [認証・認可](docs/04-security.md)
-5. [プラットフォーム互換性](docs/05-platform-compatibility.md)
-6. [取引シミュレータ](docs/06-simulator.md)
+## 実行方法
 
-## クイックスタート
+実行方法は 3 種類です。
 
-### スタック全体 (Docker)
+| 方法 | 対象 | 検証状況 |
+| --- | --- | --- |
+| A. Docker による全体構成 | CDC を含む全コンポーネント | 未起動。初回は設定の修正が必要となる可能性がある |
+| B. Docker を使用しない構成 | データベース、Keycloak、API、シミュレータ | 確認済み |
+| C. スキーマとテスト | データベース、API の結合テスト | 確認済み |
+
+### A. Docker による全体構成
+
+前提条件は Docker と Docker Compose です。ポート 5432、8080、8081、8083、8180、29092 を使用します。
+
+1. 設定ファイルを作成し、`change-me` をすべて変更します。
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. データベース、Keycloak、API、Kafka、Debezium を起動します。
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. API の起動を確認します。正常時の応答は `"status":"UP"` を含みます。
+
+   ```bash
+   curl http://localhost:8081/actuator/health
+   ```
+
+4. CDC コネクタを登録します。接続エラーが発生した場合は、Kafka Connect の起動完了後に再実行します。
+
+   ```bash
+   ./infra/debezium/register.sh
+   ```
+
+5. シミュレータを起動します。初回は `SIM_START` の日付を稼働開始日として前日までの取引を一括生成し、その後は実時間で取引を継続的に生成します。
+
+   ```bash
+   docker compose --profile sim up -d simulator
+   ```
+
+6. 進捗を確認します。
+
+   ```bash
+   docker compose exec simulator o2csim --state /state/o2csim-state.json status
+   ```
+
+手順 4 は手順 5 より前に実行してください。ドメインイベントのコネクタは過去のスナップショットを取得しない設定であり、登録前に発生したイベントは Kafka に送信されません。
+
+生成結果は、次のコマンドで受注の状態別件数として確認できます。
 
 ```bash
-cp .env.example .env
+docker compose exec postgres psql -U o2c_owner -d o2c -c "SELECT status, count(*) FROM sales.sales_order GROUP BY status ORDER BY 2 DESC"
 ```
 
-`.env` のパスワードとシークレットをすべて書き換えてから起動します。
+### B. Docker を使用しない構成
 
-```bash
-docker compose up -d
-```
+前提条件は PostgreSQL 16、Java 21、Maven、Python 3.11 以上、Keycloak 26 です。手順は[取引シミュレータの「ローカル環境での実行」](docs/simulator.md#ローカル環境での実行)に記載しています。
 
-```bash
-./infra/debezium/register.sh
-```
+### C. スキーマとテスト
 
-取引シミュレータを起動します。初回は `SIM_START` の日付で初期設定を行い、昨日まで過去分を生成してから、実時間で取引を発生させ続けます。
-
-```bash
-docker compose --profile sim up -d simulator
-```
-
-### DB だけを検証する (ローカルの PostgreSQL 16, wal_level=logical)
+スキーマの検証には、ローカルの PostgreSQL 16 (`wal_level=logical`) が必要です。空のデータベースにマイグレーションとサンプルデータを適用し、受注 1 件を入金まで処理するスモークテストを実行します。
 
 ```bash
 createdb o2c_test
@@ -67,35 +130,31 @@ createdb o2c_test
 PGDATABASE=o2c_test ./scripts/test-db.sh
 ```
 
-### API の結合テスト (ローカルの PostgreSQL 16 が必要)
+成功時は、最後に `all assertions passed` を出力します。
 
-テストは `o2c_it` データベースを作り直して使います。接続先は環境変数 `O2C_TEST_PG` (管理用 DB への JDBC URL。既定は `jdbc:postgresql://localhost:54329/postgres?user=postgres`) で変えられます。
+API の結合テストは、`o2c_it` データベースを **実行のたびに削除して** 再作成します。接続先は環境変数 `O2C_TEST_PG` で変更できます (管理用 DB への JDBC URL。既定値は `jdbc:postgresql://localhost:54329/postgres?user=postgres`)。
 
 ```bash
-cd api-server && mvn test
+(cd api-server && mvn test)
 ```
 
-### Docker を使わずに全体を動かす
+## ディレクトリ構成
 
-[docs/06-simulator.md の「ローカルでの実行」](docs/06-simulator.md#ローカルでの実行) を参照してください。
-
-## 構成
-
-```
+```text
 api/openapi.yaml            API 契約 (正)
 db/migration/V*.sql         スキーマ (Flyway)
 db/cdc/                     パブリケーションと CDC 用ロール (環境ごとに別管理)
 db/roles/                   アプリ用・参照用の DB ロール (最小権限)
-db/seed/bootstrap_org.sql   組織マスタ (テリトリー、社員、倉庫、価格表、商品分類)。本番相当の初期データ
-db/seed/dev_sample.sql      開発用の最小サンプル (商品・得意先 数件)
-db/tests/smoke_o2c.sql      受注〜消込の E2E と、制約の否定テスト
+db/seed/bootstrap_org.sql   組織マスタ (テリトリー、社員、倉庫、価格表、商品分類)
+db/seed/dev_sample.sql      開発用の最小サンプル (少数の商品・得意先)
+db/tests/smoke_o2c.sql      受注〜消込の E2E テストと制約の否定テスト
 api-server/                 API サーバー (Java 21 / Spring Boot)
 simulator/                  取引シミュレータ (Python)
 infra/keycloak/             realm 定義
 infra/debezium/             CDC コネクタ / outbox コネクタ
-docs/                       設計書と ADR
+docs/                       設計文書と ADR
 ```
 
 ## ライセンス
 
-[MIT License](LICENSE)。AdventureWorks (MIT) から流用した部分と出典は [NOTICE.md](NOTICE.md) に記載しています。
+[MIT License](LICENSE) を適用します。AdventureWorks (MIT) から流用した部分と出典は [NOTICE.md](NOTICE.md) に記載しています。

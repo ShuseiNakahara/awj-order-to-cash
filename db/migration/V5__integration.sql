@@ -8,7 +8,7 @@
 -- Two ingestion paths are therefore available to downstream pipelines:
 --   1. Row-level CDC of all business tables  -> "what changed in the DB"
 --   2. Outbox domain events                  -> "what happened in the business"
--- They complement each other; see docs/03-data-engineering.md.
+-- They complement each other; see docs/data-engineering.md.
 -- =============================================================================
 
 CREATE TABLE integration.outbox_event (

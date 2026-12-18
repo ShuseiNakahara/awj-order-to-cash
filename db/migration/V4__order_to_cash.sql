@@ -6,7 +6,7 @@
 --     (AW has no shipment / invoice / receipt entities; those are new, modelled
 --      on typical Japanese mid-market ERP practice.)
 --
--- Grain and keys (see docs/03-data-engineering.md for the full matrix):
+-- Grain and keys (see docs/data-engineering.md for the full matrix):
 --   sales_order_line     one row per ordered product per order
 --   shipment_line        one row per order line per shipment  (partial shipments)
 --   invoice_line         one row per shipment line / return line per invoice
