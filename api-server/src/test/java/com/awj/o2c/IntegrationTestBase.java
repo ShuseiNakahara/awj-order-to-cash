@@ -68,6 +68,11 @@ public abstract class IntegrationTestBase {
         return ADMIN_URL.replace("/postgres?", "/" + DB + "?");
     }
 
+    /** The URL's user beats spring.datasource.username, so it must be overridden here (the last value wins). */
+    static String appUrl() {
+        return dbUrl() + "&user=o2c_app&password=test";
+    }
+
     private static void prepareDatabase() throws Exception {
         try (Connection c = DriverManager.getConnection(ADMIN_URL); Statement s = c.createStatement()) {
             s.execute("DROP DATABASE IF EXISTS " + DB + " WITH (FORCE)");
@@ -84,7 +89,7 @@ public abstract class IntegrationTestBase {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
-        r.add("spring.datasource.url", IntegrationTestBase::dbUrl);
+        r.add("spring.datasource.url", IntegrationTestBase::appUrl);
         r.add("spring.datasource.username", () -> "o2c_app");
         r.add("spring.datasource.password", () -> "test");
         r.add("spring.flyway.enabled", () -> "false");

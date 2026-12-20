@@ -67,8 +67,15 @@ class SecurityIT extends IntegrationTestBase {
     }
 
     @Test
+    void api_connectsAsLeastPrivilegeRole(@org.springframework.beans.factory.annotation.Autowired javax.sql.DataSource ds) throws Exception {
+        try (Connection db = ds.getConnection()) {
+            assertThat(db.getMetaData().getUserName()).isEqualTo("o2c_app");
+        }
+    }
+
+    @Test
     void appRole_cannotRewriteHistory() throws Exception {
-        try (Connection db = DriverManager.getConnection(dbUrl().replace("user=postgres", "user=o2c_app&password=test"))) {
+        try (Connection db = DriverManager.getConnection(appUrl())) {
             var ex = org.junit.jupiter.api.Assertions.assertThrows(java.sql.SQLException.class,
                 () -> db.createStatement().execute("DELETE FROM sales.sales_order_status_history"));
             assertThat(ex.getSQLState()).isEqualTo("42501");   // insufficient_privilege
