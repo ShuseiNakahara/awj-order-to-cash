@@ -8,3 +8,4 @@ build/
 .venv/
 *.egg-info/
 .pytest_cache/
+o2csim-state.*
