@@ -17,6 +17,7 @@
 | データの生成、量・期間の変更 | ドメインモデル → [取引シミュレータ](docs/simulator.md) |
 | API の利用、権限設計の確認 | ドメインモデル → [認証・認可](docs/security.md) → [`api/openapi.yaml`](api/openapi.yaml) |
 | Lakebase・Snowflake Postgres への移行 | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md) |
+| 用語の意味と英語の確認 | [用語集](docs/glossary.md) |
 | 題材と構成の選定理由の確認 | [コンセプト](docs/concept.md) → [ADR 0001: API の実装言語](docs/adr/0001-implementation-language.md) |
 
 ## システム構成
@@ -31,6 +32,8 @@ flowchart LR
   API -->|HTTP による増分抽出| DE
   K --> DE
 ```
+
+CDC、Debezium、Kafka などの用語の意味は、[用語集](docs/glossary.md)に記載しています。与信限度額の変更 1 件が届くまでの流れは、「[変更 1 件が Kafka に届くまで](docs/data-engineering.md#変更-1-件が-kafka-に届くまで)」で確認できます。
 
 シミュレータは、データベースへの直接書込を実施しません。営業、倉庫、経理などの部門として API を実行し、業務ルールと権限の検証を通過した取引のみが記録されます。
 
@@ -112,7 +115,7 @@ Docker による全体構成で、取引の生成から Kafka への送信まで
    docker compose exec simulator o2csim --state /state/o2csim-state.json status
    ```
 
-手順 4 は手順 5 より前に実行してください。ドメインイベントのコネクタは過去のスナップショットを取得しない設定であり、登録前に発生したイベントは Kafka に送信されません。
+手順 4 は手順 5 より前に実行してください。ドメインイベントのコネクタは、登録後に発生したイベントだけを送信します。先にシミュレータを起動した場合、それまでのイベントは Kafka に届きません。
 
 生成結果は、次のコマンドで受注の状態別件数として確認できます。
 

@@ -1,0 +1,86 @@
+# 用語集
+
+本リポジトリの文書で使用する用語と、対応する英語の一覧です。英語が複数ある場合は、`/` で区切ります。
+
+## 業務・会計
+
+具体例は[ドメインモデル](domain-model.md)に記載しています。
+
+### 受注と出荷
+
+| 用語 | 英語 | 意味 |
+| --- | --- | --- |
+| 受注〜入金 | Order-to-Cash (O2C) | 注文を受けてから代金を回収するまでの業務 |
+| 与信 | credit control / credit management | 未回収のまま取引できる金額を、得意先ごとに管理すること |
+| 与信限度額 | credit limit | 未回収のまま取引できる金額の上限 |
+| 受注残 | order backlog | 受注した商品のうち、出荷していない分 |
+| 分納 | partial shipment / split delivery | 1 件の受注を複数回に分けて出荷すること |
+| 出荷基準 | revenue recognition on shipment | 商品を出荷した日に売上を計上する方式 |
+| 計上日 | posting date | 会計上の売上として記録する日付 |
+| 月次締め | fiscal period close / month-end close | 1 か月分の会計数値を確定し、以後の変更を禁止する処理 |
+
+### 請求
+
+| 用語 | 英語 | 意味 |
+| --- | --- | --- |
+| 締日 | closing date / cutoff date | 請求の対象期間を区切る日 |
+| 締め請求 | periodic billing | 締日までの出荷を 1 枚の請求書に集約する方式 |
+| 都度請求 | per-shipment billing | 出荷ごとに請求書を発行する方式 |
+| 赤伝 | credit memo / credit note | 返品などによる減額を、負の金額で記載した伝票 |
+| インボイス制度 | Qualified Invoice System | 消費税の仕入税額控除に、所定の事項を記載した請求書 (適格請求書) の保存を求める日本の制度 |
+| 軽減税率 | reduced tax rate | 飲食料品などに適用する 8% の消費税率 |
+
+### 入金と債権
+
+| 用語 | 英語 | 意味 |
+| --- | --- | --- |
+| 売掛金 | accounts receivable (AR) | 商品を販売し、まだ受け取っていない代金 |
+| 請求残 | open amount / outstanding balance | 請求額のうち、未回収の金額 |
+| 消込 | cash application / receipt application | 入金と請求書を対応付け、請求残を減らす作業 |
+| 前受金 | payment on account / advance payment | 対応する請求書が存在しない入金 |
+| 振込手数料 | bank transfer fee | 振込時に銀行へ支払う手数料。得意先が支払額から控除する場合がある |
+| 貸倒れ | bad debt / write-off | 売掛金が回収できなくなること。損失として処理する (write-off) |
+| でんさい (電子記録債権) | electronically recorded monetary claim | 電子記録により発生・譲渡する金銭債権。手形の代わりに使用する |
+| 回収日数 | days sales outstanding (DSO) | 売上の計上から代金の回収までに要する平均日数 |
+| 名寄せ | record matching / entity resolution | 表記の異なるデータから、同一の得意先を特定すること |
+| 法人番号 | Corporate Number | 国税庁が法人に指定する 13 桁の番号 |
+
+## データモデリング
+
+具体例は[データエンジニアリング](data-engineering.md)に記載しています。
+
+| 用語 | 英語 | 意味 |
+| --- | --- | --- |
+| ファクト | fact | 受注や出荷など、業務上の出来事と数値を記録するテーブル |
+| ディメンション | dimension | 得意先や品目など、ファクトを集計する際の切り口となるテーブル |
+| 粒度 | grain | テーブルの 1 行が表す単位 |
+| ファンアウト | fan-out | 結合により行が複製され、合計が過大になる現象 |
+| サロゲートキー | surrogate key | データベースが採番する、業務上の意味を持たないキー |
+| 業務キー | business key / natural key | 得意先コードなど、業務で使用するキー |
+| SCD | slowly changing dimension | 時間とともに変化するマスタの扱い方。Type 1 は上書きし、Type 2 は行を追加して履歴を残す |
+| as-of 結合 | as-of join / point-in-time join | 指定した日付の時点で有効な行と結合すること |
+| トランザクションファクト | transaction fact | 出来事 1 件を 1 行で記録するファクト |
+| 累積スナップショット | accumulating snapshot | 受注から入金までなど、1 件の進行状況を 1 行で表し、段階が進むたびに更新するファクト |
+| 定期スナップショット | periodic snapshot | 日次の残高など、一定間隔の状態を記録するファクト |
+| 半加算メジャー | semi-additive measure | 得意先別には合計できるが、日付方向には合計できない数値。残高が該当する |
+| バスマトリクス | bus matrix | ファクトと、共有するディメンションの対応表 |
+| 業務日付 | business date / event time | 出来事が業務上発生した日付 |
+| 処理時刻 | processing time | データベースに記録した時刻 |
+
+## データ取得
+
+変更 1 件の流れは「[変更 1 件が Kafka に届くまで](data-engineering.md#変更-1-件が-kafka-に届くまで)」に記載しています。
+
+| 用語 | 英語 | 意味 |
+| --- | --- | --- |
+| 増分抽出 | incremental extraction | 前回の取得以降に変更された行だけを取得する方式 |
+| ウォーターマーク | watermark / high-water mark | 増分抽出で、どこまで取得したかを示す基準時刻 |
+| 変更データキャプチャ | change data capture (CDC) | データベースの追加、更新、削除を 1 件ずつ取得する方式 |
+| WAL | write-ahead log | PostgreSQL が、障害からの復旧に備えて変更を記録するログ |
+| 論理レプリケーション | logical replication | PostgreSQL が、WAL に記録した変更を外部に送信する機能 |
+| Debezium | Debezium | 変更を受信し、Kafka のメッセージに変換するソフトウェア |
+| Kafka | Apache Kafka | メッセージを保存し、複数のプログラムに配信する基盤 |
+| トピック | topic | Kafka がメッセージを種類別に保存する場所 |
+| コネクタ | connector | どのデータベースの変更をどのトピックに送信するかを定める、Debezium の設定 |
+| ドメインイベント | domain event | 「出荷した」「入金を登録した」など、業務上の出来事を示すメッセージ |
+| outbox | transactional outbox | ドメインイベントを業務データと同時にデータベースへ保存し、後から送信する方式。保存先のテーブルも指す |
