@@ -45,7 +45,8 @@ services:
 
   cdc-setup:
     image: postgres:16
-    depends_on: { flyway: { condition: service_completed_successfully } }
+    # not in parallel with db-bootstrap: concurrent GRANTs fail with "tuple concurrently updated"
+    depends_on: { db-bootstrap: { condition: service_completed_successfully } }
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD}
       CDC_PASSWORD: ${CDC_PASSWORD:?set in .env}
@@ -134,7 +135,9 @@ services:
 
   connect:
     image: quay.io/debezium/connect:3.0
-    depends_on: [kafka, cdc-setup]
+    depends_on:
+      kafka: { condition: service_started }
+      cdc-setup: { condition: service_completed_successfully }
     environment:
       BOOTSTRAP_SERVERS: kafka:9092
       GROUP_ID: awj-connect
