@@ -16,7 +16,7 @@
 | CDC・ストリーミングの検証 | ドメインモデル → [データ取得経路](docs/data-engineering.md#5-データ取得経路) → 本文書の「実行方法」 |
 | データの生成、量・期間の変更 | ドメインモデル → [取引シミュレータ](docs/simulator.md) |
 | API の利用、権限設計の確認 | ドメインモデル → [認証・認可](docs/security.md) → [`api/openapi.yaml`](api/openapi.yaml) |
-| Lakebase・Snowflake Postgres への移行 | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md) |
+| Databricks Lakebase Postgres 等への移行 | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md) |
 | 用語の意味と英語の確認 | [用語集](docs/glossary.md) |
 | 題材と構成の選定理由の確認 | [コンセプト](docs/concept.md) → [ADR 0001: API の実装言語](docs/adr/0001-implementation-language.md) |
 
