@@ -1,6 +1,7 @@
 package com.awj.o2c.receivables;
 
 import com.awj.o2c.common.*;
+import com.awj.o2c.masterdata.CustomerService;
 import com.awj.o2c.masterdata.PayerNames;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
@@ -13,7 +14,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -65,12 +65,14 @@ public class ReceiptService {
     private final Tx tx;
     private final DataScope scope;
     private final Outbox outbox;
+    private final CustomerService customers;
 
-    public ReceiptService(JdbcClient jdbc, Tx tx, DataScope scope, Outbox outbox) {
+    public ReceiptService(JdbcClient jdbc, Tx tx, DataScope scope, Outbox outbox, CustomerService customers) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.scope = scope;
         this.outbox = outbox;
+        this.customers = customers;
     }
 
     private static Head head(ResultSet rs) throws SQLException {
@@ -80,27 +82,23 @@ public class ReceiptService {
                 rs.getString("payment_method"), rs.getString("bank_account_code"), rs.getString("bank_statement_ref"),
                 rs.getString("payer_name"), rs.getString("customer_code"), rs.getString("currency_code").trim(),
                 Money.str(rs.getBigDecimal("amount")), Money.str(rs.getBigDecimal("unapplied")), rs.getString("status"),
-                List.of(), Audit.from(rs)));
+                new ArrayList<>(), Audit.from(rs)));
     }
 
     private List<Receipt> withApplications(List<Head> heads) {
         if (heads.isEmpty()) return List.of();
-        Map<Long, List<Application>> apps = new HashMap<>();
+        Map<Long, Receipt> byId = new LinkedHashMap<>();
+        heads.forEach(h -> byId.put(h.id(), h.receipt()));
         jdbc.sql("""
                 SELECT a.receipt_id, a.receipt_application_id, i.invoice_number, a.application_type, a.applied_amount,
                        a.applied_date, a.reverses_application_id, a.created_at, a.created_by
                 FROM ar.receipt_application a LEFT JOIN billing.invoice i ON i.invoice_id = a.invoice_id
                 WHERE a.receipt_id = ANY(:ids) ORDER BY 1, 2
                 """).param("ids", heads.stream().map(Head::id).toArray(Long[]::new))
-            .query(rs -> { apps.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Application(rs.getLong(2),
+            .query(rs -> { byId.get(rs.getLong(1)).applications().add(new Application(rs.getLong(2),
                 rs.getString(3), rs.getString(4), Money.str(rs.getBigDecimal(5)), rs.getObject(6, LocalDate.class),
                 (Long) rs.getObject(7), rs.getObject(8, OffsetDateTime.class), rs.getString(9))); });
-        return heads.stream().map(h -> {
-            Receipt r = h.receipt();
-            return new Receipt(r.receiptNumber(), r.receiptDate(), r.paymentMethod(), r.bankAccountCode(),
-                r.bankStatementRef(), r.payerName(), r.customerCode(), r.currencyCode(), r.amount(), r.unappliedAmount(),
-                r.status(), apps.getOrDefault(h.id(), List.of()), r.audit());
-        }).toList();
+        return List.copyOf(byId.values());
     }
 
     private void assertVisible(Head h, String number) {
@@ -131,13 +129,11 @@ public class ReceiptService {
         Cursor c = Cursor.decode(cursor);
         return tx.read(() -> {
             List<Long> visible = scope.territories();
-            List<Head> rows = jdbc.sql(SELECT + """
-                    WHERE (CAST(:since AS timestamptz) IS NULL OR r.updated_at >= CAST(:since AS timestamptz))
-                      AND (CAST(:cAt AS timestamptz) IS NULL OR (r.updated_at, r.receipt_number) > (CAST(:cAt AS timestamptz), CAST(:cKey AS text)))
+            List<Head> rows = jdbc.sql(SELECT + "WHERE" + Cursor.where("r", "receipt_number") + """
                       AND """ + DataScope.predicate("c.sales_territory_id", visible) + """
                     ORDER BY r.updated_at, r.receipt_number LIMIT :lim
                     """)
-                .param("since", since).param("cAt", c == null ? null : c.updatedAt()).param("cKey", c == null ? null : c.key())
+                .params(Cursor.params(since, c))
                 .param("scopeTerritories", DataScope.array(visible)).param("lim", limit + 1)
                 .query((rs, i) -> head(rs)).list();
             return Page.of(withApplications(rows), limit, r -> r.audit().updatedAt(), Receipt::receiptNumber);
@@ -156,8 +152,7 @@ public class ReceiptService {
                 """).param("p", PayerNames.normalize(in.payerName())).param("cur", in.currencyCode())
             .query(Long.class).list();
         Long customer = matches.size() == 1 ? matches.getFirst() : null;
-        String number = "RC-" + in.receiptDate().format(DateTimeFormatter.ofPattern("yyyyMM")) + "-"
-            + String.format("%06d", jdbc.sql("SELECT nextval('ar.receipt_number_seq')").query(Long.class).single());
+        String number = Refs.nextNumber(jdbc, "RC", in.receiptDate(), "ar.receipt_number_seq");
         jdbc.sql("""
                 INSERT INTO ar.receipt (receipt_number, receipt_date, payment_method, bank_account_code, bank_statement_ref,
                     payer_name, customer_id, currency_code, amount, status)
@@ -186,9 +181,7 @@ public class ReceiptService {
             jdbc.sql("UPDATE ar.receipt SET customer_id = :c, status = 'UNAPPLIED' WHERE receipt_id = :r")
                 .param("c", customer).param("r", h.id()).update();
             if (Boolean.TRUE.equals(in.registerPayerAlias())) {
-                jdbc.sql("""
-                        INSERT INTO mdm.customer_payer_alias (customer_id, payer_name) VALUES (:c, :p) ON CONFLICT DO NOTHING
-                        """).param("c", customer).param("p", PayerNames.normalize(h.receipt().payerName())).update();
+                customers.addAlias(customer, h.receipt().payerName());
             }
             Receipt r = load(number);
             outbox.publish("Receipt", number, "ReceiptIdentified", null, r);

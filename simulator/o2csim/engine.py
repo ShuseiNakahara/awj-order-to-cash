@@ -51,7 +51,6 @@ SEGMENTS = {
     "OVERSEAS_DISTRIBUTOR": dict(n=8, min=1, pl="PL-US-DIST", terms={"NET30": 60, "EOM_NEXT2_D10": 40}, rate=0.05,
                                  channels={"EMAIL_FAX": 100}),
 }
-PERIODIC_TERMS = {"EOM_NEXT_EOM": 31, "D20_NEXT_D10": 20, "EOM_NEXT2_D10": 31}
 
 # Bicycle demand: spring peak, March fiscal-year-end push, quiet winter and holidays.
 MONTH_FACTOR = {1: 0.70, 2: 0.85, 3: 1.35, 4: 1.30, 5: 1.15, 6: 1.00, 7: 0.95, 8: 0.80, 9: 0.95, 10: 1.00, 11: 0.85, 12: 0.90}
@@ -73,18 +72,6 @@ CATEGORY_PREF = {  # multiplier on product demand by segment
 }
 LEAD_BDAYS = {"SPECIALTY_DEALER": (1, 3), "MASS_RETAILER": (2, 4), "ECOMMERCE": (1, 2), "CORPORATE": (5, 15),
               "OVERSEAS_DISTRIBUTOR": (8, 20)}
-CATEGORY_OF = {}  # subcategory → category, filled from bootstrap_org-compatible table below
-for _cat, _subs in {
-    "BIKES": ["MOUNTAIN_BIKES", "ROAD_BIKES", "TOURING_BIKES"],
-    "COMPONENTS": ["HANDLEBARS", "BOTTOM_BRACKETS", "BRAKES", "CHAINS", "CRANKSETS", "DERAILLEURS", "FORKS", "HEADSETS",
-                   "MOUNTAIN_FRAMES", "PEDALS", "ROAD_FRAMES", "SADDLES", "TOURING_FRAMES", "WHEELS"],
-    "CLOTHING": ["BIB_SHORTS", "CAPS", "GLOVES", "JERSEYS", "SHORTS", "SOCKS", "TIGHTS", "VESTS"],
-    "ACCESSORIES": ["BIKE_RACKS", "BIKE_STANDS", "BOTTLES_AND_CAGES", "CLEANERS", "FENDERS", "HELMETS", "HYDRATION_PACKS",
-                    "LIGHTS", "LOCKS", "PANNIERS", "PUMPS", "TIRES_AND_TUBES"],
-    "NUTRITION": ["ENERGY_GELS", "ENERGY_BARS", "SPORTS_DRINKS"],
-}.items():
-    for _s in _subs:
-        CATEGORY_OF[_s] = _cat
 
 # Territory realignments run on 4/1 of successive fiscal years after the start.
 REALIGNMENTS = [
@@ -131,7 +118,7 @@ class Sim:
     # ============================================================ persistence
     @staticmethod
     def new_state(seed: int, scale: float, start: date) -> dict:
-        return {"version": 1, "run_id": f"{seed}-{scale}-{start}-{os.urandom(4).hex()}", "seed": seed, "scale": scale,
+        return {"run_id": f"{seed}-{scale}-{start}-{os.urandom(4).hex()}", "seed": seed, "scale": scale,
                 "start": start.isoformat(), "day": None, "built_day": None, "seq": 0, "customers": {}, "products": {},
                 "families": {}, "employees": {}, "queue": [], "holds": [], "payments": {}, "usd": 150.0,
                 "next_customer": 100001, "next_launch": 0, "next_retire": 0, "realign_index": 0, "used_names": [],
@@ -348,11 +335,10 @@ class Sim:
             self.s["next_jan"] = self.s.get("next_jan", 0) + 1
             body.update(standardCostJpy=str(cost), sellStartDate=sell_start.isoformat(),
                         janCode=names.jan_code("4599999", self.s["next_jan"]))
-            self.api.create("master", "/products", body, f"product:{sku}")
-            self.s["products"][sku] = {"family": fam.code, "subcategory": fam.subcategory,
-                                       "category": CATEGORY_OF[fam.subcategory], "list": fam.list_price,
-                                       "start": sell_start.isoformat(), "end": None, "demand": p["_demand"],
-                                       "tax": fam.tax}
+            product = self.api.create("master", "/products", body, f"product:{sku}")
+            self.s["products"][sku] = {"family": fam.code,
+                                       "category": product["categoryCode"], "list": fam.list_price,
+                                       "start": sell_start.isoformat(), "end": None, "demand": p["_demand"]}
             skus.append(sku)
         self.s["families"][fam.code] = skus
         return skus

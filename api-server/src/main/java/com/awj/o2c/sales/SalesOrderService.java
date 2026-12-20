@@ -13,7 +13,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -62,12 +61,14 @@ public class SalesOrderService {
 
     private final JdbcClient jdbc;
     private final Tx tx;
+    private final Refs refs;
     private final DataScope scope;
     private final Outbox outbox;
 
-    public SalesOrderService(JdbcClient jdbc, Tx tx, DataScope scope, Outbox outbox) {
+    public SalesOrderService(JdbcClient jdbc, Tx tx, Refs refs, DataScope scope, Outbox outbox) {
         this.jdbc = jdbc;
         this.tx = tx;
+        this.refs = refs;
         this.scope = scope;
         this.outbox = outbox;
     }
@@ -82,7 +83,7 @@ public class SalesOrderService {
             rs.getString("customer_po_number"), rs.getObject("order_date", LocalDate.class),
             rs.getObject("requested_delivery_date", LocalDate.class), rs.getString("status"),
             rs.getString("cancel_reason_code"), Money.str(rs.getBigDecimal("subtotal_amount")),
-            Money.str(rs.getBigDecimal("tax_amount")), Money.str(rs.getBigDecimal("total_amount")), List.of(),
+            Money.str(rs.getBigDecimal("tax_amount")), Money.str(rs.getBigDecimal("total_amount")), new ArrayList<>(),
             Audit.from(rs));
         return new Header(rs.getLong("sales_order_id"), rs.getLong("customer_id"), rs.getLong("sales_territory_id"),
             rs.getString("customer_code"), rs.getString("status"), rs.getInt("row_version"), rs.getString("created_by"),
@@ -91,7 +92,8 @@ public class SalesOrderService {
 
     private List<SalesOrder> withLines(List<Header> headers) {
         if (headers.isEmpty()) return List.of();
-        Map<Long, List<Line>> lines = new HashMap<>();
+        Map<Long, SalesOrder> byId = new LinkedHashMap<>();
+        headers.forEach(h -> byId.put(h.id(), h.order()));
         jdbc.sql("""
                 SELECT l.sales_order_id, l.line_number, p.sku, w.warehouse_code, l.quantity_ordered, l.quantity_shipped,
                        l.quantity_cancelled, l.unit_list_price, l.unit_price, l.discount_rate, l.line_amount,
@@ -102,20 +104,13 @@ public class SalesOrderService {
                 WHERE l.sales_order_id = ANY(:ids) ORDER BY l.sales_order_id, l.line_number
                 """).param("ids", headers.stream().map(Header::id).toArray(Long[]::new))
             .query(rs -> {
-                lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Line(rs.getInt(2), rs.getString(3),
+                byId.get(rs.getLong(1)).lines().add(new Line(rs.getInt(2), rs.getString(3),
                     rs.getString(4), Money.str(rs.getBigDecimal(5)), Money.str(rs.getBigDecimal(6)),
                     Money.str(rs.getBigDecimal(7)), Money.str(rs.getBigDecimal(8)), Money.str(rs.getBigDecimal(9)),
                     Money.str(rs.getBigDecimal(10)), Money.str(rs.getBigDecimal(11)), rs.getString(12),
                     Money.str(rs.getBigDecimal(13)), rs.getString(14)));
             });
-        return headers.stream().map(h -> {
-            SalesOrder o = h.order();
-            return new SalesOrder(o.orderNumber(), o.customerCode(), o.billToSiteCode(), o.shipToSiteCode(),
-                o.territoryCode(), o.salesRepCode(), o.priceListCode(), o.paymentTermCode(), o.currencyCode(),
-                o.exchangeRateToJpy(), o.orderChannel(), o.customerPoNumber(), o.orderDate(), o.requestedDeliveryDate(),
-                o.status(), o.cancelReasonCode(), o.subtotalAmount(), o.taxAmount(), o.totalAmount(),
-                lines.getOrDefault(h.id(), List.of()), o.audit());
-        }).toList();
+        return List.copyOf(byId.values());
     }
 
     Header lockHeader(String orderNumber) {
@@ -144,9 +139,7 @@ public class SalesOrderService {
         Cursor c = Cursor.decode(cursor);
         return tx.read(() -> {
             List<Long> visible = scope.territories();
-            List<Header> rows = jdbc.sql(SELECT + """
-                    WHERE (CAST(:since AS timestamptz) IS NULL OR o.updated_at >= CAST(:since AS timestamptz))
-                      AND (CAST(:cAt AS timestamptz) IS NULL OR (o.updated_at, o.order_number) > (CAST(:cAt AS timestamptz), CAST(:cKey AS text)))
+            List<Header> rows = jdbc.sql(SELECT + "WHERE" + Cursor.where("o", "order_number") + """
                       AND (CAST(:cust AS text) IS NULL OR c.customer_code = CAST(:cust AS text))
                       AND (CAST(:status AS text) IS NULL OR o.status = CAST(:status AS text))
                       AND (CAST(:from AS date) IS NULL OR o.order_date >= CAST(:from AS date))
@@ -154,7 +147,7 @@ public class SalesOrderService {
                       AND """ + DataScope.predicate("o.sales_territory_id", visible) + """
                     ORDER BY o.updated_at, o.order_number LIMIT :lim
                     """)
-                .param("since", since).param("cAt", c == null ? null : c.updatedAt()).param("cKey", c == null ? null : c.key())
+                .params(Cursor.params(since, c))
                 .param("cust", customerCode).param("status", status).param("from", from).param("to", to)
                 .param("scopeTerritories", DataScope.array(visible)).param("lim", limit + 1)
                 .query((rs, i) -> header(rs)).list();
@@ -200,8 +193,7 @@ public class SalesOrderService {
             .orElseThrow(() -> ApiException.unprocessable("exchange-rate", "No exchange rate for " + cust.currency()));
         long defaultWarehouse = defaultWarehouse(shipTo);
 
-        String orderNumber = "SO-" + in.orderDate().format(DateTimeFormatter.ofPattern("yyyyMM")) + "-"
-            + String.format("%06d", jdbc.sql("SELECT nextval('sales.sales_order_number_seq')").query(Long.class).single());
+        String orderNumber = Refs.nextNumber(jdbc, "SO", in.orderDate(), "sales.sales_order_number_seq");
         long orderId = jdbc.sql("""
                 INSERT INTO sales.sales_order (order_number, customer_id, bill_to_site_id, ship_to_site_id,
                     sales_territory_id, sales_rep_id, price_list_id, payment_term_code, currency_code, exchange_rate_to_jpy,
@@ -264,7 +256,7 @@ public class SalesOrderService {
                     VALUES (:o, :n, :p, :w, :uom, :q, :lp, :up, :disc, :amt, :tc, :tr, :rdd)
                     """)
                 .param("o", orderId).param("n", lineNo).param("p", prod.id())
-                .param("w", li.warehouseCode() == null ? defaultWarehouse : warehouse(li.warehouseCode()))
+                .param("w", li.warehouseCode() == null ? defaultWarehouse : refs.warehouse(li.warehouseCode()))
                 .param("uom", prod.uom()).param("q", qty).param("lp", listPrice).param("up", unitPrice)
                 .param("disc", discount).param("amt", amount).param("tc", taxCategory).param("tr", taxRate)
                 .param("rdd", li.requestedDeliveryDate() == null ? in.requestedDeliveryDate() : li.requestedDeliveryDate())
@@ -295,12 +287,6 @@ public class SalesOrderService {
             .query(Long.class).optional()
             .orElseThrow(() -> ApiException.unprocessable("unknown-reference",
                 "No active " + usage + " site" + (siteCode == null ? "" : " '" + siteCode + "'")));
-    }
-
-    private long warehouse(String code) {
-        return jdbc.sql("SELECT warehouse_id FROM mdm.warehouse WHERE warehouse_code = :c AND is_active").param("c", code)
-            .query(Long.class).optional()
-            .orElseThrow(() -> ApiException.unprocessable("unknown-reference", "Unknown warehouseCode '" + code + "'"));
     }
 
     /** West Japan ships from Kansai, everything else (incl. export) from Kanto. */

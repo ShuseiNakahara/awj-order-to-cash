@@ -13,7 +13,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -72,12 +71,13 @@ public class SalesReturnService {
             new SalesReturn(rs.getString("return_number"), rs.getString("customer_code"), rs.getString("shipment_number"),
                 rs.getString("order_number"), rs.getString("reason_code"), rs.getString("status"),
                 rs.getObject("requested_date", LocalDate.class), rs.getObject("received_date", LocalDate.class),
-                rs.getString("credit_memo"), List.of(), Audit.from(rs)));
+                rs.getString("credit_memo"), new ArrayList<>(), Audit.from(rs)));
     }
 
     private List<SalesReturn> withLines(List<Head> heads) {
         if (heads.isEmpty()) return List.of();
-        Map<Long, List<ReturnLine>> lines = new HashMap<>();
+        Map<Long, SalesReturn> byId = new LinkedHashMap<>();
+        heads.forEach(h -> byId.put(h.id(), h.ret()));
         jdbc.sql("""
                 SELECT rl.sales_return_id, rl.line_number, sl.line_number, p.sku, rl.quantity, rl.disposition
                 FROM fulfillment.sales_return_line rl
@@ -85,14 +85,9 @@ public class SalesReturnService {
                 JOIN mdm.product p ON p.product_id = sl.product_id
                 WHERE rl.sales_return_id = ANY(:ids) ORDER BY 1, 2
                 """).param("ids", heads.stream().map(Head::id).toArray(Long[]::new))
-            .query(rs -> { lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new ReturnLine(rs.getInt(2),
+            .query(rs -> { byId.get(rs.getLong(1)).lines().add(new ReturnLine(rs.getInt(2),
                 rs.getInt(3), rs.getString(4), Money.str(rs.getBigDecimal(5)), rs.getString(6))); });
-        return heads.stream().map(h -> {
-            SalesReturn r = h.ret();
-            return new SalesReturn(r.returnNumber(), r.customerCode(), r.shipmentNumber(), r.orderNumber(), r.reasonCode(),
-                r.status(), r.requestedDate(), r.receivedDate(), r.creditMemoNumber(),
-                lines.getOrDefault(h.id(), List.of()), r.audit());
-        }).toList();
+        return List.copyOf(byId.values());
     }
 
     private Head head(String number, boolean lock) {
@@ -116,13 +111,11 @@ public class SalesReturnService {
         Cursor c = Cursor.decode(cursor);
         return tx.read(() -> {
             List<Long> visible = scope.territories();
-            List<Head> rows = jdbc.sql(SELECT + """
-                    WHERE (CAST(:since AS timestamptz) IS NULL OR r.updated_at >= CAST(:since AS timestamptz))
-                      AND (CAST(:cAt AS timestamptz) IS NULL OR (r.updated_at, r.return_number) > (CAST(:cAt AS timestamptz), CAST(:cKey AS text)))
+            List<Head> rows = jdbc.sql(SELECT + "WHERE" + Cursor.where("r", "return_number") + """
                       AND """ + DataScope.predicate("c.sales_territory_id", visible) + """
                     ORDER BY r.updated_at, r.return_number LIMIT :lim
                     """)
-                .param("since", since).param("cAt", c == null ? null : c.updatedAt()).param("cKey", c == null ? null : c.key())
+                .params(Cursor.params(since, c))
                 .param("scopeTerritories", DataScope.array(visible)).param("lim", limit + 1)
                 .query((rs, i) -> head(rs)).list();
             return Page.of(withLines(rows), limit, r -> r.audit().updatedAt(), SalesReturn::returnNumber);
@@ -146,8 +139,7 @@ public class SalesReturnService {
         if (in.requestedDate().isBefore(ship.shipDate())) {
             throw ApiException.unprocessable("dates", "requestedDate is before the ship date");
         }
-        String number = "RT-" + in.requestedDate().format(DateTimeFormatter.ofPattern("yyyyMM")) + "-"
-            + String.format("%06d", jdbc.sql("SELECT nextval('fulfillment.sales_return_number_seq')").query(Long.class).single());
+        String number = Refs.nextNumber(jdbc, "RT", in.requestedDate(), "fulfillment.sales_return_number_seq");
         long id = jdbc.sql("""
                 INSERT INTO fulfillment.sales_return (return_number, customer_id, shipment_id, reason_code, requested_date)
                 VALUES (:n, :c, :s, :r, :d) RETURNING sales_return_id

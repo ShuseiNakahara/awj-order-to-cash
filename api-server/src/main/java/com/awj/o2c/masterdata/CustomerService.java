@@ -12,7 +12,6 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.*;
-import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -86,35 +85,28 @@ public class CustomerService {
             rs.getString("payment_term_code"), rs.getString("currency_code"), rs.getString("tax_treatment"),
             Money.str(rs.getBigDecimal("credit_limit_jpy")), rs.getString("credit_status"),
             rs.getString("invoice_delivery_method"), rs.getObject("onboarded_on", LocalDate.class),
-            rs.getBoolean("is_active"), List.of(), List.of(), Audit.from(rs)));
+            rs.getBoolean("is_active"), new ArrayList<>(), new ArrayList<>(), Audit.from(rs)));
     }
 
     private List<Customer> withChildren(List<Row> rows) {
         if (rows.isEmpty()) return List.of();
         Long[] ids = rows.stream().map(Row::id).toArray(Long[]::new);
-        Map<Long, List<Site>> sites = new HashMap<>();
+        Map<Long, Customer> byId = new LinkedHashMap<>();
+        rows.forEach(h -> byId.put(h.id(), h.customer()));
         jdbc.sql("""
                 SELECT customer_id, site_code, site_usage, name, postal_code, country_code, region_code, city,
                        address_line1, address_line2, phone, contact_name, contact_email
                 FROM mdm.customer_site WHERE customer_id = ANY(:ids) AND is_active ORDER BY customer_id, site_code
                 """).param("ids", ids)
             .query(rs -> {
-                sites.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new Site(rs.getString(2), rs.getString(3),
+                byId.get(rs.getLong(1)).sites().add(new Site(rs.getString(2), rs.getString(3),
                     rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9),
                     rs.getString(10), rs.getString(11), rs.getString(12), rs.getString(13)));
             });
-        Map<Long, List<String>> aliases = new HashMap<>();
         jdbc.sql("SELECT customer_id, payer_name FROM mdm.customer_payer_alias WHERE customer_id = ANY(:ids) ORDER BY 1, 2")
             .param("ids", ids)
-            .query(rs -> { aliases.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(rs.getString(2)); });
-        return rows.stream().map(r -> {
-            Customer c = r.customer();
-            return new Customer(c.customerCode(), c.name(), c.nameKana(), c.corporateNumber(), c.customerSegment(),
-                c.parentCustomerCode(), c.territoryCode(), c.accountManagerCode(), c.priceListCode(), c.paymentTermCode(),
-                c.currencyCode(), c.taxTreatment(), c.creditLimitJpy(), c.creditStatus(), c.invoiceDeliveryMethod(),
-                c.onboardedOn(), c.isActive(), aliases.getOrDefault(r.id(), List.of()),
-                sites.getOrDefault(r.id(), List.of()), c.audit());
-        }).toList();
+            .query(rs -> { byId.get(rs.getLong(1)).payerAliases().add(rs.getString(2)); });
+        return List.copyOf(byId.values());
     }
 
     public Page<Customer> list(OffsetDateTime since, String cursor, Integer limitParam, String territoryCode) {
@@ -122,14 +114,12 @@ public class CustomerService {
         Cursor c = Cursor.decode(cursor);
         return tx.read(() -> {
             List<Long> visible = scope.territories();
-            List<Row> rows = jdbc.sql(SELECT + """
-                    WHERE (CAST(:since AS timestamptz) IS NULL OR c.updated_at >= CAST(:since AS timestamptz))
-                      AND (CAST(:cAt AS timestamptz) IS NULL OR (c.updated_at, c.customer_code) > (CAST(:cAt AS timestamptz), CAST(:cKey AS text)))
+            List<Row> rows = jdbc.sql(SELECT + "WHERE" + Cursor.where("c", "customer_code") + """
                       AND (CAST(:terr AS text) IS NULL OR t.territory_code = CAST(:terr AS text))
                       AND """ + DataScope.predicate("c.sales_territory_id", visible) + """
                     ORDER BY c.updated_at, c.customer_code LIMIT :lim
                     """)
-                .param("since", since).param("cAt", c == null ? null : c.updatedAt()).param("cKey", c == null ? null : c.key())
+                .params(Cursor.params(since, c))
                 .param("terr", territoryCode).param("scopeTerritories", DataScope.array(visible)).param("lim", limit + 1)
                 .query((rs, i) -> row(rs)).list();
             List<Customer> items = withChildren(rows);
@@ -200,7 +190,7 @@ public class CustomerService {
         return created;
     }
 
-    void addAlias(long customerId, String alias) {
+    public void addAlias(long customerId, String alias) {
         jdbc.sql("""
                 INSERT INTO mdm.customer_payer_alias (customer_id, payer_name) VALUES (:id, :alias)
                 ON CONFLICT DO NOTHING

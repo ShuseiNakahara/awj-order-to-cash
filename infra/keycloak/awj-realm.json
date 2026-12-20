@@ -269,47 +269,6 @@
       "serviceAccountsEnabled": false
     },
     {
-      "clientId": "o2c-web",
-      "name": "O2C Web UI / CLI (future)",
-      "enabled": true,
-      "publicClient": true,
-      "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": false,
-      "implicitFlowEnabled": false,
-      "redirectUris": [
-        "http://localhost:3000/*",
-        "http://127.0.0.1:*/callback"
-      ],
-      "webOrigins": [
-        "http://localhost:3000"
-      ],
-      "attributes": {
-        "pkce.code.challenge.method": "S256",
-        "oauth2.device.authorization.grant.enabled": "true"
-      },
-      "defaultClientScopes": [
-        "basic",
-        "profile",
-        "roles",
-        "o2c-audience"
-      ],
-      "optionalClientScopes": [
-        "masterdata.read",
-        "masterdata.write",
-        "orders.read",
-        "orders.write",
-        "orders.price_override",
-        "credit.approve",
-        "shipments.read",
-        "shipments.write",
-        "billing.read",
-        "billing.run",
-        "receivables.read",
-        "receivables.write",
-        "finance.close"
-      ]
-    },
-    {
       "clientId": "sim-master",
       "name": "商品マスタ管理 (シミュレータ)",
       "enabled": true,

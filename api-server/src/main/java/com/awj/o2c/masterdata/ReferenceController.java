@@ -69,12 +69,10 @@ public class ReferenceController {
                        e.hire_date, e.termination_date,
                        e.created_at, e.created_by, e.updated_at, e.updated_by, e.row_version
                 FROM mdm.employee e LEFT JOIN mdm.employee m ON m.employee_id = e.manager_employee_id
-                WHERE (CAST(:since AS timestamptz) IS NULL OR e.updated_at >= CAST(:since AS timestamptz))
-                  AND (CAST(:cAt AS timestamptz) IS NULL OR (e.updated_at, e.employee_code) > (CAST(:cAt AS timestamptz), CAST(:cKey AS text)))
+                WHERE""" + Cursor.where("e", "employee_code") + """
                 ORDER BY e.updated_at, e.employee_code LIMIT :lim
                 """)
-            .param("today", BusinessCalendar.today()).param("since", updatedSince)
-            .param("cAt", c == null ? null : c.updatedAt()).param("cKey", c == null ? null : c.key()).param("lim", lim + 1)
+            .param("today", BusinessCalendar.today()).params(Cursor.params(updatedSince, c)).param("lim", lim + 1)
             .query((rs, i) -> new Employee(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                 rs.getString(5), rs.getString(6), rs.getString(7), rs.getObject(8, LocalDate.class),
                 rs.getObject(9, LocalDate.class), Audit.from(rs)))

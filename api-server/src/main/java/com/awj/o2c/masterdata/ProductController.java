@@ -83,13 +83,10 @@ public class ProductController {
                               @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit) {
         int lim = Cursor.limit(limit);
         Cursor c = Cursor.decode(cursor);
-        List<Product> rows = jdbc.sql(SELECT + """
-                WHERE (CAST(:since AS timestamptz) IS NULL OR p.updated_at >= CAST(:since AS timestamptz))
-                  AND (CAST(:cAt AS timestamptz) IS NULL OR (p.updated_at, p.sku) > (CAST(:cAt AS timestamptz), CAST(:cKey AS text)))
+        List<Product> rows = jdbc.sql(SELECT + "WHERE" + Cursor.where("p", "sku") + """
                 ORDER BY p.updated_at, p.sku LIMIT :lim
                 """)
-            .param("since", updatedSince).param("cAt", c == null ? null : c.updatedAt())
-            .param("cKey", c == null ? null : c.key()).param("lim", lim + 1)
+            .params(Cursor.params(updatedSince, c)).param("lim", lim + 1)
             .query((rs, i) -> row(rs)).list();
         return Page.of(rows, lim, p -> p.audit().updatedAt(), Product::sku);
     }

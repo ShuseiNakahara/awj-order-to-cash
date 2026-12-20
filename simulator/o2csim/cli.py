@@ -28,8 +28,7 @@ def _api(state: dict) -> Api:
         sys.exit(f"missing client secrets in the environment: {', '.join(missing)}")
     return Api(os.environ.get("O2C_API_URL", "http://localhost:8080/api/v1"),
                os.environ.get("O2C_TOKEN_URL", "http://localhost:8180/realms/awj/protocol/openid-connect/token"),
-               {desk: os.environ[env] for desk, (_, env) in DESKS.items()}, state["run_id"],
-               verify=os.environ.get("O2C_CA_BUNDLE", True))
+               {desk: os.environ[env] for desk, (_, env) in DESKS.items()}, state["run_id"])
 
 
 def main(argv: list[str] | None = None) -> None:

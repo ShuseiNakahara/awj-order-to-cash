@@ -3,7 +3,6 @@ package com.awj.o2c.billing;
 import com.awj.o2c.common.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -64,9 +63,7 @@ public class InvoiceBuilder {
                 ORDER BY rate_date DESC LIMIT 1
                 """).param("cur", c.currency()).param("d", invoiceDate).query(BigDecimal.class).optional()
             .orElseThrow(() -> ApiException.unprocessable("exchange-rate", "No exchange rate for " + c.currency()));
-        String prefix = type.equals("INVOICE") ? "INV-" : "CM-";
-        String number = prefix + invoiceDate.format(DateTimeFormatter.ofPattern("yyyyMM")) + "-"
-            + String.format("%06d", jdbc.sql("SELECT nextval('billing.invoice_number_seq')").query(Long.class).single());
+        String number = Refs.nextNumber(jdbc, type.equals("INVOICE") ? "INV" : "CM", invoiceDate, "billing.invoice_number_seq");
         Long originalInvoice = null;
         if (salesReturnId != null) {
             originalInvoice = jdbc.sql("""

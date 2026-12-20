@@ -12,7 +12,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -56,13 +55,15 @@ public class ShipmentService {
 
     private final JdbcClient jdbc;
     private final Tx tx;
+    private final Refs refs;
     private final DataScope scope;
     private final Outbox outbox;
     private final InvoiceBuilder invoices;
 
-    public ShipmentService(JdbcClient jdbc, Tx tx, DataScope scope, Outbox outbox, InvoiceBuilder invoices) {
+    public ShipmentService(JdbcClient jdbc, Tx tx, Refs refs, DataScope scope, Outbox outbox, InvoiceBuilder invoices) {
         this.jdbc = jdbc;
         this.tx = tx;
+        this.refs = refs;
         this.scope = scope;
         this.outbox = outbox;
         this.invoices = invoices;
@@ -76,13 +77,14 @@ public class ShipmentService {
                 rs.getObject("ship_date", LocalDate.class), rs.getObject("posting_date", LocalDate.class),
                 rs.getString("carrier_code"), rs.getString("tracking_number"),
                 rs.getObject("picked_at", OffsetDateTime.class), rs.getObject("shipped_at", OffsetDateTime.class),
-                rs.getObject("delivered_at", OffsetDateTime.class), rs.getString("invoice_number"), List.of(),
+                rs.getObject("delivered_at", OffsetDateTime.class), rs.getString("invoice_number"), new ArrayList<>(),
                 Audit.from(rs)));
     }
 
     private List<Shipment> withLines(List<Head> heads) {
         if (heads.isEmpty()) return List.of();
-        Map<Long, List<ShipmentLine>> lines = new HashMap<>();
+        Map<Long, Shipment> byId = new LinkedHashMap<>();
+        heads.forEach(h -> byId.put(h.id(), h.shipment()));
         jdbc.sql("""
                 SELECT sl.shipment_id, sl.line_number, ol.line_number, p.sku, sl.quantity
                 FROM fulfillment.shipment_line sl
@@ -90,14 +92,9 @@ public class ShipmentService {
                 JOIN mdm.product p ON p.product_id = sl.product_id
                 WHERE sl.shipment_id = ANY(:ids) ORDER BY 1, 2
                 """).param("ids", heads.stream().map(Head::id).toArray(Long[]::new))
-            .query(rs -> { lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new ShipmentLine(rs.getInt(2),
+            .query(rs -> { byId.get(rs.getLong(1)).lines().add(new ShipmentLine(rs.getInt(2),
                 rs.getInt(3), rs.getString(4), Money.str(rs.getBigDecimal(5)))); });
-        return heads.stream().map(h -> {
-            Shipment s = h.shipment();
-            return new Shipment(s.shipmentNumber(), s.orderNumber(), s.customerCode(), s.warehouseCode(), s.status(),
-                s.plannedShipDate(), s.shipDate(), s.postingDate(), s.carrierCode(), s.trackingNumber(), s.pickedAt(),
-                s.shippedAt(), s.deliveredAt(), s.invoiceNumber(), lines.getOrDefault(h.id(), List.of()), s.audit());
-        }).toList();
+        return List.copyOf(byId.values());
     }
 
     private Head head(String number, boolean lock) {
@@ -121,13 +118,11 @@ public class ShipmentService {
         Cursor c = Cursor.decode(cursor);
         return tx.read(() -> {
             List<Long> visible = scope.territories();
-            List<Head> rows = jdbc.sql(SELECT + """
-                    WHERE (CAST(:since AS timestamptz) IS NULL OR s.updated_at >= CAST(:since AS timestamptz))
-                      AND (CAST(:cAt AS timestamptz) IS NULL OR (s.updated_at, s.shipment_number) > (CAST(:cAt AS timestamptz), CAST(:cKey AS text)))
+            List<Head> rows = jdbc.sql(SELECT + "WHERE" + Cursor.where("s", "shipment_number") + """
                       AND """ + DataScope.predicate("o.sales_territory_id", visible) + """
                     ORDER BY s.updated_at, s.shipment_number LIMIT :lim
                     """)
-                .param("since", since).param("cAt", c == null ? null : c.updatedAt()).param("cKey", c == null ? null : c.key())
+                .params(Cursor.params(since, c))
                 .param("scopeTerritories", DataScope.array(visible)).param("lim", limit + 1)
                 .query((rs, i) -> head(rs)).list();
             return Page.of(withLines(rows), limit, s -> s.audit().updatedAt(), Shipment::shipmentNumber);
@@ -149,13 +144,10 @@ public class ShipmentService {
         if (!Set.of("CONFIRMED", "PARTIALLY_SHIPPED").contains(order.status())) {
             throw ApiException.invalidState("Order " + in.orderNumber() + " is " + order.status() + " and cannot be shipped");
         }
-        long warehouse = jdbc.sql("SELECT warehouse_id FROM mdm.warehouse WHERE warehouse_code = :c AND is_active")
-            .param("c", in.warehouseCode()).query(Long.class).optional()
-            .orElseThrow(() -> ApiException.unprocessable("unknown-reference", "Unknown warehouseCode '" + in.warehouseCode() + "'"));
+        long warehouse = refs.warehouse(in.warehouseCode());
         long shipTo = jdbc.sql("SELECT ship_to_site_id FROM sales.sales_order WHERE sales_order_id = :o")
             .param("o", order.id()).query(Long.class).single();
-        String number = "SH-" + in.plannedShipDate().format(DateTimeFormatter.ofPattern("yyyyMM")) + "-"
-            + String.format("%06d", jdbc.sql("SELECT nextval('fulfillment.shipment_number_seq')").query(Long.class).single());
+        String number = Refs.nextNumber(jdbc, "SH", in.plannedShipDate(), "fulfillment.shipment_number_seq");
         long shipmentId = jdbc.sql("""
                 INSERT INTO fulfillment.shipment (shipment_number, sales_order_id, warehouse_id, ship_to_site_id, planned_ship_date)
                 VALUES (:n, :o, :w, :st, :d) RETURNING shipment_id

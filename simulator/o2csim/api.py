@@ -53,12 +53,12 @@ class Doc:
 
 class Api:
     def __init__(self, base_url: str, token_url: str, secrets: dict[str, str], run_id: str,
-                 timeout: float = 30.0, verify: bool | str = True):
+                 timeout: float = 30.0):
         self.base = base_url.rstrip("/")
         self.token_url = token_url
         self.secrets = secrets
         self.ns = uuid.uuid5(uuid.NAMESPACE_URL, f"urn:awj:o2csim:{run_id}")
-        self.http = httpx.Client(timeout=timeout, verify=verify)
+        self.http = httpx.Client(timeout=timeout)
         self._tokens: dict[str, tuple[str, float]] = {}
         self.calls = 0
 
@@ -131,10 +131,10 @@ class Api:
         return self.request(desk, "PUT", path, json=body)
 
     def act(self, desk: str, resource: str, action: str, body: dict | None = None, *,
-            skip_if: Callable[[dict], bool] | None = None, reader: str | None = None) -> Doc | None:
+            skip_if: Callable[[dict], bool] | None = None) -> Doc | None:
         """GET resource, then POST resource:action with If-Match. Returns None when skip_if says it is done."""
         for attempt in (0, 1, 2):
-            cur = self.get(reader or desk, resource)
+            cur = self.get(desk, resource)
             if skip_if and skip_if(cur.body):
                 return None
             try:
@@ -146,9 +146,9 @@ class Api:
                 raise
         return None
 
-    def patch(self, desk: str, resource: str, body: dict, *, reader: str | None = None) -> Doc:
+    def patch(self, desk: str, resource: str, body: dict) -> Doc:
         for attempt in (0, 1, 2):
-            cur = self.get(reader or desk, resource)
+            cur = self.get(desk, resource)
             try:
                 return self.request(desk, "PATCH", resource, json=body,
                                     headers={"If-Match": cur.etag, "Content-Type": "application/merge-patch+json"})
@@ -161,7 +161,7 @@ class Api:
     def pages(self, desk: str, path: str, **params) -> Iterator[dict]:
         cursor = None
         while True:
-            d = self.get(desk, path, cursor=cursor, limit=params.pop("limit", 200), **params)
+            d = self.get(desk, path, cursor=cursor, limit=200, **params)
             yield from d.body.get("items", [])
             cursor = d.body.get("nextCursor")
             if not cursor:

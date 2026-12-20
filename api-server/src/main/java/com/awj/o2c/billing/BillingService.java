@@ -156,20 +156,20 @@ public class BillingService {
             Money.str(rs.getBigDecimal("subtotal_amount")), Money.str(rs.getBigDecimal("tax_amount")),
             Money.str(rs.getBigDecimal("total_amount")), Money.str(rs.getBigDecimal("previous_billed_amount")),
             Money.str(rs.getBigDecimal("received_amount")), Money.str(rs.getBigDecimal("carried_forward_amount")),
-            rs.getString("status"), rs.getString("regno"), List.of(), List.of(), Audit.from(rs)));
+            rs.getString("status"), rs.getString("regno"), new ArrayList<>(), new ArrayList<>(), Audit.from(rs)));
     }
 
     private List<Invoice> withDetails(List<Head> heads) {
         if (heads.isEmpty()) return List.of();
         Long[] ids = heads.stream().map(Head::id).toArray(Long[]::new);
-        Map<Long, List<TaxSummary>> tax = new HashMap<>();
+        Map<Long, Invoice> byId = new LinkedHashMap<>();
+        heads.forEach(h -> byId.put(h.id(), h.invoice()));
         jdbc.sql("""
                 SELECT invoice_id, tax_category_code, tax_rate, taxable_amount, tax_amount
                 FROM billing.invoice_tax_summary WHERE invoice_id = ANY(:ids) ORDER BY 1, 2, 3
                 """).param("ids", ids)
-            .query(rs -> { tax.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new TaxSummary(rs.getString(2),
+            .query(rs -> { byId.get(rs.getLong(1)).taxSummary().add(new TaxSummary(rs.getString(2),
                 Money.str(rs.getBigDecimal(3)), Money.str(rs.getBigDecimal(4)), Money.str(rs.getBigDecimal(5)))); });
-        Map<Long, List<InvoiceLine>> lines = new HashMap<>();
         jdbc.sql("""
                 SELECT il.invoice_id, il.line_number, il.source_type, s.shipment_number, r.return_number, p.sku,
                        il.description, il.quantity, il.unit_price, il.line_amount, il.tax_rate
@@ -181,19 +181,11 @@ public class BillingService {
                 LEFT JOIN mdm.product p ON p.product_id = il.product_id
                 WHERE il.invoice_id = ANY(:ids) ORDER BY 1, 2
                 """).param("ids", ids)
-            .query(rs -> { lines.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new InvoiceLine(rs.getInt(2),
+            .query(rs -> { byId.get(rs.getLong(1)).lines().add(new InvoiceLine(rs.getInt(2),
                 rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7),
                 Money.str(rs.getBigDecimal(8)), Money.str(rs.getBigDecimal(9)), Money.str(rs.getBigDecimal(10)),
                 Money.str(rs.getBigDecimal(11)))); });
-        return heads.stream().map(h -> {
-            Invoice i = h.invoice();
-            return new Invoice(i.invoiceNumber(), i.invoiceType(), i.customerCode(), i.billingRunNumber(),
-                i.originalInvoiceNumber(), i.billingPeriodStart(), i.billingPeriodEnd(), i.invoiceDate(), i.dueDate(),
-                i.currencyCode(), i.exchangeRateToJpy(), i.subtotalAmount(), i.taxAmount(), i.totalAmount(),
-                i.previousBilledAmount(), i.receivedAmount(), i.carriedForwardAmount(), i.status(),
-                i.issuerRegistrationNumber(), tax.getOrDefault(h.id(), List.of()), lines.getOrDefault(h.id(), List.of()),
-                i.audit());
-        }).toList();
+        return List.copyOf(byId.values());
     }
 
     public Invoice get(String invoiceNumber) {
@@ -213,14 +205,12 @@ public class BillingService {
         Cursor c = Cursor.decode(cursor);
         return tx.read(() -> {
             List<Long> visible = scope.territories();
-            List<Head> rows = jdbc.sql(SELECT + """
-                    WHERE (CAST(:since AS timestamptz) IS NULL OR i.updated_at >= CAST(:since AS timestamptz))
-                      AND (CAST(:cAt AS timestamptz) IS NULL OR (i.updated_at, i.invoice_number) > (CAST(:cAt AS timestamptz), CAST(:cKey AS text)))
+            List<Head> rows = jdbc.sql(SELECT + "WHERE" + Cursor.where("i", "invoice_number") + """
                       AND (CAST(:cust AS text) IS NULL OR c.customer_code = CAST(:cust AS text))
                       AND """ + DataScope.predicate("c.sales_territory_id", visible) + """
                     ORDER BY i.updated_at, i.invoice_number LIMIT :lim
                     """)
-                .param("since", since).param("cAt", c == null ? null : c.updatedAt()).param("cKey", c == null ? null : c.key())
+                .params(Cursor.params(since, c))
                 .param("cust", customerCode).param("scopeTerritories", DataScope.array(visible)).param("lim", limit + 1)
                 .query((rs, i) -> head(rs)).list();
             return Page.of(withDetails(rows), limit, i -> i.audit().updatedAt(), Invoice::invoiceNumber);

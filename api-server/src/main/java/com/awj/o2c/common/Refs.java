@@ -1,5 +1,6 @@
 package com.awj.o2c.common;
 
+import java.time.LocalDate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -15,6 +16,12 @@ public class Refs {
     private long id(String sql, String key, String what) {
         return jdbc.sql(sql).param("k", key).query(Long.class).optional()
             .orElseThrow(() -> ApiException.unprocessable("unknown-reference", "Unknown " + what + " '" + key + "'"));
+    }
+
+    /** Next document number, e.g. SO-202504-000001. */
+    public static String nextNumber(JdbcClient jdbc, String prefix, LocalDate date, String sequence) {
+        long n = jdbc.sql("SELECT nextval(CAST(:s AS regclass))").param("s", sequence).query(Long.class).single();
+        return "%s-%tY%<tm-%06d".formatted(prefix, date, n);
     }
 
     public long territory(String code) {

@@ -28,7 +28,6 @@ API は次の順序で検証します。
 | クライアント | 種別 | フロー | 用途 |
 | --- | --- | --- | --- |
 | `o2c-api` | リソースサーバー | — | アクセストークンの `aud` |
-| `o2c-web` | public | Authorization Code + **PKCE (S256)**、Device Authorization (CLI 用) | 将来の GUI / CLI |
 | `sim-*` (7 種類) | confidential | **Client Credentials** | 取引シミュレータ。業務部門ごとに 1 つ |
 
 - アクセストークンの有効期限は 5 分とする

@@ -104,7 +104,3 @@ def nth_business_day(year: int, month: int, n: int) -> date:
 def month_end(d: date) -> date:
     nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
     return nxt - timedelta(days=1)
-
-
-def is_golden_week(d: date) -> bool:
-    return (d.month == 4 and d.day >= 29) or (d.month == 5 and d.day <= 5)

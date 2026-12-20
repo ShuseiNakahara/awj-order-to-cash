@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -92,6 +91,4 @@ public class Idempotency {
             throw new IllegalStateException(e);
         }
     }
-
-    public static <T, R> Function<T, R> noop() { return t -> null; }
 }
