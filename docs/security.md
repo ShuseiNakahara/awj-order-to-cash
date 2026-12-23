@@ -44,17 +44,29 @@ realm ファイルでクライアントスコープを定義した場合、Keycl
 
 | クライアント | ロール | スコープ (`o2c-audience` 以外) | 担当業務 |
 | --- | --- | --- | --- |
-| `sim-master` | `o2c.admin` | `masterdata.*` | 商品マスタの登録・改廃 |
-| `sim-sales-desk` | `sales.manager` | `masterdata.*`, `orders.*`, `orders.price_override`, `shipments.read` | 得意先登録、受注、取消、返品受付、価格改定、テリトリー再編 |
-| `sim-credit-desk` | `credit.controller` | `masterdata.*`, `orders.*`, `credit.approve`, `receivables.read` | 与信限度額の変更、与信保留の解除・却下 |
-| `sim-warehouse` | `warehouse.operator` | `masterdata.read`, `orders.read`, `shipments.*` | 出荷、配達完了、返品の受領 |
-| `sim-billing` | `billing.clerk` | `masterdata.read`, `billing.*` | 締め請求 |
-| `sim-ar` | `ar.clerk` | `masterdata.read`, `billing.read`, `receivables.*` | 入金登録、得意先の特定、消込 |
-| `sim-finance` | `finance.controller` | `masterdata.*`, `receivables.read`, `finance.close` | 為替レート、月次締め |
+| `sim-product-desk` | `o2c.admin` | `products.*`, `organization.read` | 商品の登録・改廃、定価と標準原価の変更 |
+| `sim-sales-desk` | `sales.manager` | `customers.*`, `products.*`, `organization.*`, `orders.*`, `orders.price_override`, `shipments.read` | 得意先登録、受注、取消、返品受付、価格改定、特売、テリトリー再編 |
+| `sim-credit-desk` | `credit.controller` | `customers.*`, `orders.*`, `credit.approve`, `receivables.read` | 与信限度額の変更、与信保留の解除・却下 |
+| `sim-warehouse` | `warehouse.operator` | `products.read`, `orders.read`, `shipments.*` | 出荷、配達完了、返品の受領 |
+| `sim-billing` | `billing.clerk` | `billing.*` | 締め請求 |
+| `sim-ar` | `ar.clerk` | `customers.read`, `billing.read`, `receivables.*` | 入金登録、得意先の特定、消込 |
+| `sim-finance` | `finance.controller` | `currency-rates.*`, `finance.read`, `finance.close`, `receivables.read` | 為替レート、月次締め |
 
 `orders.*` などの表記は、`.read` と `.write` の両方を示します。`billing.*` は `billing.read` と `billing.run` を示します。
 
-`sim-master` のロールは `o2c.admin` ですが、スコープは `masterdata` に限定しています。そのため、受注と入金の操作は不可能です。
+`sim-product-desk` のロールは `o2c.admin` ですが、スコープは商品の登録・変更と組織の参照に限定しています。そのため、受注と入金の操作は不可能です。
+
+### 参照と設定のスコープ
+
+得意先、商品、組織、為替レートは管理する部門が異なるため、スコープを分けています。
+
+| スコープ | 対象 |
+| --- | --- |
+| `customers.*` | 得意先 (住所と担当者を含む) |
+| `products.*` | 商品、価格表、特売、物流センター、運送方法 |
+| `organization.*` | 社員、テリトリー、都道府県とテリトリーの対応 |
+| `currency-rates.*` | 為替レート |
+| `finance.read`、`finance.close` | 会計期間の参照、月次締め |
 
 ## 認可: スコープ × ロール × データ範囲
 
@@ -73,7 +85,7 @@ API は起動時に OpenAPI 契約の `security` を読み込み、スコープ�
 | ロール | 主要な権限 |
 | --- | --- |
 | `sales.rep` | 担当テリトリーに属する得意先の参照、受注の参照・登録・確定・取消、返品の受付 |
-| `sales.manager` | 全テリトリーに対する `sales.rep` の操作、得意先の登録、価格改定、価格の上書き (`orders.price_override` スコープも必要) |
+| `sales.manager` | 全テリトリーに対する `sales.rep` の操作、得意先の登録、価格改定、特売の登録、都道府県のテリトリーの変更、価格の上書き (`orders.price_override` スコープも必要) |
 | `credit.controller` | 与信限度額の変更、与信保留の解除、受注の取消 |
 | `warehouse.operator` | 出荷の計画と実績登録、返品の受領 |
 | `billing.clerk` | 締め処理 |
@@ -86,13 +98,13 @@ API は起動時に OpenAPI 契約の `security` を読み込み、スコープ�
 
 制限の対象は、業務ロールとして `sales.rep` のみを保持する利用者です。`sales.manager` と、営業以外の業務ロール (与信、物流、請求、売掛、経理、監査) は全テリトリーを参照できます。
 
-- 利用者と社員は、`mdm.employee.idp_subject` とトークンの `sub` により関連付ける。未関連の営業担当者は、全データを参照できない
-- 担当テリトリーは `mdm.sales_territory_assignment` の当日時点の割当に基づき、下位テリトリーを含む
+- 利用者と社員は、`human_resources.employee.login_id` とトークンの `sub` により関連付ける。未関連の営業担当者は、全データを参照できない
+- 担当テリトリーは、営業担当者の現在のテリトリー (`sales.sales_person.territory_id`) とする。退職者 (`current_flag = false`) は、全データを参照できない
 - 範囲外の個別リソースには、403 ではなく **404** を返却する。403 の返却はリソースの存在を開示するためである。一覧では範囲外の行を除外する
 
 判定に使用するテリトリーは、リソースごとに異なります。受注と出荷は受注時点、得意先、返品、請求書、入金は得意先の現在のテリトリーを使用します。再編後の新しい担当者は、継承した得意先を参照できますが、再編前の受注は参照できません。
 
-初期データの社員には `idp_subject` が未設定です。`sales.rep` の制限を検証するには、Keycloak に利用者を登録し、その `sub` を社員に設定してください。結合テスト (`SecurityIT`) に設定例が存在します。
+初期データの社員には `login_id` が未設定です。`sales.rep` の制限を検証するには、Keycloak に利用者を登録し、その `sub` を社員に設定してください。結合テスト (`SecurityIT`) に設定例が存在します。
 
 ### 職務分掌
 

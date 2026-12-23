@@ -1,4 +1,4 @@
-package com.awj.o2c.masterdata;
+package com.awj.o2c.common;
 
 import java.text.Normalizer;
 

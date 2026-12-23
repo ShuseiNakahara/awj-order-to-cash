@@ -50,7 +50,7 @@
   },
   "clientScopes": [
     {
-      "name": "masterdata.read",
+      "name": "customers.read",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "true",
@@ -58,7 +58,63 @@
       }
     },
     {
-      "name": "masterdata.write",
+      "name": "customers.write",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "products.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "products.write",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "organization.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "organization.write",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "currency-rates.read",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "currency-rates.write",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "finance.read",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "true",
@@ -269,12 +325,12 @@
       "serviceAccountsEnabled": false
     },
     {
-      "clientId": "sim-master",
-      "name": "商品マスタ管理 (シミュレータ)",
+      "clientId": "sim-product-desk",
+      "name": "商品管理デスク (シミュレータ)",
       "enabled": true,
       "publicClient": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "${SIM_MASTER_SECRET}",
+      "secret": "${SIM_PRODUCT_DESK_SECRET}",
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
@@ -283,8 +339,9 @@
         "profile",
         "roles",
         "o2c-audience",
-        "masterdata.read",
-        "masterdata.write"
+        "products.read",
+        "products.write",
+        "organization.read"
       ],
       "optionalClientScopes": [],
       "attributes": {
@@ -306,8 +363,12 @@
         "profile",
         "roles",
         "o2c-audience",
-        "masterdata.read",
-        "masterdata.write",
+        "customers.read",
+        "customers.write",
+        "products.read",
+        "products.write",
+        "organization.read",
+        "organization.write",
         "orders.read",
         "orders.write",
         "orders.price_override",
@@ -333,8 +394,8 @@
         "profile",
         "roles",
         "o2c-audience",
-        "masterdata.read",
-        "masterdata.write",
+        "customers.read",
+        "customers.write",
         "orders.read",
         "orders.write",
         "credit.approve",
@@ -360,7 +421,7 @@
         "profile",
         "roles",
         "o2c-audience",
-        "masterdata.read",
+        "products.read",
         "orders.read",
         "shipments.read",
         "shipments.write"
@@ -385,7 +446,6 @@
         "profile",
         "roles",
         "o2c-audience",
-        "masterdata.read",
         "billing.read",
         "billing.run"
       ],
@@ -409,7 +469,7 @@
         "profile",
         "roles",
         "o2c-audience",
-        "masterdata.read",
+        "customers.read",
         "billing.read",
         "receivables.read",
         "receivables.write"
@@ -434,8 +494,9 @@
         "profile",
         "roles",
         "o2c-audience",
-        "masterdata.read",
-        "masterdata.write",
+        "currency-rates.read",
+        "currency-rates.write",
+        "finance.read",
         "receivables.read",
         "finance.close"
       ],
@@ -447,9 +508,9 @@
   ],
   "users": [
     {
-      "username": "service-account-sim-master",
+      "username": "service-account-sim-product-desk",
       "enabled": true,
-      "serviceAccountClientId": "sim-master",
+      "serviceAccountClientId": "sim-product-desk",
       "realmRoles": [
         "o2c.admin"
       ]

@@ -162,41 +162,49 @@ flowchart LR
 
 ```mermaid
 erDiagram
-  SALES_ORDER ||--|{ SALES_ORDER_LINE : ""
-  SALES_ORDER ||--o{ SALES_ORDER_STATUS_HISTORY : ""
-  SALES_ORDER ||--o{ SHIPMENT : "分納"
-  SHIPMENT ||--|{ SHIPMENT_LINE : ""
-  SALES_ORDER_LINE ||--o{ SHIPMENT_LINE : ""
-  SHIPMENT_LINE ||--o{ INVOICE_LINE : ""
-  SHIPMENT ||--o{ SALES_RETURN : ""
-  SALES_RETURN ||--|{ SALES_RETURN_LINE : ""
-  SALES_RETURN_LINE ||--o{ INVOICE_LINE : "赤伝"
-  INVOICE ||--|{ INVOICE_LINE : ""
-  INVOICE ||--|{ INVOICE_TAX_SUMMARY : "税率ごと"
-  BILLING_RUN ||--o{ INVOICE : "締め請求"
+  SALES_ORDER_HEADER ||--|{ SALES_ORDER_DETAIL : ""
+  SALES_ORDER_HEADER ||--o{ SALES_ORDER_STATUS_HISTORY : ""
+  SALES_ORDER_HEADER ||--o{ SHIPMENT_HEADER : "分納"
+  SHIPMENT_HEADER ||--|{ SHIPMENT_DETAIL : ""
+  SALES_ORDER_DETAIL ||--o{ SHIPMENT_DETAIL : ""
+  SHIPMENT_DETAIL ||--o{ INVOICE_DETAIL : ""
+  SHIPMENT_HEADER ||--o{ SALES_RETURN_HEADER : ""
+  SALES_RETURN_HEADER ||--|{ SALES_RETURN_DETAIL : ""
+  SALES_RETURN_DETAIL ||--o{ INVOICE_DETAIL : "赤伝"
+  INVOICE_HEADER ||--|{ INVOICE_DETAIL : ""
+  INVOICE_HEADER ||--|{ INVOICE_TAX_SUMMARY : "税率ごと"
+  BILLING_RUN ||--o{ INVOICE_HEADER : "締め請求"
   RECEIPT ||--o{ RECEIPT_APPLICATION : ""
-  INVOICE ||--o{ RECEIPT_APPLICATION : "消込 (多対多)"
+  INVOICE_HEADER ||--o{ RECEIPT_APPLICATION : "消込 (多対多)"
 ```
 
 請求書と受注の間に直接の参照は存在しません。請求書から受注を特定する場合は、請求明細 → 出荷明細 → 受注明細の順に結合します。
 
-### マスタ
+### 得意先、価格、商品
 
 ```mermaid
 erDiagram
-  CUSTOMER ||--o{ CUSTOMER_SITE : "請求先・納品先"
-  CUSTOMER ||--o{ CUSTOMER_PAYER_ALIAS : "振込名義"
+  STORE ||--|| CUSTOMER : "取引口座"
+  STORE ||--o{ BUSINESS_ENTITY_ADDRESS : "請求先・納品先"
+  BUSINESS_ENTITY_ADDRESS }o--|| ADDRESS : ""
+  STORE }o--o| SALES_PERSON : "現在の担当"
   CUSTOMER }o--|| SALES_TERRITORY : "現在の担当"
-  CUSTOMER }o--|| PRICE_LIST : uses
+  CUSTOMER }o--|| PRICE_LIST : "適用する価格表"
   CUSTOMER }o--o| CUSTOMER : "親会社"
+  CUSTOMER ||--o{ CUSTOMER_PAYER_ALIAS : "振込名義"
   PRICE_LIST ||--o{ PRICE_LIST_ITEM : "有効期間を保持"
   PRODUCT ||--o{ PRICE_LIST_ITEM : ""
+  PRODUCT }o--o| PRODUCT_MODEL : "色・サイズをまとめる"
   PRODUCT }o--|| PRODUCT_SUBCATEGORY : ""
   PRODUCT_SUBCATEGORY }o--|| PRODUCT_CATEGORY : ""
-  SALES_ORDER }o--|| CUSTOMER : ""
-  SALES_ORDER }o--|| SALES_TERRITORY : "受注時点のスナップショット"
-  SALES_ORDER_LINE }o--|| PRODUCT : ""
+  PRODUCT ||--o{ SPECIAL_OFFER_PRODUCT : ""
+  SPECIAL_OFFER ||--o{ SPECIAL_OFFER_PRODUCT : "特売"
+  SALES_ORDER_HEADER }o--|| CUSTOMER : ""
+  SALES_ORDER_HEADER }o--|| SALES_TERRITORY : "受注時点のスナップショット"
+  SALES_ORDER_DETAIL }o--|| SPECIAL_OFFER_PRODUCT : "商品と値引"
 ```
+
+店舗 (`store`) は取引先の企業、得意先 (`customer`) は AWJ がその企業に開設した取引口座です。両者を分ける構成は AdventureWorks に従っています。理由は[データベース設計](database-design.md#人と店舗の表現-businessentity)に記載しています。
 
 テリトリーは 2 つのテーブルから参照されます。得意先は現在の担当テリトリー、受注は受注時点のテリトリーを保持します。
 
@@ -225,23 +233,24 @@ stateDiagram-v2
 
 `CONFIRMED` → `CREDIT_HOLD` と `PARTIALLY_SHIPPED` → `CLOSED` は、データベースでは許可していますが、API には対応する操作が存在しません。シミュレータの生成データにも含まれません。
 
-出荷 (`fulfillment.shipment`) は状態履歴テーブルの代わりに、時刻列 `picked_at`、`shipped_at`、`delivered_at` を保持します。累積スナップショットの構築方法を、履歴テーブル方式とマイルストーン列方式で比較可能にするための設計です。
+出荷 (`fulfillment.shipment_header`) は状態履歴テーブルの代わりに、時刻列 `picked_at`、`shipped_at`、`delivered_at` を保持します。累積スナップショットの構築方法を、履歴テーブル方式とマイルストーン列方式で比較可能にするための設計です。
 
 ## 日本の商習慣とテーブルの対応
 
 | 商習慣 | 実装 |
 | --- | --- |
-| **締め請求** (月末締め翌月末払い等) | `ref.payment_term` に締日・支払月オフセット・支払日を保持する。`billing.billing_run` が締日ごとに得意先単位の請求書を生成する |
+| **仕切価格** | 得意先ごとに価格表を割り当てる (`sales.price_list`、`price_list_item`)。数量値引などの特売は、仕切価格に対する値引率として適用する |
+| **締め請求** (月末締め翌月末払い等) | `finance.payment_term` に締日・支払月オフセット・支払日を保持する。`billing.billing_run` が締日ごとに得意先単位の請求書を生成する |
 | **都度請求** | `billing_method = 'PER_SHIPMENT'`。出荷ごとに請求書を生成する |
-| **請求書の「鏡」** (前回請求額・入金額・繰越額) | `billing.invoice` の `previous_billed_amount` / `received_amount` / `carried_forward_amount`。請求書に表示する参考値であり、売掛残高は消込から算出する |
+| **請求書の「鏡」** (前回請求額・入金額・繰越額) | `billing.invoice_header` の `previous_billed_amount` / `received_amount` / `carried_forward_amount`。請求書に表示する参考値であり、売掛残高は消込から算出する |
 | **インボイス制度** (適格請求書) | 消費税の端数処理を請求書ごと・税率ごとに 1 回実施する (`billing.invoice_tax_summary`) |
-| **軽減税率** | `ref.tax_rate` に有効期間を保持する。補給食カテゴリ (NUTRITION) が 8% |
+| **軽減税率** | `sales.sales_tax_rate` に有効期間を保持する。補給食カテゴリ (NUTRITION) が 8% |
 | **振込手数料の控除** | 消込に `application_type = 'BANK_FEE'` の行を登録する |
 | **赤伝** | `invoice_type = 'CREDIT_MEMO'`、金額は負。消込では `application_type = 'CREDIT_MEMO'` (負) により請求書と相殺する |
-| **振込名義による名寄せ** | `mdm.customer_payer_alias`。一致しない入金は `UNIDENTIFIED` (未確認入金) |
+| **振込名義による名寄せ** | `ar.customer_payer_alias`。一致しない入金は `UNIDENTIFIED` (未確認入金) |
 | **電子記録債権 (でんさい)** | `payment_method = 'ELECTRONIC_RECORD'` |
-| **法人番号** | `mdm.customer.corporate_number`。他システムとの名寄せに使用する |
-| **月次締め** | `ref.fiscal_period.status`。締め後に登録した出荷の `posting_date` は翌期になる |
+| **法人番号** | `sales.store.corporate_number`。他システムとの名寄せに使用する |
+| **月次締め** | `finance.fiscal_period.status`。締め後に登録した出荷の `posting_date` は翌期になる |
 
 `original_invoice_id` (赤伝の元請求書) は、都度請求の赤伝にのみ設定されます。締め請求の赤伝は複数の返品を集約するため、NULL です。元請求書の特定には、赤伝の明細 → 返品明細 → 出荷明細の順に結合します。
 
@@ -252,4 +261,4 @@ stateDiagram-v2
 - 1 件の出荷は 1 件の受注に対応する。複数の受注を集約した出荷には対応しない
 - 在庫引当は未実装であり、在庫の有無を検証せずに受注を確定する (フェーズ 2 で対応予定)
 - 請求書の無効化 (`VOID`) はスキーマで定義済みだが、API の操作は未実装である
-- 単一法人のみに対応する (`ref.company` は 1 行)
+- 単一法人のみに対応する (`finance.company` は 1 行)

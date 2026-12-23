@@ -38,10 +38,10 @@ public class SalesOrderController {
     @PreAuthorize("hasAuthority('SCOPE_orders.read')")
     public Page<SalesOrder> list(@RequestParam(required = false) OffsetDateTime updatedSince,
                                  @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit,
-                                 @RequestParam(required = false) String customerCode, @RequestParam(required = false) String status,
+                                 @RequestParam(required = false) String accountNumber, @RequestParam(required = false) String status,
                                  @RequestParam(required = false) LocalDate orderDateFrom,
                                  @RequestParam(required = false) LocalDate orderDateTo) {
-        return service.list(updatedSince, cursor, limit, customerCode, status, orderDateFrom, orderDateTo);
+        return service.list(updatedSince, cursor, limit, accountNumber, status, orderDateFrom, orderDateTo);
     }
 
     @PostMapping
@@ -49,32 +49,32 @@ public class SalesOrderController {
     public ResponseEntity<Object> create(@RequestHeader("Idempotency-Key") String key, @Valid @RequestBody SalesOrderInput in) {
         return idempotency.create(key, "POST", "/sales-orders", in, HttpStatus.CREATED, () -> {
             SalesOrder o = service.create(in);
-            return new Idempotency.Created<>(o, "/api/v1/sales-orders/" + o.orderNumber(), (long) o.audit().rowVersion());
+            return new Idempotency.Created<>(o, "/api/v1/sales-orders/" + o.salesOrderNumber(), (long) o.audit().rowVersion());
         });
     }
 
-    @GetMapping("/{orderNumber}")
+    @GetMapping("/{salesOrderNumber}")
     @PreAuthorize("hasAuthority('SCOPE_orders.read')")
-    public ResponseEntity<SalesOrder> get(@PathVariable String orderNumber) {
-        return ok(service.get(orderNumber));
+    public ResponseEntity<SalesOrder> get(@PathVariable String salesOrderNumber) {
+        return ok(service.get(salesOrderNumber));
     }
 
-    @PostMapping("/{orderNumber}:confirm")
+    @PostMapping("/{salesOrderNumber}:confirm")
     @PreAuthorize("hasAuthority('SCOPE_orders.write') and hasAnyRole('sales.rep','sales.manager','o2c.admin')")
-    public ResponseEntity<SalesOrder> confirm(@PathVariable String orderNumber, @RequestHeader("If-Match") String ifMatch) {
-        return ok(service.confirm(orderNumber, ETags.parseIfMatch(ifMatch)));
+    public ResponseEntity<SalesOrder> confirm(@PathVariable String salesOrderNumber, @RequestHeader("If-Match") String ifMatch) {
+        return ok(service.confirm(salesOrderNumber, ETags.parseIfMatch(ifMatch)));
     }
 
-    @PostMapping("/{orderNumber}:release-credit-hold")
+    @PostMapping("/{salesOrderNumber}:release-credit-hold")
     @PreAuthorize("hasAuthority('SCOPE_credit.approve') and hasAnyRole('credit.controller','o2c.admin')")
-    public ResponseEntity<SalesOrder> release(@PathVariable String orderNumber, @RequestHeader("If-Match") String ifMatch) {
-        return ok(service.releaseCreditHold(orderNumber, ETags.parseIfMatch(ifMatch)));
+    public ResponseEntity<SalesOrder> release(@PathVariable String salesOrderNumber, @RequestHeader("If-Match") String ifMatch) {
+        return ok(service.releaseCreditHold(salesOrderNumber, ETags.parseIfMatch(ifMatch)));
     }
 
-    @PostMapping("/{orderNumber}:cancel")
+    @PostMapping("/{salesOrderNumber}:cancel")
     @PreAuthorize("hasAuthority('SCOPE_orders.write') and hasAnyRole('sales.rep','sales.manager','credit.controller','o2c.admin')")
-    public ResponseEntity<SalesOrder> cancel(@PathVariable String orderNumber, @RequestHeader("If-Match") String ifMatch,
+    public ResponseEntity<SalesOrder> cancel(@PathVariable String salesOrderNumber, @RequestHeader("If-Match") String ifMatch,
                                              @Valid @RequestBody CancelInput in) {
-        return ok(service.cancel(orderNumber, ETags.parseIfMatch(ifMatch), in.reasonCode()));
+        return ok(service.cancel(salesOrderNumber, ETags.parseIfMatch(ifMatch), in.reasonCode()));
     }
 }

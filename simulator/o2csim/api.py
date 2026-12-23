@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 
 DESKS = {
     # desk → (client id, env var holding its secret)
-    "master": ("sim-master", "SIM_MASTER_SECRET"),
+    "product": ("sim-product-desk", "SIM_PRODUCT_DESK_SECRET"),
     "sales": ("sim-sales-desk", "SIM_SALES_DESK_SECRET"),
     "credit": ("sim-credit-desk", "SIM_CREDIT_DESK_SECRET"),
     "warehouse": ("sim-warehouse", "SIM_WAREHOUSE_SECRET"),

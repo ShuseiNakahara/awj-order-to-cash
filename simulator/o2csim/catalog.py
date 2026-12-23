@@ -1,6 +1,6 @@
 """Product catalog in the style of AdventureWorks (MIT; see NOTICE.md).
 
-Families (model × colours × sizes) are expanded into SKUs. Prices are in
+A family is a product model; its colours × sizes are expanded into products. Prices are in
 JPY. Nutrition products carry the reduced tax rate (軽減税率 8%), which
 exercises per-rate tax summaries on invoices.
 """
@@ -21,7 +21,7 @@ class Family:
     name_en: str         # e.g. Road-150
     name_ja: str
     subcategory: str
-    product_line: str | None
+    product_line: str | None   # AdventureWorks codes: R(oad), M(ountain), T(ouring), S(tandard)
     list_price: int
     colors: tuple[str, ...] = ()
     sizes: tuple[str, ...] = ()
@@ -29,6 +29,8 @@ class Family:
     tax: str = "STANDARD"
     weight_kg: float | None = None
     demand: float = 1.0  # relative unit demand per SKU
+    cls: str | None = None     # H(igh), M(edium), L(ow)
+    style: str | None = None   # W(omens), M(ens), U(niversal)
 
 
 def _bike(kind: str, num: int, price: int, colors, sizes, demand, women=False) -> Family:
@@ -36,8 +38,9 @@ def _bike(kind: str, num: int, price: int, colors, sizes, demand, women=False) -
     suffix = "-W" if women else ""
     return Family(f"BK-{letter}{num}{'W' if women else ''}", f"{kind}-{num}{suffix}",
                   f"{JA[kind]} {num}{' ウィメンズ' if women else ''}", f"{kind.upper()}_BIKES",
-                  {"Road": "ROAD", "Mountain": "MOUNTAIN", "Touring": "TOURING"}[kind], price, tuple(colors), tuple(sizes),
-                  weight_kg={"Road": 8.2, "Mountain": 12.5, "Touring": 13.4}[kind], demand=demand)
+                  letter, price, tuple(colors), tuple(sizes),
+                  weight_kg={"Road": 8.2, "Mountain": 12.5, "Touring": 13.4}[kind], demand=demand,
+                  cls="H" if price >= 220000 else "M" if price >= 120000 else "L", style="W" if women else "U")
 
 
 BASE_FAMILIES: list[Family] = [
@@ -59,7 +62,10 @@ BASE_FAMILIES: list[Family] = [
 
 
 def _part(code, en, ja, sub, price, line=None, colors=(), sizes=(), demand=1.0, uom="EA", tax="STANDARD"):
-    return Family(code, en, ja, sub, line, price, tuple(colors), tuple(sizes), uom, tax, None, demand)
+    cls = en[0] if en[:3] in ("HL ", "ML ", "LL ") else None
+    style = "M" if en.startswith("Men's") else "W" if en.startswith("Women's") else "U" if sizes and colors else None
+    return Family(code, en, ja, sub, line[0] if line else "S" if colors else None, price, tuple(colors), tuple(sizes), uom, tax,
+                  None, demand, cls, style)
 
 
 BASE_FAMILIES += [
@@ -144,10 +150,12 @@ def expand(f: Family) -> list[dict]:
         sku = f.code + (COLOR_CODE[color] if color and len(f.colors) > 1 else "") + (f"-{size}" if size else "")
         en = f.name_en + (f" {color}" if color and f.colors != ("Multi",) else "") + (f", {size}" if size else "")
         ja = f.name_ja + (f" {COLOR_JA[color]}" if color and f.colors != ("Multi",) else "") + (f" {size}" if size else "")
-        out.append({"sku": sku, "name": ja, "nameEn": en, "subcategoryCode": f.subcategory, "productLine": f.product_line,
-                    "color": color, "size": size, "uomCode": f.uom, "taxCategoryCode": f.tax,
-                    "weightKg": None if f.weight_kg is None else f"{f.weight_kg:.2f}",
-                    "listPriceJpy": str(f.list_price), "_family": f.code, "_demand": f.demand / len(combos) ** 0.5})
+        out.append({"productNumber": sku, "name": ja, "nameEn": en, "subcategoryCode": f.subcategory, "productLine": f.product_line, "class": f.cls,
+                    "style": f.style, "productModel": {"productModelCode": f.code, "name": f.name_ja, "nameEn": f.name_en},
+                    "color": color, "size": size, "sizeUnitMeasureCode": "CM" if size and size.isdigit() else None, "unitMeasureCode": f.uom, "taxCategoryCode": f.tax,
+                    "weight": None if f.weight_kg is None else f"{f.weight_kg:.2f}",
+                    "weightUnitMeasureCode": None if f.weight_kg is None else "KG",
+                    "listPrice": str(f.list_price), "_family": f.code, "_demand": f.demand / len(combos) ** 0.5})
     return out
 
 

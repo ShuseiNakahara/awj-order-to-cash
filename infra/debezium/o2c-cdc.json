@@ -12,7 +12,7 @@
     "database.password": "${env:CDC_PASSWORD}",
     "database.dbname": "o2c",
     "topic.prefix": "awj.o2c",
-    "schema.include.list": "ref,mdm,sales,fulfillment,billing,ar",
+    "schema.include.list": "person,human_resources,production,purchasing,sales,finance,fulfillment,billing,ar",
     "decimal.handling.mode": "string",
     "time.precision.mode": "adaptive_time_microseconds",
     "tombstones.on.delete": "true",

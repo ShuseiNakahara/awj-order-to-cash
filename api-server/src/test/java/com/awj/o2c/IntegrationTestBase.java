@@ -118,23 +118,25 @@ public abstract class IntegrationTestBase {
         }
     }
 
-    static final List<String> ALL_SCOPES = List.of("masterdata.read", "masterdata.write", "orders.read", "orders.write",
-        "orders.price_override", "credit.approve", "shipments.read", "shipments.write", "billing.read", "billing.run",
+    static final List<String> ALL_SCOPES = List.of("customers.read", "customers.write", "products.read", "products.write",
+        "organization.read", "organization.write", "currency-rates.read", "currency-rates.write", "finance.read",
+        "orders.read", "orders.write", "orders.price_override", "credit.approve", "shipments.read", "shipments.write", "billing.read", "billing.run",
         "receivables.read", "receivables.write", "finance.close");
 
     protected static final Caller ADMIN = new Caller("it-admin", List.of("o2c.admin"), ALL_SCOPES);
     protected static final Caller SALES = new Caller("it-sales-desk", List.of("sales.manager"),
-        List.of("masterdata.read", "masterdata.write", "orders.read", "orders.write", "orders.price_override", "shipments.read"));
+        List.of("customers.read", "customers.write", "products.read", "products.write", "organization.read", "organization.write",
+            "orders.read", "orders.write", "orders.price_override", "shipments.read"));
     protected static final Caller CREDIT = new Caller("it-credit-desk", List.of("credit.controller"),
-        List.of("masterdata.read", "masterdata.write", "orders.read", "orders.write", "credit.approve", "receivables.read"));
+        List.of("customers.read", "customers.write", "orders.read", "orders.write", "credit.approve", "receivables.read"));
     protected static final Caller WAREHOUSE = new Caller("it-warehouse", List.of("warehouse.operator"),
-        List.of("masterdata.read", "orders.read", "shipments.read", "shipments.write"));
+        List.of("products.read", "orders.read", "shipments.read", "shipments.write"));
     protected static final Caller BILLING = new Caller("it-billing", List.of("billing.clerk"),
-        List.of("masterdata.read", "orders.read", "billing.read", "billing.run"));
+        List.of("orders.read", "billing.read", "billing.run"));
     protected static final Caller AR = new Caller("it-ar", List.of("ar.clerk"),
-        List.of("masterdata.read", "billing.read", "receivables.read", "receivables.write"));
+        List.of("customers.read", "billing.read", "receivables.read", "receivables.write"));
     protected static final Caller FINANCE = new Caller("it-finance", List.of("finance.controller"),
-        List.of("masterdata.read", "masterdata.write", "finance.close", "receivables.read", "receivables.write", "billing.read"));
+        List.of("currency-rates.read", "currency-rates.write", "finance.read", "finance.close", "receivables.read", "receivables.write", "billing.read"));
 
     protected static String token(Caller c) {
         try {
@@ -201,6 +203,12 @@ public abstract class IntegrationTestBase {
 
     protected Res patch(Caller c, String path, String etag, Object body) {
         return call(c, "PATCH", path, body, Map.of("If-Match", etag));
+    }
+
+    /** One address in Japan for both billing and shipping. */
+    protected static List<Map<String, Object>> addresses(String accountNumber, String stateProvinceCode) {
+        return List.of(map("addressCode", accountNumber + "-HQ", "addressTypes", List.of("Billing", "Shipping"), "addressName", "本店",
+            "countryRegionCode", "JP", "stateProvinceCode", stateProvinceCode, "city", "架空市", "addressLine1", "架空町1-1"));
     }
 
     protected static Map<String, Object> map(Object... kv) {

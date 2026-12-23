@@ -17,17 +17,20 @@ BEGIN
 END $$;
 ALTER ROLE o2c_cdc WITH PASSWORD :'cdc_password';
 
-GRANT USAGE ON SCHEMA ref, mdm, sales, fulfillment, billing, ar, integration TO o2c_cdc;
-GRANT SELECT ON ALL TABLES IN SCHEMA ref, mdm, sales, fulfillment, billing, ar, integration TO o2c_cdc;
+GRANT USAGE ON SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_cdc;
+GRANT SELECT ON ALL TABLES IN SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_cdc;
 
--- Before-images for master data: lets the stream consumer see exactly which
--- attributes changed (useful for SCD2 change detection) at the cost of WAL
--- volume. Masters are small, so FULL is affordable there. Transaction tables
--- keep the default (primary key) replica identity.
+-- Before-images for everything except the documents: lets the stream consumer
+-- see exactly which attributes changed (useful for SCD2 change detection) at
+-- the cost of WAL volume. These tables are small, so FULL is affordable.
+-- Documents keep the default (primary key) replica identity.
 DO $$
 DECLARE r record;
 BEGIN
-    FOR r IN SELECT schemaname, tablename FROM pg_tables WHERE schemaname IN ('ref', 'mdm') LOOP
+    FOR r IN SELECT schemaname, tablename FROM pg_tables
+             WHERE schemaname IN ('person', 'human_resources', 'production', 'purchasing', 'sales', 'finance')
+               AND tablename NOT LIKE 'sales\_order\_%'
+                OR (schemaname, tablename) = ('ar', 'customer_payer_alias') LOOP
         EXECUTE format('ALTER TABLE %I.%I REPLICA IDENTITY FULL', r.schemaname, r.tablename);
     END LOOP;
 END $$;
@@ -36,7 +39,7 @@ END $$;
 -- these schemas are included automatically (PG15+ FOR TABLES IN SCHEMA).
 DROP PUBLICATION IF EXISTS o2c_pub;
 CREATE PUBLICATION o2c_pub
-    FOR TABLES IN SCHEMA ref, mdm, sales, fulfillment, billing, ar
+    FOR TABLES IN SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar
     WITH (publish = 'insert, update, delete, truncate');
 
 -- Domain events via the transactional outbox (inserts only).

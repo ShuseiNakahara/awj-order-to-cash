@@ -1,0 +1,18 @@
+# 設計上の決定
+
+設計上の重要な決定を、Architectural Decision Records (ADR) として 1 件ずつ記録しています。書式と運用方法は [ADR-0000](0000-use-markdown-architectural-decision-records.md) で定めています。
+
+| 番号 | 決定 |
+| --- | --- |
+| [0000](0000-use-markdown-architectural-decision-records.md) | 設計上の決定を MADR で記録する |
+| [0001](0001-use-java-for-api-and-python-for-simulator.md) | API を Java、シミュレータを Python で実装する |
+| [0002](0002-follow-adventureworks-schema.md) | データベースの構造を AdventureWorks に合わせる |
+
+新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
+
+* [adr-template.md](adr-template.md): 全項目と説明
+* [adr-template-minimal.md](adr-template-minimal.md): 必須の項目と説明
+* [adr-template-bare.md](adr-template-bare.md): 全項目。説明なし
+* [adr-template-bare-minimal.md](adr-template-bare-minimal.md): 必須の項目。説明なし
+
+テンプレートは [MADR 4.0.0](https://github.com/adr/madr/tree/4.0.0/template) (MIT または CC0-1.0) を日本語に訳したものです。MADR の解説は <https://adr.github.io/madr/>、ADR 全般の解説は <https://adr.github.io/> にあります。

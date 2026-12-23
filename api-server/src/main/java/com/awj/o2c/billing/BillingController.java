@@ -44,8 +44,8 @@ public class BillingController {
     @PreAuthorize("hasAuthority('SCOPE_billing.read')")
     public Page<Invoice> list(@RequestParam(required = false) OffsetDateTime updatedSince,
                               @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit,
-                              @RequestParam(required = false) String customerCode) {
-        return service.list(updatedSince, cursor, limit, customerCode);
+                              @RequestParam(required = false) String accountNumber) {
+        return service.list(updatedSince, cursor, limit, accountNumber);
     }
 
     @GetMapping("/invoices/{invoiceNumber}")

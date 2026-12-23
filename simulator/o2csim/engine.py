@@ -2,8 +2,8 @@
 
 Each simulated day:
   1. begin_day() puts that day's exogenous events on the queue: orders arriving,
-     the morning FX rate, billing runs after closing dates, fiscal close, master
-     data changes (launches, price revisions, territory realignment), onboarding.
+     the morning FX rate, billing runs after closing dates, fiscal close,
+     launches, price revisions, territory realignment, onboarding and closures.
   2. Events run in time order. Handlers act as a business desk (one OAuth2 client
      each) and may schedule follow-ups: confirm → ship in N business days →
      deliver → maybe return; invoice → customer pays around the due date → AR
@@ -75,10 +75,13 @@ LEAD_BDAYS = {"SPECIALTY_DEALER": (1, 3), "MASS_RETAILER": (2, 4), "ECOMMERCE": 
 
 # Territory realignments run on 4/1 of successive fiscal years after the start.
 REALIGNMENTS = [
-    {"regions": ["15", "20"], "to": "JP-EAST"},     # 新潟・長野を東日本へ
-    {"regions": ["24"], "to": "JP-WEST"},           # 三重を西日本へ
-    {"regions": ["16", "17", "18"], "to": "JP-WEST"},  # 北陸を西日本へ
+    {"states": ["JP-15", "JP-20"], "to": "JP-EAST"},     # 新潟・長野を東日本へ
+    {"states": ["JP-24"], "to": "JP-WEST"},           # 三重を西日本へ
+    {"states": ["JP-16", "JP-17", "JP-18"], "to": "JP-WEST"},  # 北陸を西日本へ
 ]
+
+
+VOLUME_OFFER = "VOL-BIKE-20"
 
 
 def at(d: date, hh: int, mm: int = 0) -> str:
@@ -120,7 +123,7 @@ class Sim:
     def new_state(seed: int, scale: float, start: date) -> dict:
         return {"run_id": f"{seed}-{scale}-{start}-{os.urandom(4).hex()}", "seed": seed, "scale": scale,
                 "start": start.isoformat(), "day": None, "built_day": None, "seq": 0, "customers": {}, "products": {},
-                "families": {}, "employees": {}, "queue": [], "holds": [], "payments": {}, "usd": 150.0,
+                "families": {}, "employees": {}, "province_territory": {}, "queue": [], "holds": [], "payments": {}, "usd": 150.0,
                 "next_customer": 100001, "next_launch": 0, "next_retire": 0, "realign_index": 0, "used_names": [],
                 "totals": {}}
 
@@ -162,13 +165,16 @@ class Sim:
         """One-time go-live: reference checks, period close, catalog, prices, customers."""
         api, rng = self.api, random.Random(f"{self.s['seed']}:setup")
         self.today = start
-        territories = {t["territoryCode"] for t in api.get("master", "/sales-territories").body["items"]}
+        territories = {t["territoryCode"] for t in api.get("product", "/sales-territories").body["items"]}
         missing = {"JP-EAST", "JP-CENTRAL", "JP-WEST", "APAC"} - territories
         if missing:
             raise SystemExit(f"bootstrap_org.sql has not been loaded (missing territories {missing})")
-        for e in api.pages("master", "/employees"):
-            if e.get("territoryCode") and not e.get("terminationDate"):
-                self.s["employees"].setdefault(e["territoryCode"], []).append(e["employeeCode"])
+        for e in api.pages("product", "/employees"):
+            if e.get("territoryCode") and e["currentFlag"]:
+                self.s["employees"].setdefault(e["territoryCode"], []).append(e["employeeNumber"])
+
+        self.s["province_territory"] = {p["stateProvinceKey"]: p["territoryCode"]
+                                        for p in api.get("product", "/state-provinces").body["items"]}
 
         # go-live: periods before the start date are closed
         for fy in range(start.year - 6, start.year + 1):
@@ -183,6 +189,8 @@ class Sim:
         for fam in catalog.BASE_FAMILIES:
             self._create_family(fam, launched, rng)
         self._post_prices(list(self.s["products"]), start - timedelta(days=30), "setup")
+        self._create_offer(VOLUME_OFFER, "自転車 20台以上の数量値引", "0.05", "Volume Discount", start - timedelta(days=30),
+                           date(2099, 12, 31), [n for n, p in self.s["products"].items() if p["category"] == "BIKES"], min_qty=20)
 
         scale = self.s["scale"]
         for seg, conf in SEGMENTS.items():
@@ -223,7 +231,7 @@ class Sim:
             if d.month == 4 and d == jpcal.nth_business_day(d.year, 4, 1):
                 self.push(at(d, 8, 0), "list_price_update")
                 self.push(at(d, 9, 0), "realign")
-            self._master_churn(d)
+            self._customer_churn(d)
         self._arrivals(d)
         self.s["built_day"] = d.isoformat()
 
@@ -301,7 +309,7 @@ class Sim:
                     hh, mm = rng.randint(9, 17), rng.randint(0, 59)
                 self.push(at(d, hh, mm), "order", customer=code, n=i)
 
-    def _master_churn(self, d: date) -> None:
+    def _customer_churn(self, d: date) -> None:
         """New customers, wind-downs and renames, at yearly rates spread over business days.
 
         Rates have a floor that does not shrink with scale, so that even a small
@@ -325,17 +333,17 @@ class Sim:
             elif c["legal_form"] == "有限会社" and rng.random() < p_rename:
                 self.push(at(d, 10, 15), "rename", customer=code)
 
-    # ============================================================ master data
+    # ============================================================ catalog and customers
     def _create_family(self, fam: catalog.Family, sell_start: date, rng: random.Random) -> list[str]:
         skus = []
         for p in catalog.expand(fam):
-            sku = p["sku"]
+            sku = p["productNumber"]
             cost = catalog.standard_cost(rng, fam.list_price)
             body = {k: v for k, v in p.items() if not k.startswith("_")}
             self.s["next_jan"] = self.s.get("next_jan", 0) + 1
-            body.update(standardCostJpy=str(cost), sellStartDate=sell_start.isoformat(),
+            body.update(standardCost=str(cost), sellStartDate=sell_start.isoformat(),
                         janCode=names.jan_code("4599999", self.s["next_jan"]))
-            product = self.api.create("master", "/products", body, f"product:{sku}")
+            product = self.api.create("product", "/products", body, f"product:{sku}")
             self.s["products"][sku] = {"family": fam.code,
                                        "category": product["categoryCode"], "list": fam.list_price,
                                        "start": sell_start.isoformat(), "end": None, "demand": p["_demand"]}
@@ -343,18 +351,26 @@ class Sim:
         self.s["families"][fam.code] = skus
         return skus
 
-    def _post_prices(self, skus: list[str], valid_from: date, tag: str, factor: dict[str, float] | None = None) -> None:
+    def _post_prices(self, skus: list[str], start_date: date, tag: str, factor: dict[str, float] | None = None) -> None:
         for pl in catalog.PRICE_LIST_FACTOR:
-            items = [{"sku": s, "unitPrice": catalog.price_for(pl, self.s["products"][s]["list"] * (factor or {}).get(s, 1.0),
+            items = [{"productNumber": s, "unitPrice": catalog.price_for(pl, self.s["products"][s]["list"] * (factor or {}).get(s, 1.0),
                                                                self.s["usd"])} for s in skus]
             for i in range(0, len(items), 200):
-                self.api.create("sales", f"/price-lists/{pl}/prices", {"validFrom": valid_from.isoformat(),
+                self.api.create("sales", f"/price-lists/{pl}/prices", {"startDate": start_date.isoformat(),
                                                                          "items": items[i:i + 200]},
-                                f"prices:{pl}:{valid_from}:{tag}:{i}")
+                                f"prices:{pl}:{start_date}:{tag}:{i}")
+
+    def _create_offer(self, code: str, description: str, pct: str, kind: str, start: date, end: date, numbers: list[str],
+                      min_qty: int = 0) -> None:
+        self.api.create("sales", "/special-offers", {
+            "specialOfferCode": code, "description": description, "discountPct": pct, "type": kind, "category": "Reseller",
+            "startDate": start.isoformat(), "endDate": end.isoformat(), "minQty": min_qty, "productNumbers": numbers}, f"offer:{code}")
 
     def _put_fx(self, d: date) -> None:
-        self.api.put("finance", "/exchange-rates", {"items": [
-            {"currencyCode": "USD", "rateDate": d.isoformat(), "rateToJpy": f"{self.s['usd']:.4f}"}]})
+        close = self.s["usd"] * (1 + random.Random(f"{self.s['seed']}:fx:{d}").gauss(0, 0.002))
+        self.api.put("finance", "/currency-rates", {"items": [
+            {"currencyRateDate": d.isoformat(), "fromCurrencyCode": "USD", "toCurrencyCode": "JPY",
+             "averageRate": f"{self.s['usd']:.4f}", "endOfDayRate": f"{close:.4f}"}]})
 
     def _onboard(self, seg: str, rng: random.Random, onboarded: date, initial: bool = False) -> str:
         conf = SEGMENTS[seg]
@@ -371,26 +387,21 @@ class Sim:
         term = rng.choices(list(conf["terms"]), weights=list(conf["terms"].values()))[0]
         channel = rng.choices(list(conf["channels"]), weights=list(conf["channels"].values()))[0]
         overseas = next((o for o in names.OVERSEAS if o[0] == name), None)
-        sites, region = self._sites(seg, rng, code, overseas)
-        if seg == "OVERSEAS_DISTRIBUTOR":
-            territory = "APAC"
-        else:
-            territory = next(p[3] for p in names.PREFECTURES if p[0] == region)
-            for r in REALIGNMENTS[: self.s["realign_index"]]:
-                if region in r["regions"]:
-                    territory = r["to"]
-        manager = rng.choice(self.s["employees"].get(territory, [None]))
+        addresses, contact, state = self._addresses(seg, rng, code, overseas)
+        territory = self.s["province_territory"][state]
+        sales_person = rng.choice(self.s["employees"].get(territory, [None]))
         size = rng.lognormvariate(0, 0.6)          # how big this customer's orders are
         rate = conf["rate"] * rng.lognormvariate(0, 0.5)
-        body = {"customerCode": code, "name": name, "nameKana": kana or None,
+        body = {"accountNumber": code, "name": name, "nameKana": kana or None,
                 "corporateNumber": names.corporate_number(rng) if seg != "OVERSEAS_DISTRIBUTOR" else None,
-                "customerSegment": seg, "territoryCode": territory, "accountManagerCode": manager,
+                "customerSegment": seg, "territoryCode": territory, "salesPersonNumber": sales_person,
                 "priceListCode": conf["pl"], "paymentTermCode": term,
                 "currencyCode": "USD" if seg == "OVERSEAS_DISTRIBUTOR" else "JPY",
                 "taxTreatment": "EXPORT" if seg == "OVERSEAS_DISTRIBUTOR" else "DOMESTIC",
                 "invoiceDeliveryMethod": {"MASS_RETAILER": "EDI", "ECOMMERCE": "PORTAL", "OVERSEAS_DISTRIBUTOR": "EMAIL"}
                 .get(seg, rng.choice(["EMAIL", "EMAIL", "POST"])),
-                "onboardedOn": onboarded.isoformat(), "payerAliases": [payer], "sites": sites}
+                "onboardedOn": onboarded.isoformat(), "payerAliases": [payer], "addresses": addresses,
+                "contacts": [contact]}
         self.api.create("sales", "/customers", body, f"customer:{code}")
         # credit limit: about two to three months of expected purchases; some deliberately tight
         monthly = {"SPECIALTY_DEALER": 1.2e6, "MASS_RETAILER": 6e7, "ECOMMERCE": 1.5e7, "CORPORATE": 8e6,
@@ -399,9 +410,9 @@ class Sim:
         self.api.patch("credit", f"/customers/{code}", {"creditLimitJpy": str(limit)})
         late = rng.random() < (0.12 if seg == "SPECIALTY_DEALER" else 0.05)
         self.s["customers"][code] = {
-            "name": name, "legal_form": legal, "segment": seg, "territory": territory, "region": region,
-            "manager": manager, "term": term, "currency": body["currencyCode"], "channel": channel,
-            "ship_to": [s["siteCode"] for s in sites if s["siteUsage"] in ("SHIP_TO", "BOTH")],
+            "name": name, "legal_form": legal, "segment": seg, "territory": territory, "state": state,
+            "sales_person": sales_person, "term": term, "currency": body["currencyCode"], "channel": channel,
+            "ship_to": [a["addressCode"] for a in addresses if "Shipping" in a["addressTypes"]],
             "payer": payer, "rate": rate, "size": size, "limit": limit, "active": True, "wind_down": None,
             "ready": (onboarded if initial else onboarded + timedelta(days=rng.randint(7, 30))).isoformat(),
             "pay": {"late": late, "late_days": rng.randint(5, 40), "chronic": late and rng.random() < 0.4,
@@ -412,32 +423,36 @@ class Sim:
             "sales": {}, "cms": [], "price_off": rng.random() < 0.15}
         return code
 
-    def _sites(self, seg: str, rng: random.Random, code: str, overseas: tuple | None) -> tuple[list[dict], str]:
-        def site(site_code, usage, label, pref=None):
+    def _addresses(self, seg: str, rng: random.Random, code: str, overseas: tuple | None) -> tuple[list[dict], dict, str]:
+        """Addresses, one contact, and the state (e.g. JP-13) that decides the territory."""
+        def address(suffix, types, label, pref=None):
+            a = {"addressCode": f"{code}-{suffix}", "addressTypes": types, "addressName": label, "addressLine2": None}
             if overseas:
-                n = overseas
-                return {"siteCode": site_code, "siteUsage": usage, "name": label, "postalCode": None,
-                        "countryCode": n[1], "regionCode": n[2], "city": n[3],
-                        "addressLine1": f"{rng.randint(10, 9999)} Harbor Blvd", "addressLine2": None,
-                        "phone": None, "contactName": None, "contactEmail": f"ap@{code.lower()}.example.com"}
+                return {**a, "postalCode": None, "countryRegionCode": overseas[1], "stateProvinceCode": overseas[2],
+                        "city": overseas[3], "addressLine1": f"{rng.randint(10, 9999)} Harbor Blvd"}
             p = pref or names.weighted_prefecture(rng)
-            return {"siteCode": site_code, "siteUsage": usage, "name": label, "postalCode": names.postal_code(rng, p[0]),
-                    "countryCode": "JP", "regionCode": p[0], "city": p[2], "addressLine1": names.address(rng),
-                    "addressLine2": None, "phone": f"0{rng.randint(3, 99)}-0{rng.randint(100, 999)}-{rng.randint(0, 9999):04d}",
-                    "contactName": rng.choice(names.SURNAMES)[0] + " " + rng.choice(["太郎", "花子", "健", "美咲", "誠"]),
-                    "contactEmail": f"keiri@{code.lower()}.example.jp"}
+            return {**a, "postalCode": names.postal_code(rng, p[0]), "countryRegionCode": "JP", "stateProvinceCode": p[0],
+                    "city": p[2], "addressLine1": names.address(rng)}
 
+        if overseas:
+            contact = {"contactType": "Purchasing Manager", "lastName": rng.choice(["Smith", "Chen", "Lee", "Brown"]),
+                       "firstName": rng.choice(["Alex", "Kim", "Jordan", "Robin"]), "emailAddress": f"ap@{code.lower()}.example.com",
+                       "phoneNumber": None}
+        else:
+            contact = {"contactType": "Owner" if seg == "SPECIALTY_DEALER" else "Accounting Manager",
+                       "lastName": rng.choice(names.SURNAMES)[0], "firstName": rng.choice(["太郎", "花子", "健", "美咲", "誠"]),
+                       "emailAddress": f"keiri@{code.lower()}.example.jp",
+                       "phoneNumber": f"0{rng.randint(3, 99)}-0{rng.randint(100, 999)}-{rng.randint(0, 9999):04d}"}
         if seg == "MASS_RETAILER":
-            hq = site("HQ", "BILL_TO", "本社経理部")
-            dcs = [site(f"DC-{i:02d}", "SHIP_TO", f"{['東日本', '西日本', '中部', '九州'][i - 1]}物流センター",
-                        pref=next(p for p in names.PREFECTURES if p[0] == ["11", "27", "23", "40"][i - 1]))
-                   for i in range(1, rng.randint(2, 4) + 1)]
-            return [hq] + dcs, hq["regionCode"]
-        if seg == "ECOMMERCE":
-            hq = site("HQ", "BILL_TO", "本社")
-            return [hq, site("FC-01", "SHIP_TO", "フルフィルメントセンター")], hq["regionCode"]
-        hq = site("HQ", "BOTH", "本社" if seg != "SPECIALTY_DEALER" else "本店")
-        return [hq], hq["regionCode"]
+            out = [address("HQ", ["Billing"], "本社経理部")]
+            out += [address(f"DC-{i:02d}", ["Shipping"], f"{['東日本', '西日本', '中部', '九州'][i - 1]}物流センター",
+                            pref=next(p for p in names.PREFECTURES if p[0] == ["11", "27", "23", "40"][i - 1]))
+                    for i in range(1, rng.randint(2, 4) + 1)]
+        elif seg == "ECOMMERCE":
+            out = [address("HQ", ["Billing"], "本社"), address("FC-01", ["Shipping"], "フルフィルメントセンター")]
+        else:
+            out = [address("HQ", ["Billing", "Shipping"], "本社" if seg != "SPECIALTY_DEALER" else "本店")]
+        return out, contact, f"{out[0]['countryRegionCode']}-{out[0]['stateProvinceCode']}"
 
     # ============================================================ handlers: finance
     def on_fx(self, when: str) -> None:
@@ -470,7 +485,7 @@ class Sim:
         (lo, hi), qty = BASKET[seg]
         pref = CATEGORY_PREF[seg]
         avail = [(s, p) for s, p in self.s["products"].items()
-                 if p["start"] <= d.isoformat() and (p["end"] is None or d.isoformat() < p["end"])]  # sell end is exclusive
+                 if p["start"] <= d.isoformat() and (p["end"] is None or d.isoformat() <= p["end"])]
         bike_boost = 1.0 + 0.4 * (MONTH_FACTOR[d.month] - 1)  # bikes are more seasonal than parts
         weights = [p["demand"] * pref[p["category"]] * (bike_boost if p["category"] == "BIKES" else 1.0) for _, p in avail]
         n = min(len(avail), max(1, round(rng.triangular(lo, hi, lo + (hi - lo) / 3))))
@@ -483,13 +498,11 @@ class Sim:
             q = max(1, round(rng.triangular(qlo, qhi, qlo) * min(3.0, c["size"]) ** 0.5))
             if seg in ("MASS_RETAILER", "ECOMMERCE", "OVERSEAS_DISTRIBUTOR") and p["category"] != "BIKES" and q >= 10:
                 q = q // 5 * 5   # case packs
-            line = {"sku": sku, "quantity": str(q)}
+            line = {"productNumber": sku, "quantity": str(q)}
             if seg == "OVERSEAS_DISTRIBUTOR":
-                line["warehouseCode"] = "WH-KANTO"   # export via Yokohama
+                line["locationCode"] = "WH-KANTO"   # export via Yokohama
             if c["price_off"] and rng.random() < (0.5 if d.month == 3 else 0.2):
-                line["discountRate"] = rng.choice(["0.03", "0.05", "0.08", "0.10"])   # 営業値引き
-            elif seg == "CORPORATE" and p["category"] == "BIKES" and q >= 20:
-                line["discountRate"] = "0.05"   # fleet volume discount
+                line["unitPriceDiscount"] = rng.choice(["0.03", "0.05", "0.08", "0.10"])   # 営業値引き: replaces any special offer
             chosen[sku] = line
         return list(chosen.values())
 
@@ -500,9 +513,9 @@ class Sim:
         lead = rng.randint(*LEAD_BDAYS[c["segment"]])
         ship = jpcal.add_business_days(d, lead)
         po = f"PO{d:%y%m%d}{rng.randint(0, 99999):05d}" if c["channel"] in ("EDI", "WEB") or rng.random() < 0.6 else None
-        body = {"customerCode": customer, "orderDate": d.isoformat(), "orderChannel": c["channel"],
-                "customerPoNumber": po, "shipToSiteCode": rng.choice(c["ship_to"]),
-                "requestedDeliveryDate": (ship + timedelta(days=1 if c["currency"] == "JPY" else 14)).isoformat(),
+        body = {"accountNumber": customer, "orderDate": d.isoformat(), "orderChannel": c["channel"],
+                "purchaseOrderNumber": po, "shipToAddressCode": rng.choice(c["ship_to"]),
+                "dueDate": (ship + timedelta(days=1 if c["currency"] == "JPY" else 14)).isoformat(),
                 "lines": self._basket(c, d)}
         key = f"order:{customer}:{d}:{n}"
         so = self.api.create("sales", "/sales-orders", body, key).body
@@ -517,26 +530,26 @@ class Sim:
                 self.stats["edi_resend_blocked"] += 1
         elif c["channel"] == "EMAIL_FAX" and rng.random() < 0.006:
             # the fax is sent twice and keyed twice without a PO; the sales desk cancels the duplicate next morning
-            dup = self.api.create("sales", "/sales-orders", {**body, "customerPoNumber": None}, key + ":dup").body
-            self.api.act("sales", f"/sales-orders/{dup['orderNumber']}", "confirm",
+            dup = self.api.create("sales", "/sales-orders", {**body, "purchaseOrderNumber": None}, key + ":dup").body
+            self.api.act("sales", f"/sales-orders/{dup['salesOrderNumber']}", "confirm",
                          skip_if=lambda o: o["status"] != "DRAFT")
             self.push(at(jpcal.next_business_day(d, inclusive=False), 9, 30), "cancel",
-                      order=dup["orderNumber"], reason="DUPLICATE")
+                      order=dup["salesOrderNumber"], reason="DUPLICATE")
         elif rng.random() < 0.01:
             self.push(at(jpcal.next_business_day(d, inclusive=False), 9, 45), "cancel",
-                      order=so["orderNumber"], reason=rng.choice(["CUSTOMER_REQUEST", "CUSTOMER_REQUEST", "PRICE_DISPUTE"]))
+                      order=so["salesOrderNumber"], reason=rng.choice(["CUSTOMER_REQUEST", "CUSTOMER_REQUEST", "PRICE_DISPUTE"]))
 
     def _confirm_and_route(self, so: dict, ship: date, when: str) -> None:
-        r = self.api.act("sales", f"/sales-orders/{so['orderNumber']}", "confirm", skip_if=lambda o: o["status"] != "DRAFT")
-        status = (r.body if r else self.api.get("sales", f"/sales-orders/{so['orderNumber']}").body)["status"]
-        c = self.s["customers"][so["customerCode"]]
+        r = self.api.act("sales", f"/sales-orders/{so['salesOrderNumber']}", "confirm", skip_if=lambda o: o["status"] != "DRAFT")
+        status = (r.body if r else self.api.get("sales", f"/sales-orders/{so['salesOrderNumber']}").body)["status"]
+        c = self.s["customers"][so["accountNumber"]]
         month = so["orderDate"][:7]
-        jpy = D(so["totalAmount"]) * D(so["exchangeRateToJpy"])
+        jpy = D(so["totalDue"]) * D(so["exchangeRateToJpy"])
         c["sales"][month] = c["sales"].get(month, 0) + int(jpy)
         if status == "CREDIT_HOLD":
-            self.s["holds"].append([so["orderNumber"], so["customerCode"], self.today.isoformat()])
+            self.s["holds"].append([so["salesOrderNumber"], so["accountNumber"], self.today.isoformat()])
         elif status == "CONFIRMED":
-            self.push(at(ship, 13, self.rng.randint(0, 59)), "fulfil", order=so["orderNumber"])
+            self.push(at(ship, 13, self.rng.randint(0, 59)), "fulfil", order=so["salesOrderNumber"])
 
     def on_cancel(self, when: str, order: str, reason: str) -> None:
         self.api.act("sales" if reason != "CREDIT_REJECTED" else "credit", f"/sales-orders/{order}", "cancel",
@@ -562,27 +575,30 @@ class Sim:
         c["payer"] = c["payer"].replace("ﾕ)", "ｶ)").replace("(ﾕ", "(ｶ")
 
     def on_realign(self, when: str) -> None:
-        """4/1 territory realignment plus account-manager rotation (SCD type 2 material)."""
+        """4/1 territory realignment plus sales person rotation (SCD type 2 material)."""
         rng = self.rng
         idx = self.s["realign_index"]
         move = REALIGNMENTS[idx] if idx < len(REALIGNMENTS) else None
         if move:
             self.s["realign_index"] += 1
+            for state in move["states"]:
+                self.api.patch("sales", f"/state-provinces/{state}", {"territoryCode": move["to"]})
+                self.s["province_territory"][state] = move["to"]
         for code, c in self.s["customers"].items():
             if not c["active"] or c["segment"] == "OVERSEAS_DISTRIBUTOR":
                 continue
             patch = {}
-            if move and c["region"] in move["regions"] and c["territory"] != move["to"]:
+            if move and c["state"] in move["states"] and c["territory"] != move["to"]:
                 patch["territoryCode"] = move["to"]
-                patch["accountManagerCode"] = rng.choice(self.s["employees"][move["to"]])
+                patch["salesPersonNumber"] = rng.choice(self.s["employees"][move["to"]])
             elif rng.random() < 0.1:
-                others = [e for e in self.s["employees"].get(c["territory"], []) if e != c["manager"]]
+                others = [e for e in self.s["employees"].get(c["territory"], []) if e != c["sales_person"]]
                 if others:
-                    patch["accountManagerCode"] = rng.choice(others)
+                    patch["salesPersonNumber"] = rng.choice(others)
             if patch:
                 self.api.patch("sales", f"/customers/{code}", patch)
                 c["territory"] = patch.get("territoryCode", c["territory"])
-                c["manager"] = patch.get("accountManagerCode", c["manager"])
+                c["sales_person"] = patch.get("salesPersonNumber", c["sales_person"])
 
     def on_price_revision(self, when: str) -> None:
         """Registered in March, effective 4/1: bikes +2-5%, others 0-3%."""
@@ -607,8 +623,8 @@ class Sim:
         for sku, lp in pending.items():
             p = self.s["products"][sku]
             cost = int(lp * self.rng.uniform(0.42, 0.58) // 10 * 10)
-            self.api.patch("master", f"/products/{sku}", {"listPriceJpy": str(lp), "standardCostJpy": str(cost),
-                                                          "costEffectiveFrom": eff.isoformat()})
+            self.api.patch("product", f"/products/{sku}", {"listPrice": str(lp), "standardCost": str(cost),
+                                                          "effectiveDate": eff.isoformat()})
             p["list"] = lp
 
     def on_launch(self, when: str) -> None:
@@ -622,13 +638,18 @@ class Sim:
                 self.s["next_launch"] += 1
                 skus = self._create_family(fam, start, self.rng)
                 self._post_prices(skus, start, f"launch:{fam.code}")
+                if self.s["products"][skus[0]]["category"] == "BIKES":
+                    self.api.create("sales", f"/special-offers/{VOLUME_OFFER}/products", {"productNumbers": skus},
+                                    f"offer:{VOLUME_OFFER}:{fam.code}")
         if self.s["next_retire"] < len(catalog.RETIRE_ORDER):
             fam = catalog.RETIRE_ORDER[self.s["next_retire"]]
             self.s["next_retire"] += 1
             end = start + timedelta(days=60)
             for sku in self.s["families"].get(fam, []):
-                self.api.patch("master", f"/products/{sku}", {"sellEndDate": end.isoformat()})
+                self.api.patch("product", f"/products/{sku}", {"sellEndDate": end.isoformat()})
                 self.s["products"][sku]["end"] = end.isoformat()
+            self._create_offer(f"CLR-{fam}", f"販売終了品の処分 ({fam})", "0.20", "Discontinued Product", start, end,
+                               self.s["families"][fam])
 
     # ============================================================ handlers: credit
     def on_credit_desk(self, when: str) -> None:
@@ -678,7 +699,7 @@ class Sim:
         by_wh: dict[str, list[dict]] = {}
         backorder = False
         for ln in so["lines"]:
-            open_q = D(ln["quantityOrdered"]) - D(ln["quantityShipped"]) - D(ln["quantityCancelled"])
+            open_q = D(ln["orderQty"]) - D(ln["shippedQty"]) - D(ln["cancelledQty"])
             if open_q <= 0:
                 continue
             q = open_q
@@ -686,9 +707,9 @@ class Sim:
                 q = (open_q * D(str(rng.choice([0, 0.5, 0.7])))).to_integral_value(ROUND_DOWN)
                 backorder = True
             if q > 0:
-                by_wh.setdefault(ln["warehouseCode"], []).append({"orderLineNumber": ln["lineNumber"], "quantity": str(q)})
+                by_wh.setdefault(ln["locationCode"], []).append({"orderLineNumber": ln["lineNumber"], "quantity": str(q)})
         for wh, lines in sorted(by_wh.items()):
-            sh = self.api.create("warehouse", "/shipments", {"orderNumber": order, "warehouseCode": wh,
+            sh = self.api.create("warehouse", "/shipments", {"salesOrderNumber": order, "locationCode": wh,
                                                              "plannedShipDate": d.isoformat(), "lines": lines},
                                  f"shipment:{order}:{wh}:{d}").body
             picked = (rng.randint(13, 15), rng.randint(0, 59))
@@ -696,7 +717,7 @@ class Sim:
             carrier = "FORWARDER" if so["currencyCode"] != "JPY" else rng.choice(["CARRIER_A", "CARRIER_A", "CARRIER_B", "CARRIER_C", "OWN_FLEET"])
             done = self.api.act("warehouse", f"/shipments/{sh['shipmentNumber']}", "ship",
                                 {"shipDate": d.isoformat(), "pickedAt": ts(d, *picked), "shippedAt": ts(d, *shipped),
-                                 "carrierCode": carrier, "trackingNumber": f"{rng.randint(10**11, 10**12 - 1)}"},
+                                 "shipMethodCode": carrier, "trackingNumber": f"{rng.randint(10**11, 10**12 - 1)}"},
                                 skip_if=lambda s: s["status"] != "PLANNED")
             doc = done.body if done else self.api.get("warehouse", f"/shipments/{sh['shipmentNumber']}").body
             transit = rng.randint(1, 2) if so["currencyCode"] == "JPY" else rng.randint(10, 18)
@@ -737,7 +758,7 @@ class Sim:
                          skip_if=lambda x: x["status"] != "REQUESTED")
         doc = r.body if r else self.api.get("warehouse", f"/sales-returns/{ret}").body
         if doc.get("creditMemoNumber"):
-            self._credit_memo_issued(doc["customerCode"], doc["creditMemoNumber"])
+            self._credit_memo_issued(doc["accountNumber"], doc["creditMemoNumber"])
 
     def on_return_reject(self, when: str, ret: str, reason: str) -> None:
         self.api.act("warehouse", f"/sales-returns/{ret}", "reject", skip_if=lambda x: x["status"] != "REQUESTED")
@@ -750,21 +771,21 @@ class Sim:
             if inv.get("billingRunNumber") != run["runNumber"]:
                 continue
             if inv["invoiceType"] == "CREDIT_MEMO":
-                self._credit_memo_issued(inv["customerCode"], inv["invoiceNumber"], inv)
+                self._credit_memo_issued(inv["accountNumber"], inv["invoiceNumber"], inv)
             else:
                 self._invoice_issued(inv["invoiceNumber"], inv)
 
     def _credit_memo_issued(self, customer: str, number: str, inv: dict | None = None) -> None:
         inv = inv or self.api.get("ar", f"/invoices/{number}").body
-        self.s["customers"][customer]["cms"].append([number, inv["totalAmount"]])
+        self.s["customers"][customer]["cms"].append([number, inv["totalDue"]])
 
     def _invoice_issued(self, number: str, inv: dict | None = None) -> None:
         """The customer decides when and how much to pay (behaviour profile)."""
         rng = self.rng
         inv = inv or self.api.get("ar", f"/invoices/{number}").body
-        if D(inv["totalAmount"]) <= 0:
+        if D(inv["totalDue"]) <= 0:
             return
-        c = self.s["customers"][inv["customerCode"]]
+        c = self.s["customers"][inv["accountNumber"]]
         due = date.fromisoformat(inv["dueDate"])
         if not jpcal.is_bank_business_day(due):
             due = jpcal.previous_business_day(due, bank=True) if c["pay"]["prev_bday"] else jpcal.next_business_day(due, bank=True)
@@ -776,15 +797,15 @@ class Sim:
             when = due - timedelta(days=rng.randint(1, 7))
         when = max(when, date.fromisoformat(inv["invoiceDate"]))
         when = jpcal.next_business_day(when, bank=True)
-        amount = D(inv["totalAmount"])
+        amount = D(inv["totalDue"])
         if pay["chronic"] and rng.random() < 0.5:
             first = (amount * D(str(rng.uniform(0.5, 0.9)))).quantize(D("1") if c["currency"] == "JPY" else D("0.01"))
-            self._plan_payment(inv["customerCode"], when, number, first)
+            self._plan_payment(inv["accountNumber"], when, number, first)
             if rng.random() < 0.85:
                 later = jpcal.next_business_day(when + timedelta(days=rng.randint(20, 60)), bank=True)
-                self._plan_payment(inv["customerCode"], later, number, amount - first)
+                self._plan_payment(inv["accountNumber"], later, number, amount - first)
             return
-        self._plan_payment(inv["customerCode"], when, number, amount)
+        self._plan_payment(inv["accountNumber"], when, number, amount)
 
     def _plan_payment(self, customer: str, when: date, invoice: str, amount: Decimal) -> None:
         key = f"{customer}|{when.isoformat()}"
@@ -817,17 +838,23 @@ class Sim:
             return
         payer = c["payer"]
         if rng.random() < c["pay"]["mismatch"]:
-            payer = rng.choice([payer.replace("ｶ)", "").replace("(ｶ", "").replace("ﾕ)", "").replace("(ﾕ", ""),
-                                payer + " ｼﾃﾝ", payer[:12], "ﾀﾞｲﾋﾖｳ " + names.to_bank_kana(rng.choice(names.SURNAMES)[1])])
+            variants = [payer.replace("ｶ)", "").replace("(ｶ", "").replace("ﾕ)", "").replace("(ﾕ", ""),
+                        payer + " ｼﾃﾝ", payer[:12], "ﾀﾞｲﾋﾖｳ " + names.to_bank_kana(rng.choice(names.SURNAMES)[1])]
+            payer = rng.choice(variants)
+            # a shortened name could match a similarly named customer (信濃スポーツ㈱ / ㈱信濃スポーツ)
+            if any(o is not c and names.payer_stem(o["payer"]) == names.payer_stem(c["payer"])
+                   for o in self.s["customers"].values()):
+                payer = variants[-1]
         method = "ELECTRONIC_RECORD" if c["pay"]["electronic"] and amount > 1_000_000 else "BANK_TRANSFER"
         self.s["seq"] += 1
         rc = self.api.create("ar", "/receipts", {
             "receiptDate": d.isoformat(), "paymentMethod": method,
             "bankAccountCode": "USD-001" if cur == "USD" else rng.choice(["MAIN-001", "MAIN-001", "SUB-002"]),
             "bankStatementRef": f"{d:%Y%m%d}-{self.s['seq'] % 100000:05d}", "payerName": payer,
-            "currencyCode": cur, "amount": money(amount, cur)}, f"receipt:{key}").body
+            "currencyCode": cur, "amount": money(amount, cur)},
+            f"receipt:{key}:{plan['items'][0][0]}").body   # a prepaying customer may pay twice a day
         work_day = jpcal.next_business_day(d)
-        if rc.get("customerCode"):
+        if rc.get("accountNumber"):
             self.push(at(work_day, 11, rng.randint(0, 59)), "apply", receipt=rc["receiptNumber"], customer=customer)
         else:
             # 入金不明: the clerk finds the payer (calls the customer) and learns the name for next time
@@ -836,8 +863,8 @@ class Sim:
                       register=not payer.startswith("ﾀﾞｲﾋﾖｳ"))
 
     def on_identify(self, when: str, receipt: str, customer: str, register: bool) -> None:
-        self.api.act("ar", f"/receipts/{receipt}", "identify", {"customerCode": customer, "registerPayerAlias": register},
-                     skip_if=lambda r: r.get("customerCode") is not None)
+        self.api.act("ar", f"/receipts/{receipt}", "identify", {"accountNumber": customer, "registerPayerAlias": register},
+                     skip_if=lambda r: r.get("accountNumber") is not None)
         self.on_apply(when, receipt, customer)
 
     def on_apply(self, when: str, receipt: str, customer: str) -> None:
@@ -848,7 +875,7 @@ class Sim:
         if cash <= 0:
             return
         cur = rc["currencyCode"]
-        items = list(self.api.pages("ar", "/receivables/open-items", customerCode=customer, asOf=d.isoformat()))
+        items = list(self.api.pages("ar", "/receivables/open-items", accountNumber=customer, asOf=d.isoformat()))
         invs = sorted([i for i in items if i["invoiceType"] == "INVOICE" and D(i["openAmount"]) > 0],
                       key=lambda i: (i["dueDate"], i["invoiceNumber"]))
         cms = sorted([i for i in items if i["invoiceType"] == "CREDIT_MEMO" and D(i["openAmount"]) < 0],

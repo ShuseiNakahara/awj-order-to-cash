@@ -24,10 +24,10 @@ public class FiscalPeriodController {
     }
 
     @GetMapping("/fiscal-periods")
-    @PreAuthorize("hasAuthority('SCOPE_masterdata.read')")
+    @PreAuthorize("hasAuthority('SCOPE_finance.read')")
     public Map<String, Object> list(@RequestParam(required = false) Integer fiscalYear) {
         return Map.of("items", jdbc.sql("""
-                SELECT fiscal_year, fiscal_period, start_date, end_date, status FROM ref.fiscal_period
+                SELECT fiscal_year, fiscal_period, start_date, end_date, status FROM finance.fiscal_period
                 WHERE CAST(:fy AS smallint) IS NULL OR fiscal_year = CAST(:fy AS smallint)
                 ORDER BY start_date
                 """).param("fy", fiscalYear)
@@ -42,12 +42,12 @@ public class FiscalPeriodController {
     public ResponseEntity<Void> close(@PathVariable int fiscalYear, @PathVariable int fiscalPeriod) {
         tx.run(() -> {
             String status = jdbc.sql("""
-                    SELECT status FROM ref.fiscal_period WHERE fiscal_year = :fy AND fiscal_period = :fp FOR UPDATE
+                    SELECT status FROM finance.fiscal_period WHERE fiscal_year = :fy AND fiscal_period = :fp FOR UPDATE
                     """).param("fy", fiscalYear).param("fp", fiscalPeriod).query(String.class).optional()
                 .orElseThrow(() -> ApiException.notFound("Fiscal period", fiscalYear + "/" + fiscalPeriod));
             if (status.equals("CLOSED")) throw ApiException.invalidState("Fiscal period is already closed");
             jdbc.sql("""
-                    UPDATE ref.fiscal_period SET status = 'CLOSED', closed_at = clock_timestamp()
+                    UPDATE finance.fiscal_period SET status = 'CLOSED', closed_at = clock_timestamp()
                     WHERE fiscal_year = :fy AND fiscal_period = :fp
                     """).param("fy", fiscalYear).param("fp", fiscalPeriod).update();
             outbox.publish("FiscalPeriod", fiscalYear + "-" + fiscalPeriod, "FiscalPeriodClosed", BusinessCalendar.today(),

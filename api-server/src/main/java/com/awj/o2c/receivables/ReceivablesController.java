@@ -64,10 +64,10 @@ public class ReceivablesController {
 
     @GetMapping("/receivables/open-items")
     @PreAuthorize("hasAuthority('SCOPE_receivables.read')")
-    public Map<String, Object> openItems(@RequestParam(required = false) String customerCode,
+    public Map<String, Object> openItems(@RequestParam(required = false) String accountNumber,
                                          @RequestParam(required = false) LocalDate asOf,
                                          @RequestParam(required = false) String cursor,
                                          @RequestParam(required = false) Integer limit) {
-        return service.openItems(customerCode, asOf, cursor, limit);
+        return service.openItems(accountNumber, asOf, cursor, limit);
     }
 }

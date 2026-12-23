@@ -15,18 +15,18 @@ END $$;
 ALTER ROLE o2c_app      WITH PASSWORD :'app_password';
 ALTER ROLE o2c_readonly WITH PASSWORD :'readonly_password';
 
-GRANT USAGE ON SCHEMA ref, mdm, sales, fulfillment, billing, ar, integration TO o2c_app, o2c_readonly;
+GRANT USAGE ON SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_app, o2c_readonly;
 
 -- API: DML only, no DDL, no TRUNCATE.
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ref, mdm, sales, fulfillment, billing, ar, integration TO o2c_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ref, mdm, sales, fulfillment, billing, ar, integration TO o2c_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_app;
 
 -- Append-only tables: defence in depth on top of the triggers.
 REVOKE UPDATE, DELETE ON ar.receipt_application, sales.sales_order_status_history FROM o2c_app;
 -- Business documents are never physically deleted (draft order lines excepted).
-REVOKE DELETE ON sales.sales_order, fulfillment.shipment, fulfillment.shipment_line,
-                 fulfillment.sales_return, fulfillment.sales_return_line,
-                 billing.invoice, billing.invoice_line, billing.invoice_tax_summary,
+REVOKE DELETE ON sales.sales_order_header, fulfillment.shipment_header, fulfillment.shipment_detail,
+                 fulfillment.sales_return_header, fulfillment.sales_return_detail,
+                 billing.invoice_header, billing.invoice_detail, billing.invoice_tax_summary,
                  billing.billing_run, ar.receipt FROM o2c_app;
 
-GRANT SELECT ON ALL TABLES IN SCHEMA ref, mdm, sales, fulfillment, billing, ar TO o2c_readonly;
+GRANT SELECT ON ALL TABLES IN SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar TO o2c_readonly;

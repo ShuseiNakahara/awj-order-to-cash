@@ -8,26 +8,27 @@ to verify, but they are not registered to anyone.
 from __future__ import annotations
 
 import random
+import re
 import unicodedata
 
-# (code, prefecture, capital/major city, sales territory)
+# (code, prefecture, capital/major city). Territories come from the API.
 PREFECTURES = [
-    ("01", "北海道", "札幌市中央区", "JP-EAST"), ("02", "青森県", "青森市", "JP-EAST"), ("03", "岩手県", "盛岡市", "JP-EAST"),
-    ("04", "宮城県", "仙台市青葉区", "JP-EAST"), ("05", "秋田県", "秋田市", "JP-EAST"), ("06", "山形県", "山形市", "JP-EAST"),
-    ("07", "福島県", "郡山市", "JP-EAST"), ("08", "茨城県", "水戸市", "JP-EAST"), ("09", "栃木県", "宇都宮市", "JP-EAST"),
-    ("10", "群馬県", "高崎市", "JP-EAST"), ("11", "埼玉県", "さいたま市大宮区", "JP-EAST"), ("12", "千葉県", "千葉市中央区", "JP-EAST"),
-    ("13", "東京都", "世田谷区", "JP-EAST"), ("14", "神奈川県", "横浜市港北区", "JP-EAST"), ("15", "新潟県", "新潟市中央区", "JP-CENTRAL"),
-    ("16", "富山県", "富山市", "JP-CENTRAL"), ("17", "石川県", "金沢市", "JP-CENTRAL"), ("18", "福井県", "福井市", "JP-CENTRAL"),
-    ("19", "山梨県", "甲府市", "JP-CENTRAL"), ("20", "長野県", "松本市", "JP-CENTRAL"), ("21", "岐阜県", "岐阜市", "JP-CENTRAL"),
-    ("22", "静岡県", "浜松市中央区", "JP-CENTRAL"), ("23", "愛知県", "名古屋市中区", "JP-CENTRAL"), ("24", "三重県", "四日市市", "JP-CENTRAL"),
-    ("25", "滋賀県", "大津市", "JP-WEST"), ("26", "京都府", "京都市下京区", "JP-WEST"), ("27", "大阪府", "大阪市北区", "JP-WEST"),
-    ("28", "兵庫県", "神戸市中央区", "JP-WEST"), ("29", "奈良県", "奈良市", "JP-WEST"), ("30", "和歌山県", "和歌山市", "JP-WEST"),
-    ("31", "鳥取県", "鳥取市", "JP-WEST"), ("32", "島根県", "松江市", "JP-WEST"), ("33", "岡山県", "岡山市北区", "JP-WEST"),
-    ("34", "広島県", "広島市中区", "JP-WEST"), ("35", "山口県", "下関市", "JP-WEST"), ("36", "徳島県", "徳島市", "JP-WEST"),
-    ("37", "香川県", "高松市", "JP-WEST"), ("38", "愛媛県", "松山市", "JP-WEST"), ("39", "高知県", "高知市", "JP-WEST"),
-    ("40", "福岡県", "福岡市博多区", "JP-WEST"), ("41", "佐賀県", "佐賀市", "JP-WEST"), ("42", "長崎県", "長崎市", "JP-WEST"),
-    ("43", "熊本県", "熊本市中央区", "JP-WEST"), ("44", "大分県", "大分市", "JP-WEST"), ("45", "宮崎県", "宮崎市", "JP-WEST"),
-    ("46", "鹿児島県", "鹿児島市", "JP-WEST"), ("47", "沖縄県", "那覇市", "JP-WEST"),
+    ("01", "北海道", "札幌市中央区"), ("02", "青森県", "青森市"), ("03", "岩手県", "盛岡市"),
+    ("04", "宮城県", "仙台市青葉区"), ("05", "秋田県", "秋田市"), ("06", "山形県", "山形市"),
+    ("07", "福島県", "郡山市"), ("08", "茨城県", "水戸市"), ("09", "栃木県", "宇都宮市"),
+    ("10", "群馬県", "高崎市"), ("11", "埼玉県", "さいたま市大宮区"), ("12", "千葉県", "千葉市中央区"),
+    ("13", "東京都", "世田谷区"), ("14", "神奈川県", "横浜市港北区"), ("15", "新潟県", "新潟市中央区"),
+    ("16", "富山県", "富山市"), ("17", "石川県", "金沢市"), ("18", "福井県", "福井市"),
+    ("19", "山梨県", "甲府市"), ("20", "長野県", "松本市"), ("21", "岐阜県", "岐阜市"),
+    ("22", "静岡県", "浜松市中央区"), ("23", "愛知県", "名古屋市中区"), ("24", "三重県", "四日市市"),
+    ("25", "滋賀県", "大津市"), ("26", "京都府", "京都市下京区"), ("27", "大阪府", "大阪市北区"),
+    ("28", "兵庫県", "神戸市中央区"), ("29", "奈良県", "奈良市"), ("30", "和歌山県", "和歌山市"),
+    ("31", "鳥取県", "鳥取市"), ("32", "島根県", "松江市"), ("33", "岡山県", "岡山市北区"),
+    ("34", "広島県", "広島市中区"), ("35", "山口県", "下関市"), ("36", "徳島県", "徳島市"),
+    ("37", "香川県", "高松市"), ("38", "愛媛県", "松山市"), ("39", "高知県", "高知市"),
+    ("40", "福岡県", "福岡市博多区"), ("41", "佐賀県", "佐賀市"), ("42", "長崎県", "長崎市"),
+    ("43", "熊本県", "熊本市中央区"), ("44", "大分県", "大分市"), ("45", "宮崎県", "宮崎市"),
+    ("46", "鹿児島県", "鹿児島市"), ("47", "沖縄県", "那覇市"),
 ]
 # Rough share of bicycle retail by prefecture group: population-weighted, Kanto/Kansai heavy.
 PREFECTURE_WEIGHT = {"11": 6, "12": 5, "13": 12, "14": 8, "23": 6, "27": 8, "28": 4, "40": 4, "01": 4, "04": 2, "22": 3,
@@ -53,7 +54,7 @@ MASS_SUFFIX = [("ホームセンター", "ホームセンター"), ("マート",
 EC_SUFFIX = [("コマース", "コマース"), ("オンライン", "オンライン"), ("ネットサイクル", "ネツトサイクル"), ("デジタル", "デジタル")]
 CORP_SUFFIX = [("シェアサイクル", "シエアサイクル"), ("ロジスティクス", "ロジステイクス"), ("交通", "コウツウ"), ("警備保障", "ケイビホシヨウ"),
                ("郵便配送", "ユウビンハイソウ"), ("リース", "リース")]
-# (name, country, region, city): only regions present in ref.region
+# (name, country, state, city): only states present in person.state_province
 OVERSEAS = [("Pacific Cycle Distribution Inc.", "US", "CA", "Oakland"),
             ("Cascade Velo Imports LLC", "US", "WA", "Tacoma"),
             ("Southern Cross Cycles Pty Ltd", "AU", "NSW", "Parramatta"),
@@ -104,6 +105,11 @@ def payer_name(legal_form: str | None, prefix: bool, kana: str) -> str:
     return f"{abbr}){body}" if prefix else f"{body}({abbr}"
 
 
+def payer_stem(payer: str) -> str:
+    """What is left of a 振込名義 without the legal form, as far as truncated names (12 characters) keep it."""
+    return re.sub(r"^[^()]*\)|\([^()]*$", "", payer)[:10]
+
+
 # --------------------------------------------------------------- check digits
 
 
@@ -148,7 +154,7 @@ def company(rng: random.Random, segment: str) -> tuple[str, str, str]:
     return name, to_bank_kana(core_kana), payer_name(form, prefix, core_kana)
 
 
-def weighted_prefecture(rng: random.Random) -> tuple[str, str, str, str]:
+def weighted_prefecture(rng: random.Random) -> tuple[str, str, str]:
     weights = [PREFECTURE_WEIGHT.get(p[0], 0.7) for p in PREFECTURES]
     return rng.choices(PREFECTURES, weights=weights)[0]
 

@@ -1,8 +1,7 @@
 package com.awj.o2c.receivables;
 
 import com.awj.o2c.common.*;
-import com.awj.o2c.masterdata.CustomerService;
-import com.awj.o2c.masterdata.PayerNames;
+import com.awj.o2c.sales.CustomerService;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -36,29 +35,29 @@ public class ReceiptService {
 
     public record ApplyInput(@NotEmpty List<@Valid ApplicationInput> applications) {}
 
-    public record IdentifyInput(@NotBlank String customerCode, Boolean registerPayerAlias) {}
+    public record IdentifyInput(@NotBlank String accountNumber, Boolean registerPayerAlias) {}
 
     public record Application(long applicationId, String invoiceNumber, String applicationType, String appliedAmount,
                               LocalDate appliedDate, Long reversesApplicationId, OffsetDateTime createdAt, String createdBy) {}
 
     public record Receipt(String receiptNumber, LocalDate receiptDate, String paymentMethod, String bankAccountCode,
-                          String bankStatementRef, String payerName, String customerCode, String currencyCode,
+                          String bankStatementRef, String payerName, String accountNumber, String currencyCode,
                           String amount, String unappliedAmount, String status, List<Application> applications,
                           @JsonUnwrapped Audit audit) {}
 
-    public record OpenItem(String invoiceNumber, String invoiceType, String customerCode, LocalDate invoiceDate,
-                           LocalDate dueDate, String currencyCode, String totalAmount, String openAmount, int daysPastDue) {}
+    public record OpenItem(String invoiceNumber, String invoiceType, String accountNumber, LocalDate invoiceDate,
+                           LocalDate dueDate, String currencyCode, String totalDue, String openAmount, int daysPastDue) {}
 
     private record Head(long id, Long customerId, Long territoryId, String status, int rowVersion, BigDecimal amount,
                         String currency, Receipt receipt) {}
 
     private static final String SELECT = """
-        SELECT r.receipt_id, r.customer_id, c.sales_territory_id, r.receipt_number, r.receipt_date, r.payment_method,
-               r.bank_account_code, r.bank_statement_ref, r.payer_name, c.customer_code, r.currency_code, r.amount,
+        SELECT r.receipt_id, r.customer_id, c.territory_id, r.receipt_number, r.receipt_date, r.payment_method,
+               r.bank_account_code, r.bank_statement_ref, r.payer_name, c.account_number, r.currency_code, r.amount,
                r.amount - COALESCE((SELECT sum(a.applied_amount) FROM ar.receipt_application a
                                     WHERE a.receipt_id = r.receipt_id AND a.application_type IN ('INVOICE', 'ON_ACCOUNT')), 0) AS unapplied,
                r.status, r.created_at, r.created_by, r.updated_at, r.updated_by, r.row_version
-        FROM ar.receipt r LEFT JOIN mdm.customer c ON c.customer_id = r.customer_id
+        FROM ar.receipt r LEFT JOIN sales.customer c ON c.customer_id = r.customer_id
         """;
 
     private final JdbcClient jdbc;
@@ -76,11 +75,11 @@ public class ReceiptService {
     }
 
     private static Head head(ResultSet rs) throws SQLException {
-        return new Head(rs.getLong("receipt_id"), (Long) rs.getObject("customer_id"), (Long) rs.getObject("sales_territory_id"),
+        return new Head(rs.getLong("receipt_id"), (Long) rs.getObject("customer_id"), (Long) rs.getObject("territory_id"),
             rs.getString("status"), rs.getInt("row_version"), rs.getBigDecimal("amount"), rs.getString("currency_code").trim(),
             new Receipt(rs.getString("receipt_number"), rs.getObject("receipt_date", LocalDate.class),
                 rs.getString("payment_method"), rs.getString("bank_account_code"), rs.getString("bank_statement_ref"),
-                rs.getString("payer_name"), rs.getString("customer_code"), rs.getString("currency_code").trim(),
+                rs.getString("payer_name"), rs.getString("account_number"), rs.getString("currency_code").trim(),
                 Money.str(rs.getBigDecimal("amount")), Money.str(rs.getBigDecimal("unapplied")), rs.getString("status"),
                 new ArrayList<>(), Audit.from(rs)));
     }
@@ -92,7 +91,7 @@ public class ReceiptService {
         jdbc.sql("""
                 SELECT a.receipt_id, a.receipt_application_id, i.invoice_number, a.application_type, a.applied_amount,
                        a.applied_date, a.reverses_application_id, a.created_at, a.created_by
-                FROM ar.receipt_application a LEFT JOIN billing.invoice i ON i.invoice_id = a.invoice_id
+                FROM ar.receipt_application a LEFT JOIN billing.invoice_header i ON i.invoice_id = a.invoice_id
                 WHERE a.receipt_id = ANY(:ids) ORDER BY 1, 2
                 """).param("ids", heads.stream().map(Head::id).toArray(Long[]::new))
             .query(rs -> { byId.get(rs.getLong(1)).applications().add(new Application(rs.getLong(2),
@@ -130,7 +129,7 @@ public class ReceiptService {
         return tx.read(() -> {
             List<Long> visible = scope.territories();
             List<Head> rows = jdbc.sql(SELECT + "WHERE" + Cursor.where("r", "receipt_number") + """
-                      AND """ + DataScope.predicate("c.sales_territory_id", visible) + """
+                      AND """ + DataScope.predicate("c.territory_id", visible) + """
                     ORDER BY r.updated_at, r.receipt_number LIMIT :lim
                     """)
                 .params(Cursor.params(since, c))
@@ -146,8 +145,8 @@ public class ReceiptService {
         BigDecimal amount = Money.required("amount", in.amount());
         if (amount.signum() <= 0) throw ApiException.badRequest("amount must be positive");
         List<Long> matches = jdbc.sql("""
-                SELECT DISTINCT a.customer_id FROM mdm.customer_payer_alias a
-                JOIN mdm.customer c ON c.customer_id = a.customer_id
+                SELECT DISTINCT a.customer_id FROM ar.customer_payer_alias a
+                JOIN sales.customer c ON c.customer_id = a.customer_id
                 WHERE a.payer_name = :p AND c.currency_code = :cur
                 """).param("p", PayerNames.normalize(in.payerName())).param("cur", in.currencyCode())
             .query(Long.class).list();
@@ -174,10 +173,10 @@ public class ReceiptService {
                 .query((rs, i) -> head(rs)).optional().orElseThrow(() -> ApiException.notFound("Receipt", number));
             ETags.check(expectedVersion, h.rowVersion(), "Receipt");
             if (!h.status().equals("UNIDENTIFIED")) throw ApiException.invalidState("Receipt is already identified");
-            long customer = jdbc.sql("SELECT customer_id FROM mdm.customer WHERE customer_code = :c AND currency_code = :cur")
-                .param("c", in.customerCode()).param("cur", h.currency()).query(Long.class).optional()
+            long customer = jdbc.sql("SELECT customer_id FROM sales.customer WHERE account_number = :c AND currency_code = :cur")
+                .param("c", in.accountNumber()).param("cur", h.currency()).query(Long.class).optional()
                 .orElseThrow(() -> ApiException.unprocessable("unknown-reference",
-                    "No customer '" + in.customerCode() + "' with currency " + h.currency()));
+                    "No customer '" + in.accountNumber() + "' with currency " + h.currency()));
             jdbc.sql("UPDATE ar.receipt SET customer_id = :c, status = 'UNAPPLIED' WHERE receipt_id = :r")
                 .param("c", customer).param("r", h.id()).update();
             if (Boolean.TRUE.equals(in.registerPayerAlias())) {
@@ -226,10 +225,10 @@ public class ReceiptService {
                 record Inv(long id, long customerId, String type, String status, String currency, BigDecimal open, BigDecimal rate) {}
                 Inv inv = jdbc.sql("""
                         SELECT i.invoice_id, i.customer_id, i.invoice_type, i.status, i.currency_code,
-                               i.total_amount - COALESCE((SELECT sum(applied_amount) FROM ar.receipt_application
+                               i.total_due - COALESCE((SELECT sum(applied_amount) FROM ar.receipt_application
                                                           WHERE invoice_id = i.invoice_id), 0),
                                i.exchange_rate_to_jpy
-                        FROM billing.invoice i WHERE i.invoice_number = :n FOR UPDATE
+                        FROM billing.invoice_header i WHERE i.invoice_number = :n FOR UPDATE
                         """).param("n", a.invoiceNumber())
                     .query((rs, i) -> new Inv(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
                         rs.getString(5).trim(), rs.getBigDecimal(6), rs.getBigDecimal(7)))
@@ -274,7 +273,7 @@ public class ReceiptService {
         Receipt r = load(number);
         List<Application> newApps = r.applications().stream().filter(x -> created.contains(x.applicationId())).toList();
         outbox.publish("Receipt", number, "ReceiptApplied", in.applications().getFirst().appliedDate(),
-            Outbox.payload("receiptNumber", number, "customerCode", r.customerCode(), "status", r.status(),
+            Outbox.payload("receiptNumber", number, "accountNumber", r.accountNumber(), "status", r.status(),
                 "applications", newApps));
         return r;
     }
@@ -291,32 +290,32 @@ public class ReceiptService {
 
     // ------------------------------------------------------------ open items
 
-    public Map<String, Object> openItems(String customerCode, LocalDate asOfParam, String cursor, Integer limitParam) {
+    public Map<String, Object> openItems(String accountNumber, LocalDate asOfParam, String cursor, Integer limitParam) {
         int limit = Cursor.limit(limitParam);
         LocalDate asOf = asOfParam == null ? BusinessCalendar.today() : asOfParam;
         return tx.read(() -> {
             List<Long> visible = scope.territories();
             List<OpenItem> rows = jdbc.sql("""
                     SELECT * FROM (
-                        SELECT i.invoice_number, i.invoice_type, c.customer_code, i.invoice_date, i.due_date, i.currency_code,
-                               i.total_amount,
-                               i.total_amount - COALESCE((SELECT sum(a.applied_amount) FROM ar.receipt_application a
+                        SELECT i.invoice_number, i.invoice_type, c.account_number, i.invoice_date, i.due_date, i.currency_code,
+                               i.total_due,
+                               i.total_due - COALESCE((SELECT sum(a.applied_amount) FROM ar.receipt_application a
                                                           WHERE a.invoice_id = i.invoice_id AND a.applied_date <= :asOf), 0) AS open_amount
-                        FROM billing.invoice i JOIN mdm.customer c ON c.customer_id = i.customer_id
+                        FROM billing.invoice_header i JOIN sales.customer c ON c.customer_id = i.customer_id
                         WHERE i.status = 'ISSUED' AND i.invoice_date <= :asOf
-                          AND (CAST(:cust AS text) IS NULL OR c.customer_code = CAST(:cust AS text))
+                          AND (CAST(:cust AS text) IS NULL OR c.account_number = CAST(:cust AS text))
                           AND (CAST(:after AS text) IS NULL OR i.invoice_number > CAST(:after AS text))
-                          AND """ + DataScope.predicate("c.sales_territory_id", visible) + """
+                          AND """ + DataScope.predicate("c.territory_id", visible) + """
                     ) x WHERE open_amount <> 0
                     ORDER BY invoice_number LIMIT :lim
                     """)
-                .param("asOf", asOf).param("cust", customerCode).param("after", cursor)
+                .param("asOf", asOf).param("cust", accountNumber).param("after", cursor)
                 .param("scopeTerritories", DataScope.array(visible)).param("lim", limit + 1)
                 .query((rs, i) -> {
                     LocalDate due = rs.getObject("due_date", LocalDate.class);
                     return new OpenItem(rs.getString("invoice_number"), rs.getString("invoice_type"),
-                        rs.getString("customer_code"), rs.getObject("invoice_date", LocalDate.class), due,
-                        rs.getString("currency_code").trim(), Money.str(rs.getBigDecimal("total_amount")),
+                        rs.getString("account_number"), rs.getObject("invoice_date", LocalDate.class), due,
+                        rs.getString("currency_code").trim(), Money.str(rs.getBigDecimal("total_due")),
                         Money.str(rs.getBigDecimal("open_amount")), (int) Math.max(0, ChronoUnit.DAYS.between(due, asOf)));
                 })
                 .list();

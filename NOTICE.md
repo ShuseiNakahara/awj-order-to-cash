@@ -5,14 +5,16 @@
 The following parts are derived from the AdventureWorks OLTP sample database
 published by Microsoft in https://github.com/microsoft/sql-server-samples:
 
-- the data model: table structure, sales territory, price and cost history
-  concepts (db/migration/; lineage in each migration's header comment)
+- the data model: schemas, table and column names and structure of 37 tables
+  (db/migration/; every difference is listed in docs/database-design.md)
 - the product taxonomy: the 37 product subcategories and their categories
   (db/seed/bootstrap_org.sql)
 - product names, model families, colours, sizes and price levels
   (simulator/o2csim/catalog.py, db/seed/dev_sample.sql), e.g. "Road-150",
   "HL Road Handlebars", "AWC Logo Cap"; prices are converted to JPY and
-  adjusted, and SKUs and JAN codes are newly assigned
+  adjusted, and product numbers and JAN codes are newly assigned
+- the AdventureWorks table names and the summaries of their descriptions,
+  quoted in docs/database-design.md to compare the two schemas
 
 AdventureWorks is licensed under the MIT License:
 

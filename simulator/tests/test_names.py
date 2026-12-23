@@ -28,3 +28,17 @@ def test_generation_is_deterministic_for_a_seed():
     a = [names.company(random.Random(3), "SPECIALTY_DEALER") for _ in range(5)]
     b = [names.company(random.Random(3), "SPECIALTY_DEALER") for _ in range(5)]
     assert a == b
+
+
+def test_every_product_payload_uses_adventureworks_codes():
+    from o2csim import catalog
+    products = [p for f in catalog.BASE_FAMILIES + catalog.LAUNCH_POOL for p in catalog.expand(f)]
+    assert {p["productLine"] for p in products} == {"R", "M", "T", "S", None}
+    assert {p["class"] for p in products} == {"H", "M", "L", None}
+    assert {p["style"] for p in products} == {"W", "M", "U", None}
+    assert len({p["productNumber"] for p in products}) == len(products)
+
+
+def test_payer_stem_ignores_legal_form():
+    assert names.payer_stem("ｶ)ｼﾅﾉｽﾎﾟｰﾂ") == names.payer_stem("ｼﾅﾉｽﾎﾟｰﾂ(ｶ") == names.payer_stem("ｼﾅﾉｽﾎﾟｰﾂ") == "ｼﾅﾉｽﾎﾟｰﾂ"
+    assert names.payer_stem("ｶ)ｼﾅﾉｽﾎﾟｰﾂ") != names.payer_stem("ｶ)ｼﾅﾉｻｲｸﾙ")

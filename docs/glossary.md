@@ -11,6 +11,9 @@
 | 用語 | 英語 | 意味 |
 | --- | --- | --- |
 | 受注〜入金 | Order-to-Cash (O2C) | 注文を受けてから代金を回収するまでの業務 |
+| 仕切価格 | dealer price / wholesale price | メーカーや卸売業者が、販売店に適用する価格。得意先ごとの価格表で管理する |
+| 特売 | special offer | 商品、期間、数量の条件を満たす注文に適用する値引。数量値引や、販売終了品の処分値引を含む |
+| 納期 | due date (受注) | 得意先が商品の受取を希望する日。請求書の due date は支払期日を示す |
 | 与信 | credit control / credit management | 未回収のまま取引できる金額を、得意先ごとに管理すること |
 | 与信限度額 | credit limit | 未回収のまま取引できる金額の上限 |
 | 受注残 | order backlog | 受注した商品のうち、出荷していない分 |
@@ -26,6 +29,7 @@
 | 締日 | closing date / cutoff date | 請求の対象期間を区切る日 |
 | 締め請求 | periodic billing | 締日までの出荷を 1 枚の請求書に集約する方式 |
 | 都度請求 | per-shipment billing | 出荷ごとに請求書を発行する方式 |
+| 支払期日 | due date / payment due date (請求書) | 得意先が代金を支払う期限の日 |
 | 赤伝 | credit memo / credit note | 返品などによる減額を、負の金額で記載した伝票 |
 | インボイス制度 | Qualified Invoice System | 消費税の仕入税額控除に、所定の事項を記載した請求書 (適格請求書) の保存を求める日本の制度 |
 | 軽減税率 | reduced tax rate | 飲食料品などに適用する 8% の消費税率 |
@@ -56,14 +60,19 @@
 | 粒度 | grain | テーブルの 1 行が表す単位 |
 | ファンアウト | fan-out | 結合により行が複製され、合計が過大になる現象 |
 | サロゲートキー | surrogate key | データベースが採番する、業務上の意味を持たないキー |
-| 業務キー | business key / natural key | 得意先コードなど、業務で使用するキー |
-| SCD | slowly changing dimension | 時間とともに変化するマスタの扱い方。Type 1 は上書きし、Type 2 は行を追加して履歴を残す |
+| 業務キー | business key / natural key | 得意先コード (`account_number`) など、業務で使用するキー |
+| SCD | slowly changing dimension | 時間とともに変化するディメンションの扱い方。Type 1 は上書きし、Type 2 は行を追加して履歴を残す |
 | as-of 結合 | as-of join / point-in-time join | 指定した日付の時点で有効な行と結合すること |
 | トランザクションファクト | transaction fact | 出来事 1 件を 1 行で記録するファクト |
 | 累積スナップショット | accumulating snapshot | 受注から入金までなど、1 件の進行状況を 1 行で表し、段階が進むたびに更新するファクト |
 | 定期スナップショット | periodic snapshot | 日次の残高など、一定間隔の状態を記録するファクト |
 | 半加算メジャー | semi-additive measure | 得意先別には合計できるが、日付方向には合計できない数値。残高が該当する |
 | バスマトリクス | bus matrix | ファクトと、共有するディメンションの対応表 |
+| 監査列 | audit columns | 行の作成・更新の時刻と実行者を記録する列 |
+| 楽観ロック | optimistic locking | 更新時に行の版数を比較し、他者の更新との衝突を検出する方式 |
+| 有効期間 | effective dating / valid time | 行が有効な期間を、開始日と終了日の列で表す方式。本リポジトリでは終了日を期間に含む |
+| ビジネスエンティティ | business entity | AdventureWorks で、住所や連絡先を持つ対象 (店舗、人) に共通する ID |
+| 商品モデル | product model | 色やサイズだけが異なる商品をまとめた単位 |
 | 業務日付 | business date / event time | 出来事が業務上発生した日付 |
 | 処理時刻 | processing time | データベースに記録した時刻 |
 

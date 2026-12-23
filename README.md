@@ -16,13 +16,14 @@ AWJ のデータベース、API、認証基盤に加え、取引を継続的に�
 
 | 目的 | 推奨順序 |
 | --- | --- |
+| テーブル定義と AdventureWorks との差分の確認 | [データベース設計](docs/database-design.md) |
 | データモデルの設計、SQL による分析 | [ドメインモデル](docs/domain-model.md) → [データエンジニアリング](docs/data-engineering.md) |
 | CDC・ストリーミングの検証 | ドメインモデル → [データ取得経路](docs/data-engineering.md#5-データ取得経路) → 本文書の「実行方法」 |
 | データの生成、量・期間の変更 | ドメインモデル → [取引シミュレータ](docs/simulator.md) |
 | API の利用、権限設計の確認 | ドメインモデル → [認証・認可](docs/security.md) → [`api/openapi.yaml`](api/openapi.yaml) |
 | Databricks Lakebase Postgres 等への移行 | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md) |
 | 用語の意味と英語の確認 | [用語集](docs/glossary.md) |
-| 題材と構成の選定理由の確認 | [コンセプト](docs/concept.md) → [ADR 0001: API の実装言語](docs/adr/0001-implementation-language.md) |
+| 題材と構成の選定理由の確認 | [コンセプト](docs/concept.md) → [設計上の決定 (ADR)](docs/decisions/README.md) |
 
 ## システム構成
 
@@ -43,9 +44,10 @@ CDC、Debezium、Kafka などの用語の意味は、[用語集](docs/glossary.m
 
 設計原則は次のとおりです。
 
+- **AdventureWorks への準拠**: 原典にあるテーブルは原典の名前と構造で持ち、変更した点と理由を[データベース設計](docs/database-design.md)に記載する
 - **API ファースト**: 機能は最初に `api/openapi.yaml` の契約として定義し、GUI と CLI は後続で実装する
 - **本番相当のセキュリティ**: OIDC で認証し、スコープ、ロール、データ範囲の 3 層で認可する。業務データの各行に更新者を記録する
-- **下流工程を考慮した設計**: 業務キー、複数の日付、粒度の異なる明細、変化するマスタを保持する
+- **下流工程を考慮した設計**: 業務キー、複数の日付、粒度の異なる明細、時間とともに変化する属性を保持する
 - **高度なデータ取得への対応**: API と SQL による増分抽出、行レベルの CDC、ドメインイベントを提供する
 - **移植性**: PostgreSQL 16 のコア機能のみを使用する
 
@@ -57,9 +59,9 @@ Docker による全体構成で、取引の生成から Kafka への送信まで
 | --- | --- | --- |
 | DB スキーマ (`db/migration/`) | PostgreSQL 16 でのマイグレーションとスモークテスト | — |
 | API 契約 (`api/openapi.yaml`) | OpenAPI 3.1 の仕様検証、結合テストでのレスポンス検証 | — |
-| API サーバー (`api-server/`) | 結合テスト 12 件 (業務フロー、セキュリティ、契約) | 負荷試験 |
+| API サーバー (`api-server/`) | 結合テスト 17 件 (業務フロー、取引条件、セキュリティ、契約) | 負荷試験 |
 | 認証 (`infra/keycloak/`) | Keycloak 26 の起動、シミュレータのトークンによる API 実行 | 人間の利用者によるログイン (利用者は未登録) |
-| シミュレータ (`simulator/`) | 規模 0.01 での 20 か月分の生成 | 規模 1.0 |
+| シミュレータ (`simulator/`) | 規模 0.01 での 20 か月分、規模 0.03 での 34 か月分の生成 | 規模 1.0 |
 | CDC (`db/cdc/`, `infra/debezium/`) | 受注・請求書・消込の件数とドメインイベントの総数について、DB と Kafka の一致 | 長時間の連続稼働、障害からの復旧 |
 | `docker-compose.yml` | WSL2 上の Docker Desktop での全コンテナの起動 | 他の環境 |
 
@@ -124,7 +126,7 @@ Docker による全体構成で、取引の生成から Kafka への送信まで
 生成結果は、次のコマンドで受注の状態別件数として確認できます。
 
 ```bash
-docker compose exec postgres psql -U o2c_owner -d o2c -c "SELECT status, count(*) FROM sales.sales_order GROUP BY status ORDER BY 2 DESC"
+docker compose exec postgres psql -U o2c_owner -d o2c -c "SELECT status, count(*) FROM sales.sales_order_header GROUP BY status ORDER BY 2 DESC"
 ```
 
 ### B. Docker を使用しない構成
@@ -158,14 +160,15 @@ api/openapi.yaml            API 契約 (正)
 db/migration/V*.sql         スキーマ (Flyway)
 db/cdc/                     パブリケーションと CDC 用ロール (環境ごとに別管理)
 db/roles/                   アプリ用・参照用の DB ロール (最小権限)
-db/seed/bootstrap_org.sql   組織マスタ (テリトリー、社員、倉庫、価格表、商品分類)
+db/seed/bootstrap_org.sql   組織の初期データ (テリトリー、社員、物流センター、価格表、商品分類)
 db/seed/dev_sample.sql      開発用の最小サンプル (少数の商品・得意先)
 db/tests/smoke_o2c.sql      受注〜消込の E2E テストと制約の否定テスト
 api-server/                 API サーバー (Java 21 / Spring Boot)
 simulator/                  取引シミュレータ (Python)
 infra/keycloak/             realm 定義
 infra/debezium/             CDC コネクタ / outbox コネクタ
-docs/                       設計文書と ADR
+docs/                       設計文書
+docs/decisions/             設計上の重要な決定の記録 (ADR)
 ```
 
 ## ライセンス

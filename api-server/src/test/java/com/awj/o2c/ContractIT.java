@@ -76,11 +76,14 @@ class ContractIT extends IntegrationTestBase {
         // make sure there is traffic even if this class runs first
         get(ADMIN, "/sales-territories");
         get(ADMIN, "/employees");
-        get(ADMIN, "/warehouses");
+        get(ADMIN, "/locations");
         get(ADMIN, "/fiscal-periods?fiscalYear=2026");
-        get(ADMIN, "/exchange-rates");
+        get(ADMIN, "/currency-rates");
         get(ADMIN, "/customers");
         get(ADMIN, "/products");
+        get(ADMIN, "/special-offers");
+        get(ADMIN, "/ship-methods");
+        get(ADMIN, "/state-provinces");
         get(ADMIN, "/sales-orders");
         get(ADMIN, "/shipments");
         get(ADMIN, "/sales-returns");
@@ -98,6 +101,7 @@ class ContractIT extends IntegrationTestBase {
             Template t = templates.stream().filter(tp -> tp.method.equals(x.method()) && tp.regex.matcher(path).matches())
                 .findFirst().orElse(null);
             if (t == null) continue;     // e.g. deliberately invalid requests
+            if (x.res().status() >= 500) failures.add(x.method() + " " + path + " -> " + x.res().status());
             JsonNode responses = SPEC.at("/paths/" + t.pointer + "/" + x.method().toLowerCase() + "/responses");
             JsonNode response = responses.get(String.valueOf(x.res().status()));
             if (response == null) response = responses.get("default");

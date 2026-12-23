@@ -16,8 +16,10 @@ import org.springframework.stereotype.Component;
 public class InvoiceBuilder {
     private final JdbcClient jdbc;
     private final Outbox outbox;
+    private final Refs refs;
 
-    public InvoiceBuilder(JdbcClient jdbc, Outbox outbox) {
+    public InvoiceBuilder(JdbcClient jdbc, Outbox outbox, Refs refs) {
+        this.refs = refs;
         this.jdbc = jdbc;
         this.outbox = outbox;
     }
@@ -28,9 +30,9 @@ public class InvoiceBuilder {
 
     CustomerCtx customer(long customerId) {
         return jdbc.sql("""
-                SELECT c.customer_id, c.customer_code, c.currency_code, t.payment_term_code, t.billing_method,
+                SELECT c.customer_id, c.account_number, c.currency_code, t.payment_term_code, t.billing_method,
                        t.closing_day, t.payment_month_offset, t.payment_day, t.net_days
-                FROM mdm.customer c JOIN ref.payment_term t ON t.payment_term_code = c.payment_term_code
+                FROM sales.customer c JOIN finance.payment_term t ON t.payment_term_code = c.payment_term_code
                 WHERE c.customer_id = :c
                 """).param("c", customerId)
             .query((rs, i) -> new CustomerCtx(rs.getLong(1), rs.getString(2), rs.getString(3).trim(),
@@ -55,62 +57,62 @@ public class InvoiceBuilder {
         CustomerCtx c = customer(customerId);
         int minor = BusinessCalendar.minorUnit(c.currency());
         long billTo = jdbc.sql("""
-                SELECT customer_site_id FROM mdm.customer_site
-                WHERE customer_id = :c AND site_usage IN ('BILL_TO', 'BOTH') AND is_active ORDER BY site_code LIMIT 1
+                SELECT a.address_id FROM sales.customer c
+                JOIN person.business_entity_address ba ON ba.business_entity_id = c.store_id
+                JOIN person.address_type t ON t.address_type_id = ba.address_type_id AND t.name = 'Billing'
+                JOIN person.address a ON a.address_id = ba.address_id
+                WHERE c.customer_id = :c ORDER BY a.address_code LIMIT 1
                 """).param("c", customerId).query(Long.class).single();
-        BigDecimal rate = c.currency().equals("JPY") ? BigDecimal.ONE : jdbc.sql("""
-                SELECT rate_to_jpy FROM ref.exchange_rate WHERE currency_code = :cur AND rate_date <= :d
-                ORDER BY rate_date DESC LIMIT 1
-                """).param("cur", c.currency()).param("d", invoiceDate).query(BigDecimal.class).optional()
-            .orElseThrow(() -> ApiException.unprocessable("exchange-rate", "No exchange rate for " + c.currency()));
+        Refs.CurrencyRate rate = refs.currencyRate(c.currency(), invoiceDate);
         String number = Refs.nextNumber(jdbc, type.equals("INVOICE") ? "INV" : "CM", invoiceDate, "billing.invoice_number_seq");
         Long originalInvoice = null;
         if (salesReturnId != null) {
             originalInvoice = jdbc.sql("""
-                    SELECT max(il.invoice_id) FROM billing.invoice_line il
-                    JOIN billing.invoice i ON i.invoice_id = il.invoice_id AND i.status = 'ISSUED' AND i.invoice_type = 'INVOICE'
-                    JOIN fulfillment.sales_return_line rl ON rl.shipment_line_id = il.shipment_line_id
+                    SELECT max(il.invoice_id) FROM billing.invoice_detail il
+                    JOIN billing.invoice_header i ON i.invoice_id = il.invoice_id AND i.status = 'ISSUED' AND i.invoice_type = 'INVOICE'
+                    JOIN fulfillment.sales_return_detail rl ON rl.shipment_detail_id = il.shipment_detail_id
                     WHERE rl.sales_return_id = :r
                     """).param("r", salesReturnId).query(Long.class).optional().orElse(null);
         }
         long invoiceId = jdbc.sql("""
-                INSERT INTO billing.invoice (invoice_number, invoice_type, customer_id, bill_to_site_id, billing_run_id,
+                INSERT INTO billing.invoice_header (invoice_number, invoice_type, customer_id, bill_to_address_id, billing_run_id,
                     original_invoice_id, sales_return_id, billing_period_start, billing_period_end, invoice_date, due_date,
-                    currency_code, exchange_rate_to_jpy, subtotal_amount, tax_amount, total_amount)
-                VALUES (:n, :type, :c, :bill, :run, :orig, :ret, :ps, :pe, :d, :due, :cur, :rate, 0, 0, 0)
+                    currency_code, currency_rate_id, exchange_rate_to_jpy, sub_total, tax_amt, total_due)
+                VALUES (:n, :type, :c, :bill, :run, :orig, :ret, :ps, :pe, :d, :due, :cur, :rateId, :rate, 0, 0, 0)
                 RETURNING invoice_id
                 """)
             .param("n", number).param("type", type).param("c", customerId).param("bill", billTo).param("run", billingRunId)
             .param("orig", originalInvoice).param("ret", salesReturnId).param("ps", periodStart).param("pe", periodEnd)
-            .param("d", invoiceDate).param("due", dueDate(c.term(), invoiceDate)).param("cur", c.currency()).param("rate", rate)
+            .param("d", invoiceDate).param("due", dueDate(c.term(), invoiceDate)).param("cur", c.currency())
+            .param("rateId", rate.id()).param("rate", rate.toJpy())
             .query(Long.class).single();
 
         jdbc.sql("""
-                INSERT INTO billing.invoice_line (invoice_id, line_number, source_type, shipment_line_id, sales_return_line_id,
-                    product_id, description, quantity, unit_price, line_amount, tax_category_code, tax_rate)
-                SELECT :inv, row_number() OVER (ORDER BY src.sort1, src.sort2), src.source_type, src.shipment_line_id,
-                       src.sales_return_line_id, src.product_id, src.description, src.qty, src.price,
+                INSERT INTO billing.invoice_detail (invoice_id, line_number, source_type, shipment_detail_id, sales_return_detail_id,
+                    product_id, description, quantity, unit_price, line_total, tax_category_code, tax_rate)
+                SELECT :inv, row_number() OVER (ORDER BY src.sort1, src.sort2), src.source_type, src.shipment_detail_id,
+                       src.sales_return_detail_id, src.product_id, src.description, src.qty, src.price,
                        round(src.qty * src.price, :minor), src.tax_category_code, src.tax_rate
                 FROM (
-                    SELECT 'SHIPMENT' AS source_type, sl.shipment_line_id, NULL::bigint AS sales_return_line_id, sl.product_id,
+                    SELECT 'SHIPMENT' AS source_type, sl.shipment_detail_id, NULL::bigint AS sales_return_detail_id, sl.product_id,
                            p.name AS description, sl.quantity AS qty,
-                           round(ol.unit_price * (1 - ol.discount_rate), 4) AS price, ol.tax_category_code, ol.tax_rate,
-                           s.ship_date AS sort1, sl.shipment_line_id AS sort2
-                    FROM fulfillment.shipment_line sl
-                    JOIN fulfillment.shipment s ON s.shipment_id = sl.shipment_id
-                    JOIN sales.sales_order_line ol ON ol.sales_order_line_id = sl.sales_order_line_id
-                    JOIN mdm.product p ON p.product_id = sl.product_id
-                    WHERE sl.shipment_line_id = ANY(:sl)
+                           round(ol.unit_price * (1 - ol.unit_price_discount), 4) AS price, ol.tax_category_code, ol.tax_rate,
+                           s.ship_date AS sort1, sl.shipment_detail_id AS sort2
+                    FROM fulfillment.shipment_detail sl
+                    JOIN fulfillment.shipment_header s ON s.shipment_id = sl.shipment_id
+                    JOIN sales.sales_order_detail ol ON ol.sales_order_detail_id = sl.sales_order_detail_id
+                    JOIN production.product p ON p.product_id = sl.product_id
+                    WHERE sl.shipment_detail_id = ANY(:sl)
                     UNION ALL
-                    SELECT 'RETURN', NULL, rl.sales_return_line_id, sl.product_id, '返品 ' || p.name, -rl.quantity,
-                           round(ol.unit_price * (1 - ol.discount_rate), 4), ol.tax_category_code, ol.tax_rate,
-                           r.received_date, rl.sales_return_line_id
-                    FROM fulfillment.sales_return_line rl
-                    JOIN fulfillment.sales_return r ON r.sales_return_id = rl.sales_return_id
-                    JOIN fulfillment.shipment_line sl ON sl.shipment_line_id = rl.shipment_line_id
-                    JOIN sales.sales_order_line ol ON ol.sales_order_line_id = sl.sales_order_line_id
-                    JOIN mdm.product p ON p.product_id = sl.product_id
-                    WHERE rl.sales_return_line_id = ANY(:rl)
+                    SELECT 'RETURN', NULL, rl.sales_return_detail_id, sl.product_id, '返品 ' || p.name, -rl.quantity,
+                           round(ol.unit_price * (1 - ol.unit_price_discount), 4), ol.tax_category_code, ol.tax_rate,
+                           r.received_date, rl.sales_return_detail_id
+                    FROM fulfillment.sales_return_detail rl
+                    JOIN fulfillment.sales_return_header r ON r.sales_return_id = rl.sales_return_id
+                    JOIN fulfillment.shipment_detail sl ON sl.shipment_detail_id = rl.shipment_detail_id
+                    JOIN sales.sales_order_detail ol ON ol.sales_order_detail_id = sl.sales_order_detail_id
+                    JOIN production.product p ON p.product_id = sl.product_id
+                    WHERE rl.sales_return_detail_id = ANY(:rl)
                 ) src
                 """)
             .param("inv", invoiceId).param("minor", minor)
@@ -118,9 +120,9 @@ public class InvoiceBuilder {
             .update();
 
         jdbc.sql("""
-                INSERT INTO billing.invoice_tax_summary (invoice_id, tax_category_code, tax_rate, taxable_amount, tax_amount)
-                SELECT :inv, tax_category_code, tax_rate, sum(line_amount), trunc(sum(line_amount) * tax_rate, :minor)
-                FROM billing.invoice_line WHERE invoice_id = :inv GROUP BY tax_category_code, tax_rate
+                INSERT INTO billing.invoice_tax_summary (invoice_id, tax_category_code, tax_rate, taxable_amount, tax_amt)
+                SELECT :inv, tax_category_code, tax_rate, sum(line_total), trunc(sum(line_total) * tax_rate, :minor)
+                FROM billing.invoice_detail WHERE invoice_id = :inv GROUP BY tax_category_code, tax_rate
                 """).param("inv", invoiceId).param("minor", minor).update();
 
         // 鏡: balance brought forward, for periodic invoices only
@@ -128,7 +130,7 @@ public class InvoiceBuilder {
         if (billingRunId != null && type.equals("INVOICE")) {
             record Prev(BigDecimal total, LocalDate end) {}
             Prev prev = jdbc.sql("""
-                    SELECT total_amount, billing_period_end FROM billing.invoice
+                    SELECT total_due, billing_period_end FROM billing.invoice_header
                     WHERE customer_id = :c AND invoice_type = 'INVOICE' AND billing_run_id IS NOT NULL
                       AND status = 'ISSUED' AND invoice_id <> :inv
                     ORDER BY billing_period_end DESC LIMIT 1
@@ -138,7 +140,7 @@ public class InvoiceBuilder {
             previous = prev.total();
             received = jdbc.sql("""
                     SELECT COALESCE(sum(a.applied_amount), 0) FROM ar.receipt_application a
-                    JOIN billing.invoice i ON i.invoice_id = a.invoice_id
+                    JOIN billing.invoice_header i ON i.invoice_id = a.invoice_id
                     WHERE i.customer_id = :c AND a.application_type = 'INVOICE'
                       AND (CAST(:from AS date) IS NULL OR a.applied_date > CAST(:from AS date)) AND a.applied_date <= :to
                     """).param("c", customerId).param("from", prev.end()).param("to", periodEnd)
@@ -147,37 +149,37 @@ public class InvoiceBuilder {
         }
 
         Issued issued = jdbc.sql("""
-                WITH t AS (SELECT sum(taxable_amount) AS sub, sum(tax_amount) AS tax
+                WITH t AS (SELECT sum(taxable_amount) AS sub, sum(tax_amt) AS tax
                            FROM billing.invoice_tax_summary WHERE invoice_id = :inv)
-                UPDATE billing.invoice i SET subtotal_amount = t.sub, tax_amount = t.tax, total_amount = t.sub + t.tax,
+                UPDATE billing.invoice_header i SET sub_total = t.sub, tax_amt = t.tax, total_due = t.sub + t.tax,
                     previous_billed_amount = :prev, received_amount = :recv, carried_forward_amount = :carry,
                     status = 'ISSUED', issued_at = clock_timestamp()
                 FROM t WHERE i.invoice_id = :inv
-                RETURNING i.invoice_id, i.invoice_number, i.invoice_type, i.total_amount
+                RETURNING i.invoice_id, i.invoice_number, i.invoice_type, i.total_due
                 """)
             .param("inv", invoiceId).param("prev", previous).param("recv", received).param("carry", carried)
             .query((rs, i) -> new Issued(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4)))
             .single();
 
         outbox.publish("Invoice", number, type.equals("INVOICE") ? "InvoiceIssued" : "CreditMemoIssued", invoiceDate,
-            Outbox.payload("invoiceNumber", number, "invoiceType", type, "customerCode", c.code(),
+            Outbox.payload("invoiceNumber", number, "invoiceType", type, "accountNumber", c.code(),
                 "invoiceDate", invoiceDate, "dueDate", dueDate(c.term(), invoiceDate), "currencyCode", c.currency(),
-                "totalAmount", Money.str(issued.total())));
+                "totalDue", Money.str(issued.total())));
         return issued;
     }
 
     /** SHIPPED orders whose every shipment line has been invoiced become CLOSED. */
     public void closeFullyInvoicedOrders(long customerId) {
         jdbc.sql("""
-                UPDATE sales.sales_order o SET status = 'CLOSED'
+                UPDATE sales.sales_order_header o SET status = 'CLOSED'
                 WHERE o.customer_id = :c AND o.status = 'SHIPPED'
                   AND NOT EXISTS (
-                      SELECT 1 FROM fulfillment.shipment s
-                      JOIN fulfillment.shipment_line sl ON sl.shipment_id = s.shipment_id
+                      SELECT 1 FROM fulfillment.shipment_header s
+                      JOIN fulfillment.shipment_detail sl ON sl.shipment_id = s.shipment_id
                       WHERE s.sales_order_id = o.sales_order_id AND s.status IN ('SHIPPED', 'DELIVERED')
-                        AND NOT EXISTS (SELECT 1 FROM billing.invoice_line il
-                                        JOIN billing.invoice i ON i.invoice_id = il.invoice_id AND i.status <> 'VOID'
-                                        WHERE il.shipment_line_id = sl.shipment_line_id))
+                        AND NOT EXISTS (SELECT 1 FROM billing.invoice_detail il
+                                        JOIN billing.invoice_header i ON i.invoice_id = il.invoice_id AND i.status <> 'VOID'
+                                        WHERE il.shipment_detail_id = sl.shipment_detail_id))
                 """).param("c", customerId).update();
     }
 }

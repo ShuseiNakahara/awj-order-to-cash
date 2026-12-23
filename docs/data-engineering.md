@@ -9,9 +9,9 @@
 | 種類 | 例 | 用途 |
 | --- | --- | --- |
 | サロゲートキー | `customer_id` | 本データベース内の結合に限定する |
-| 業務キー | `customer_code`, `sku`, `order_number` | 下流のナチュラルキー。API の識別子と同一 |
-| 明細キー | `(order_number, line_number)` | 明細の業務キー |
-| 名寄せ候補キー | `corporate_number` (法人番号) | 他システムの得意先との照合。海外の得意先は NULL |
+| 業務キー | `account_number`, `product_number`, `sales_order_number` | 下流のナチュラルキー。API の識別子と同一 |
+| 明細キー | `(sales_order_number, line_number)` | 明細の業務キー |
+| 名寄せ候補キー | `sales.store.corporate_number` (法人番号) | 他システムの得意先との照合。海外の得意先は NULL |
 
 ## 2. 業務日付と処理時刻
 
@@ -29,7 +29,9 @@
 
 `sales_order_status_history.changed_at` も処理時刻です。一括生成した過去データでは、受注から出荷までの遷移が短時間に集中します。リードタイムの算出には、業務日付 (`order_date`, `ship_date`) または倉庫が報告するイベント時刻 (`picked_at`, `shipped_at`, `delivered_at`) を使用してください。
 
-監査列 (`created_at`, `created_by`, `updated_at`, `updated_by`, `row_version`) は、マスタと伝票の全テーブルに存在します。追記専用テーブルは例外です。消込 (`ar.receipt_application`) は `created_at` と `created_by`、状態履歴は `changed_at` と `changed_by` のみを保持します。
+監査列 (`created_at`, `created_by`, `updated_at`, `updated_by`, `row_version`) は、ほぼ全テーブルに存在します。例外は、追記専用の 2 テーブルと `integration` です。消込 (`ar.receipt_application`) は `created_at` と `created_by`、状態履歴は `changed_at` と `changed_by` のみを保持します。
+
+得意先の情報は、取引口座 (`sales.customer`)、店舗 (`sales.store`)、住所、担当者のテーブルに分かれています。API は、いずれかを変更した場合に `sales.customer` の `updated_at` と `row_version` も更新します。このため、`sales.customer` の `updated_at` だけを監視すれば、API を経由した得意先の変更を検知できます。ただし、入金の特定時に追加する振込名義 (`ar.customer_payer_alias`) は対象外であり、同テーブルの `created_at` を監視します。
 
 ## 3. ファクトの粒度
 
@@ -37,13 +39,13 @@
 
 | 想定ファクト | ソース | 粒度 | 種類 | 日付 |
 | --- | --- | --- | --- | --- |
-| 受注 | `sales_order_line` | 受注明細 | トランザクション | 受注日 |
-| 受注パイプライン | `sales_order` + 状態履歴 | 受注 | 累積スナップショット | 各マイルストーン |
-| 出荷売上 | `shipment_line` | 出荷明細 | トランザクション | 出荷日、計上日 |
-| 請求 | `invoice_line` / `invoice_tax_summary` | 請求明細 / 請求書 × 税率 | トランザクション | 請求日 |
+| 受注 | `sales_order_detail` | 受注明細 | トランザクション | 受注日 |
+| 受注パイプライン | `sales_order_header` + 状態履歴 | 受注 | 累積スナップショット | 各マイルストーン |
+| 出荷売上 | `shipment_detail` | 出荷明細 | トランザクション | 出荷日、計上日 |
+| 請求 | `invoice_detail` / `invoice_tax_summary` | 請求明細 / 請求書 × 税率 | トランザクション | 請求日 |
 | 入金消込 | `receipt_application` | 消込の 1 行 | トランザクション (追記専用) | 消込日 |
-| 売掛金残高 | `invoice` + `receipt_application` | 請求書 × 日 | 定期スナップショット | 基準日 |
-| 受注残 | `sales_order_line` | 受注明細 × 日 | 定期スナップショット | 基準日 |
+| 売掛金残高 | `invoice_header` + `receipt_application` | 請求書 × 日 | 定期スナップショット | 基準日 |
+| 受注残 | `sales_order_detail` | 受注明細 × 日 | 定期スナップショット | 基準日 |
 
 各ファクトに適用可能なディメンションを **バスマトリクス** として下記に示します。
 
@@ -59,28 +61,37 @@
 
 出荷明細は金額列を保持しません。出荷売上は、出荷数量に受注明細の単価と (1 − 値引率) を乗じて算出します。
 
-## 4. マスタの履歴 (SCD)
+## 4. 変更される属性の履歴 (SCD)
 
 前年度は中部営業部、当年度は東日本営業部が担当する新潟県の得意先を例とします。前年度の業績評価では中部営業部、現行組織による前年比較では東日本営業部に売上を計上します。集計基準は業務要件に依存するため、下流工程では両方の集計を可能にする必要があります。
 
-| マスタ | ソースでの保持方法 | 下流での処理 |
+| 対象 | ソースでの保持方法 | 下流での処理 |
 | --- | --- | --- |
-| 得意先、品目、社員、テリトリー | **上書き** (SCD Type 1) | CDC または日次スナップショットから SCD2 を構築する |
-| 価格表、標準原価、税率、テリトリー割当 | **有効期間** (`valid_from` 以上、`valid_to` 未満) | 業務日付による as-of 結合を実施する |
+| 得意先、店舗、住所、品目、社員、都道府県とテリトリーの対応 | **上書き** (SCD Type 1) | CDC または日次スナップショットから SCD2 を構築する |
+| 仕切価格、定価、標準原価、税率、営業担当者のテリトリーと所属部署 | **有効期間** (`start_date` 以上、`end_date` 以下) | 業務日付による as-of 結合を実施する |
 | 受注のテリトリー・担当者・支払条件 | **受注時点のスナップショット** | 当時の組織による集計に使用する |
 
-上書き方式のマスタでは、変更前の値がソースに残存しません。取得開始日より前の履歴は復元不可能であるため、SCD2 の対象候補は早期に CDC またはスナップショットによる保存を開始してください。
+有効期間は終了日を含みます。as-of 結合の条件は次のとおりです。`<` を使用すると、終了日当日の受注が結合から漏れます。
+
+```sql
+JOIN production.product_cost_history h
+  ON h.product_id = d.product_id
+ AND o.order_date >= h.start_date
+ AND (h.end_date IS NULL OR o.order_date <= h.end_date)
+```
+
+上書き方式のテーブルでは、変更前の値がソースに残存しません。取得開始日より前の履歴は復元不可能であるため、SCD2 の対象候補は早期に CDC またはスナップショットによる保存を開始してください。
 
 生成データの使用時は、次の 2 点に留意してください。
 
-- **テリトリーの差異は小規模では発生しない場合がある**: 再編の対象は毎年数県に限定される。規模 0.01 (得意先 18 社) で 20 か月分を生成した検証では、得意先マスタと相違する受注は、テリトリーが 0 件、担当者が 483 件であった (受注 4,506 件中)。テリトリーの差異が必要な場合は規模を拡大する
-- **テリトリー割当の有効期間は2026年4月1日に開始する**: 組織マスタの初期データに起因する。同日より前の受注と as-of 結合した場合、一致する行は存在しない
+- **テリトリーの差異は小規模では発生しない場合がある**: 再編の対象は毎年数県に限定される。規模 0.01 (稼働開始時の得意先 18 社) で、2025年4月1日から 20 か月分を生成した検証では、受注時点の値と現在の値が相違する受注は 0 件であった。規模 0.03 で、2024年1月1日から 34 か月分を生成した検証では、受注 12,548 件のうち、テリトリーが 15 件、担当者が 1,291 件であった。差異が必要な場合は、規模を拡大し、期間に複数回の4月を含める
+- **営業担当者のテリトリーの有効期間 (`sales.sales_territory_history`) は2026年4月1日に開始する**: 組織の初期データに起因する。同日より前の受注と as-of 結合した場合、一致する行は存在しない
 
 ## 5. データ取得経路
 
 ### 変更 1 件が Kafka に届くまで
 
-得意先の与信限度額を、500 万円から 800 万円に変更したとします。`mdm.customer` の値は上書きされ、テーブルに 500 万円は残りません。`SELECT` で取得できるのは、変更後の 800 万円だけです。
+得意先の与信限度額を、500 万円から 800 万円に変更したとします。`sales.customer` の値は上書きされ、テーブルに 500 万円は残りません。`SELECT` で取得できるのは、変更後の 800 万円だけです。
 
 ただし、PostgreSQL は変更をテーブル以外にも記録しています。障害からの復旧に備え、追加、更新、削除の内容をログに書き込みます。このログを **WAL** (Write-Ahead Log) と呼びます。
 
@@ -88,7 +99,7 @@ WAL を読み取れば、上書きや削除も 1 件ずつ取得できます。�
 
 1. PostgreSQL が、変更を WAL に記録する
 2. **Debezium** が WAL の変更を受信し、変更 1 件をメッセージ 1 件に変換する。PostgreSQL が WAL の変更を外部に送信する機能を、**論理レプリケーション** と呼ぶ
-3. Debezium が、メッセージを **Kafka** の **トピック** に書き込む。トピックは、メッセージを種類別に保存する場所である。行レベルの CDC ではテーブルごとに 1 つ存在し、得意先の変更は `awj.o2c.mdm.customer` に届く
+3. Debezium が、メッセージを **Kafka** の **トピック** に書き込む。トピックは、メッセージを種類別に保存する場所である。行レベルの CDC ではテーブルごとに 1 つ存在し、得意先の変更は `awj.o2c.sales.customer` に届く
 4. 利用者のプログラムが、トピックからメッセージを読み出す。読み出したメッセージは消えず、保存期間内であれば別のプログラムも読み出せる
 
 届くメッセージの主要な項目は次のとおりです。`op` の `u` は更新 (update) を示します。
@@ -96,8 +107,8 @@ WAL を読み取れば、上書きや削除も 1 件ずつ取得できます。�
 ```json
 {
   "op": "u",
-  "before": { "customer_code": "C000001", "credit_limit_jpy": "5000000" },
-  "after":  { "customer_code": "C000001", "credit_limit_jpy": "8000000" }
+  "before": { "account_number": "C000001", "credit_limit_jpy": "5000000" },
+  "after":  { "account_number": "C000001", "credit_limit_jpy": "8000000" }
 }
 ```
 
@@ -159,7 +170,7 @@ outbox は「送信箱」を意味します。イベントを送信箱に入れ�
 
 #### メッセージを利用する際の注意点
 
-C では、マスタ (`ref` と `mdm`) の更新イベントに変更前の値を含みます (`REPLICA IDENTITY FULL`)。変更された列を単一のイベントから判定できるため、SCD2 の構築に利用できます。伝票テーブルは既定の設定であり、更新イベントは変更前の値を含まず、削除イベントは主キーのみを含みます。
+C では、受注、出荷、返品、請求、入金を除くテーブルの更新イベントに、変更前の値を含みます (`REPLICA IDENTITY FULL`)。変更された列を単一のイベントから判定できるため、SCD2 の構築に利用できます。伝票テーブルは既定の設定であり、更新イベントは変更前の値を含まず、削除イベントは主キーのみを含みます。
 
 D のイベントは、発生時刻 (`occurred_at`) を `occurredAt` ヘッダに含みます。Kafka メッセージのタイムスタンプは業務上の発生時刻を示さないため、時刻による処理には `occurredAt` または `businessDate` ヘッダを使用してください。`businessDate` は1970年1月1日からの日数で表現され、一部のイベントでは NULL です。
 
@@ -170,7 +181,7 @@ D のイベントは、発生時刻 (`occurred_at`) を `occurredAt` ヘッダ�
 | 業務伝票 (受注、出荷、請求、入金) | 物理削除を禁止する。取消は状態 (`CANCELLED`, `VOID`) で表現する。アプリ用 DB ロールの削除権限も剥奪済み |
 | 消込 | 追記専用。誤りは逆符号の行 (`reverses_application_id`) で取り消す。更新と削除をトリガーで禁止する |
 | 受注明細 | 下書きの修正を想定し、DB の削除権限を保持する。API に削除操作は存在しない |
-| マスタ | `is_active = false` により論理削除する (該当列が存在するテーブルに限定)。商品は `sell_end_date` で販売終了を表現する |
+| 得意先、社員、商品 | 得意先は `is_active = false`、社員は `current_flag = false`、商品は `sell_end_date` (最終販売日) で表現する |
 | outbox | 取得後の物理削除を許容する。削除処理は未実装 |
 
 outbox は永続的なイベント保管を保証しません。長期保存が必要なイベントは、Kafka または下流のストレージに保存してください。
@@ -185,7 +196,8 @@ outbox は永続的なイベント保管を保証しません。長期保存が�
 | 伝票番号に欠番が存在する | 採番後の登録失敗では番号を再利用しない。請求書 (`INV-`) と赤伝 (`CM-`) は採番を共有するため、一方のみの参照でも欠番が発生する | 通常の運用 |
 | 得意先が未特定の入金が存在する | 振込名義の不一致。経理部門が特定した名義を登録すると、次回以降は自動で一致する | 通常の運用 |
 | 同一内容の受注が 2 件存在する | FAX の二重送信。翌営業日に `DUPLICATE` として取り消される。EDI の再送は API が拒否するため残存しない | FAX・メール受注の 0.6%。小規模では発生しない年もある |
-| 受注のテリトリー・担当者が得意先マスタと相違する | 受注時点の値の保存 | 4月の再編と担当者変更の後 |
+| 受注のテリトリー・担当者が得意先の現在の値と相違する | 受注時点の値の保存 | 4月の再編と担当者変更の後 |
+| 受注明細に、特売の値引と個別の値引が混在する | 個別の値引は `NO_DISCOUNT` を参照し、値引率だけを持つ ([判別方法](database-design.md#値引と特売)) | 通常の運用 |
 | 複数の通貨が混在する | 海外代理店の取引は USD。受注は受注日、請求書は請求日の為替レートを保持するため、円換算額も相違する | 海外代理店の取引 |
 | `ship_date` と `posting_date` の月が相違する | 締め済み期間の出荷登録 | **シミュレータでは発生しない** |
 
@@ -195,15 +207,15 @@ outbox は永続的なイベント保管を保証しません。長期保存が�
 
 ## 8. 個人情報
 
-社員のメールアドレスと、得意先拠点の担当者名・メールアドレス・電話番号には、`PII.` で開始する列コメントを付与しています。次の SQL で対象列を抽出し、下流のマスキングに利用できます。
+社員と得意先の担当者の氏名、メールアドレス、電話番号は、`person` スキーマの 3 テーブル (`person`、`email_address`、`person_phone`) に集約しています。対象のテーブルには、`PII.` で開始するテーブルコメントを付与しています。次の SQL で抽出し、下流のマスキングに利用できます。
 
 ```sql
-SELECT c.table_schema, c.table_name, c.column_name
-FROM information_schema.columns c
-WHERE col_description(format('%I.%I', c.table_schema, c.table_name)::regclass, c.ordinal_position) LIKE 'PII%';
+SELECT oid::regclass AS table_name
+FROM pg_class
+WHERE obj_description(oid, 'pg_class') LIKE 'PII%';
 ```
 
-コメントの付与は網羅的ではありません。社員の氏名と、代表者の個人名を含み得る振込名義 (`ar.receipt.payer_name`) には未付与です。
+コメントの付与は網羅的ではありません。代表者の個人名を含み得る振込名義 (`ar.receipt.payer_name`、`ar.customer_payer_alias.payer_name`) には未付与です。
 
 ## 9. 検証用 SQL
 
@@ -212,23 +224,24 @@ WHERE col_description(format('%I.%I', c.table_schema, c.table_name)::regclass, c
 **粒度**: 受注と出荷の結合により受注額が重複します。差額は分納された受注に起因します。
 
 ```sql
-SELECT sum(o.subtotal_amount) AS fanned_out,
-       (SELECT sum(x.subtotal_amount) FROM sales.sales_order x
+SELECT sum(o.sub_total) AS fanned_out,
+       (SELECT sum(x.sub_total) FROM sales.sales_order_header x
         WHERE x.currency_code = 'JPY'
-          AND EXISTS (SELECT 1 FROM fulfillment.shipment y WHERE y.sales_order_id = x.sales_order_id)) AS correct
-FROM sales.sales_order o
-JOIN fulfillment.shipment s ON s.sales_order_id = o.sales_order_id
+          AND EXISTS (SELECT 1 FROM fulfillment.shipment_header y WHERE y.sales_order_id = x.sales_order_id)) AS correct
+FROM sales.sales_order_header o
+JOIN fulfillment.shipment_header s ON s.sales_order_id = o.sales_order_id
 WHERE o.currency_code = 'JPY';
 ```
 
-**マスタの履歴**: 受注時点の担当と現在の担当が相違する件数を集計します。
+**担当の履歴**: 受注時点の担当と現在の担当が相違する件数を集計します。
 
 ```sql
-SELECT count(*) FILTER (WHERE o.sales_territory_id <> c.sales_territory_id)             AS territory_changed,
-       count(*) FILTER (WHERE o.sales_rep_id IS DISTINCT FROM c.account_manager_id)     AS rep_changed,
-       count(*)                                                                         AS orders
-FROM sales.sales_order o
-JOIN mdm.customer c ON c.customer_id = o.customer_id;
+SELECT count(*) FILTER (WHERE o.territory_id <> c.territory_id)                          AS territory_changed,
+       count(*) FILTER (WHERE o.sales_person_id IS DISTINCT FROM s.sales_person_id)      AS rep_changed,
+       count(*)                                                                          AS orders
+FROM sales.sales_order_header o
+JOIN sales.customer c ON c.customer_id = o.customer_id
+JOIN sales.store s ON s.business_entity_id = c.store_id;
 ```
 
 **多対多**: 消込済みの入金について、「`INVOICE` + `CREDIT_MEMO` + `ON_ACCOUNT` = 入金額」の成立を検証します。API は等式が成立した入金のみを `APPLIED` に変更するため、ソースでの結果は 0 行です。下流に複製したテーブルで同一の SQL を実行し、結果が 1 行以上の場合は、消込または入金の欠落が疑われます。

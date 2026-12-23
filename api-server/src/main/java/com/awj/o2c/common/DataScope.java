@@ -6,9 +6,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Row-level data scope. Principals whose only sales role is {@code sales.rep}
- * see customers (and their documents) in the territories assigned to their
- * employee record today, including child territories. Everybody else with a
- * valid scope sees all rows. A sales rep with no linked employee sees nothing.
+ * see customers (and their documents) in the current territory of the sales
+ * person whose login_id is the token subject. Everybody else with a valid scope
+ * sees all rows. A sales rep with no linked employee sees nothing.
  */
 @Component
 public class DataScope {
@@ -26,19 +26,11 @@ public class DataScope {
                              Roles.BILLING, Roles.AR, Roles.FINANCE, Roles.WAREHOUSE);
         if (!restricted) return null;
         return jdbc.sql("""
-                WITH RECURSIVE t AS (
-                    SELECT a.sales_territory_id
-                    FROM mdm.employee e
-                    JOIN mdm.sales_territory_assignment a ON a.employee_id = e.employee_id
-                    WHERE e.idp_subject = :sub
-                      AND a.valid_from <= :today AND (a.valid_to IS NULL OR a.valid_to > :today)
-                    UNION
-                    SELECT c.sales_territory_id FROM mdm.sales_territory c JOIN t ON c.parent_territory_id = t.sales_territory_id
-                )
-                SELECT sales_territory_id FROM t
+                SELECT sp.territory_id FROM sales.sales_person sp
+                JOIN human_resources.employee e ON e.business_entity_id = sp.business_entity_id
+                WHERE e.login_id = :sub AND e.current_flag AND sp.territory_id IS NOT NULL
                 """)
             .param("sub", p.subject())
-            .param("today", BusinessCalendar.today())
             .query(Long.class).list();
     }
 
