@@ -2,7 +2,7 @@
 
 本リポジトリのスキーマは、Microsoft のサンプルデータベース AdventureWorks に、日本の企業間取引と、受注より後の業務 (出荷、請求、入金) を加えたものです。AdventureWorks にあるテーブルは、スキーマの分け方、名前、列、正規化をできる限り原典のまま使用しています。
 
-本文書は、SQL ファイルを読まずにスキーマの妥当性を判断できるように、全テーブルの役割と関係、AdventureWorks との差分、差分の理由を記載します。業務の流れと概念データモデルは[ドメインモデル](domain-model.md)、業務用語は[用語集](glossary.md)に記載しています。本文書は、両者の理解を前提に、論理データモデル (テーブルと関係) と物理データモデル (列、型、制約) を扱います。
+本文書は、SQL ファイルを読まずにスキーマの妥当性を判断できるように、全テーブルの役割、AdventureWorks との差分、差分の理由を記載します。業務の流れと概念データモデルは[ドメインモデル](domain-model.md)、業務用語は[用語集](glossary.md)、全テーブルのキーと関係を示す ER 図は[論理データモデル](logical-data-model.md)に記載しています。
 
 比較対象の AdventureWorks は、Microsoft が [sql-server-samples](https://github.com/microsoft/sql-server-samples) で公開している OLTP 版のインストールスクリプト (`instawdb.sql`) です。テーブル数と列は、2026年12月22日に取得した同スクリプトから数えています。
 
@@ -128,7 +128,7 @@ erDiagram
 
 ## テーブル一覧
 
-「原典との関係」列の分類は次のとおりです。
+テーブル間の関係は、[論理データモデル](logical-data-model.md)に図示しています。「原典との関係」列の分類は次のとおりです。
 
 - **ほぼ同じ**: 差分は、前節の共通事項と、業務キーや補助列の追加だけである
 - **変更**: 列の追加または省略がある。内容は[次節](#列を変更した-16-テーブル)に記載する
@@ -383,174 +383,6 @@ AdventureWorks の受注は、ヘッダに出荷日を 1 つだけ持ちます�
 | 管理用 (3) | `dbo.AWBuildVersion`、`DatabaseLog`、`ErrorLog` | スキーマの版と変更履歴は Flyway、エラーは API のログが記録する |
 
 後続フェーズで業務を追加する際も、同じ方針で AdventureWorks のテーブルを採用します。
-
-## テーブル間の関係
-
-[概念データモデル](domain-model.md#概念データモデル)で示した対象と関係を、テーブルとして表します。概念データモデルとの主な違いは次のとおりです。
-
-- 伝票を、ヘッダと明細に分ける
-- 請求書と赤伝を、`invoice_header` の 1 テーブルにまとめる
-- 得意先を、企業 (`store`) と取引口座 (`customer`) に分ける ([理由](#人と店舗の表現-businessentity))
-- 多対多の関係を、間に置くテーブル (`special_offer_product`、`business_entity_address`) で表す
-
-### 伝票の ER 図
-
-```mermaid
-erDiagram
-  sales_order_header ||--|{ sales_order_detail : ""
-  sales_order_header ||--|{ sales_order_status_history : ""
-  sales_order_header ||--o{ shipment_header : "分納"
-  shipment_header ||--|{ shipment_detail : ""
-  sales_order_detail ||--o{ shipment_detail : ""
-  shipment_detail |o--o{ invoice_detail : ""
-  shipment_header ||--o{ sales_return_header : ""
-  sales_return_header ||--|{ sales_return_detail : ""
-  shipment_detail ||--o{ sales_return_detail : ""
-  sales_return_detail |o--o{ invoice_detail : "赤伝"
-  invoice_header ||--|{ invoice_detail : ""
-  invoice_header ||--|{ invoice_tax_summary : "税率ごと"
-  billing_run |o--o{ invoice_header : "締め請求"
-  receipt ||--o{ receipt_application : ""
-  invoice_header |o--o{ receipt_application : "消込"
-```
-
-請求書と受注の間に直接の参照は存在しません。請求書から受注を特定する場合は、`invoice_detail` → `shipment_detail` → `sales_order_detail` の順に結合します。
-
-`invoice_header.original_invoice_id` (赤伝の元請求書) は、都度請求の赤伝にのみ設定されます。締め請求の赤伝は複数の返品を集約するため、NULL です。元請求書を特定する場合は、赤伝の `invoice_detail` → `sales_return_detail` → `shipment_detail` の順に結合し、同じ出荷明細を参照する請求書の `invoice_detail` を検索します。
-
-### 得意先、価格、商品の ER 図
-
-```mermaid
-erDiagram
-  store ||--o| customer : "取引口座"
-  store ||--o{ business_entity_address : "請求先・納品先"
-  address ||--o{ business_entity_address : ""
-  sales_person |o--o{ store : "現在の担当"
-  sales_territory ||--o{ customer : "現在の担当"
-  price_list ||--o{ customer : "適用する価格表"
-  customer |o--o{ customer : "親会社"
-  customer ||--o{ customer_payer_alias : "振込名義"
-  price_list ||--o{ price_list_item : "有効期間を保持"
-  product ||--o{ price_list_item : ""
-  product_model |o--o{ product : "色・サイズをまとめる"
-  product_subcategory ||--o{ product : ""
-  product_category ||--o{ product_subcategory : ""
-  product ||--o{ special_offer_product : ""
-  special_offer ||--o{ special_offer_product : "特売"
-  customer ||--o{ sales_order_header : ""
-  sales_territory ||--o{ sales_order_header : "受注時点の担当"
-  sales_person |o--o{ sales_order_header : "受注時点の担当"
-  sales_order_header ||--|{ sales_order_detail : ""
-  special_offer_product ||--o{ sales_order_detail : "商品と値引"
-```
-
-`store` と `business_entity_address` は、外部キーで直接には結び付かず、共通の `business_entity_id` で結合します。
-
-### 外部キーの一覧
-
-データベースで定義している外部キー 97 本の全量です。
-
-| 参照元のテーブル | 列 | 参照先 |
-| --- | --- | --- |
-| `person.address` | `state_province_id` | `person.state_province` |
-| `person.business_entity_address` | `address_id` | `person.address` |
-| `person.business_entity_address` | `address_type_id` | `person.address_type` |
-| `person.business_entity_address` | `business_entity_id` | `person.business_entity` |
-| `person.business_entity_contact` | `business_entity_id` | `person.business_entity` |
-| `person.business_entity_contact` | `contact_type_id` | `person.contact_type` |
-| `person.business_entity_contact` | `person_id` | `person.person` |
-| `person.email_address` | `business_entity_id` | `person.person` |
-| `person.person` | `business_entity_id` | `person.business_entity` |
-| `person.person_phone` | `business_entity_id` | `person.person` |
-| `person.person_phone` | `phone_number_type_id` | `person.phone_number_type` |
-| `person.state_province` | `country_region_code` | `person.country_region` |
-| `person.state_province` | `territory_id` | `sales.sales_territory` |
-| `human_resources.employee` | `business_entity_id` | `person.person` |
-| `human_resources.employee` | `manager_id` | `human_resources.employee` |
-| `human_resources.employee_department_history` | `business_entity_id` | `human_resources.employee` |
-| `human_resources.employee_department_history` | `department_id` | `human_resources.department` |
-| `production.location` | `state_province_id` | `person.state_province` |
-| `production.product` | `product_model_id` | `production.product_model` |
-| `production.product` | `product_subcategory_id` | `production.product_subcategory` |
-| `production.product` | `size_unit_measure_code` | `production.unit_measure` |
-| `production.product` | `tax_category_code` | `sales.tax_category` |
-| `production.product` | `unit_measure_code` | `production.unit_measure` |
-| `production.product` | `weight_unit_measure_code` | `production.unit_measure` |
-| `production.product_cost_history` | `product_id` | `production.product` |
-| `production.product_list_price_history` | `product_id` | `production.product` |
-| `production.product_subcategory` | `product_category_id` | `production.product_category` |
-| `sales.currency_rate` | `from_currency_code` | `sales.currency` |
-| `sales.currency_rate` | `to_currency_code` | `sales.currency` |
-| `sales.customer` | `currency_code` | `sales.currency` |
-| `sales.customer` | `parent_customer_id` | `sales.customer` |
-| `sales.customer` | `payment_term_code` | `finance.payment_term` |
-| `sales.customer` | `price_list_id` | `sales.price_list` |
-| `sales.customer` | `store_id` | `sales.store` |
-| `sales.customer` | `territory_id` | `sales.sales_territory` |
-| `sales.price_list` | `currency_code` | `sales.currency` |
-| `sales.price_list_item` | `price_list_id` | `sales.price_list` |
-| `sales.price_list_item` | `product_id` | `production.product` |
-| `sales.sales_order_detail` | `location_id` | `production.location` |
-| `sales.sales_order_detail` | `product_id` | `production.product` |
-| `sales.sales_order_detail` | `sales_order_id` | `sales.sales_order_header` |
-| `sales.sales_order_detail` | (`special_offer_id`, `product_id`) | `sales.special_offer_product` |
-| `sales.sales_order_detail` | `tax_category_code` | `sales.tax_category` |
-| `sales.sales_order_detail` | `unit_measure_code` | `production.unit_measure` |
-| `sales.sales_order_header` | `bill_to_address_id` | `person.address` |
-| `sales.sales_order_header` | `currency_code` | `sales.currency` |
-| `sales.sales_order_header` | `currency_rate_id` | `sales.currency_rate` |
-| `sales.sales_order_header` | `customer_id` | `sales.customer` |
-| `sales.sales_order_header` | `payment_term_code` | `finance.payment_term` |
-| `sales.sales_order_header` | `price_list_id` | `sales.price_list` |
-| `sales.sales_order_header` | `sales_person_id` | `sales.sales_person` |
-| `sales.sales_order_header` | `ship_to_address_id` | `person.address` |
-| `sales.sales_order_header` | `territory_id` | `sales.sales_territory` |
-| `sales.sales_order_status_history` | `sales_order_id` | `sales.sales_order_header` |
-| `sales.sales_person` | `business_entity_id` | `human_resources.employee` |
-| `sales.sales_person` | `territory_id` | `sales.sales_territory` |
-| `sales.sales_person_quota_history` | `business_entity_id` | `sales.sales_person` |
-| `sales.sales_tax_rate` | `tax_category_code` | `sales.tax_category` |
-| `sales.sales_territory` | `country_region_code` | `person.country_region` |
-| `sales.sales_territory_history` | `business_entity_id` | `sales.sales_person` |
-| `sales.sales_territory_history` | `territory_id` | `sales.sales_territory` |
-| `sales.special_offer_product` | `product_id` | `production.product` |
-| `sales.special_offer_product` | `special_offer_id` | `sales.special_offer` |
-| `sales.store` | `business_entity_id` | `person.business_entity` |
-| `sales.store` | `sales_person_id` | `sales.sales_person` |
-| `finance.company` | `functional_currency_code` | `sales.currency` |
-| `fulfillment.sales_return_detail` | `sales_return_id` | `fulfillment.sales_return_header` |
-| `fulfillment.sales_return_detail` | `shipment_detail_id` | `fulfillment.shipment_detail` |
-| `fulfillment.sales_return_header` | `customer_id` | `sales.customer` |
-| `fulfillment.sales_return_header` | `shipment_id` | `fulfillment.shipment_header` |
-| `fulfillment.shipment_detail` | `product_id` | `production.product` |
-| `fulfillment.shipment_detail` | `sales_order_detail_id` | `sales.sales_order_detail` |
-| `fulfillment.shipment_detail` | `shipment_id` | `fulfillment.shipment_header` |
-| `fulfillment.shipment_header` | `location_id` | `production.location` |
-| `fulfillment.shipment_header` | `sales_order_id` | `sales.sales_order_header` |
-| `fulfillment.shipment_header` | `ship_method_id` | `purchasing.ship_method` |
-| `fulfillment.shipment_header` | `ship_to_address_id` | `person.address` |
-| `billing.invoice_detail` | `invoice_id` | `billing.invoice_header` |
-| `billing.invoice_detail` | `product_id` | `production.product` |
-| `billing.invoice_detail` | `sales_return_detail_id` | `fulfillment.sales_return_detail` |
-| `billing.invoice_detail` | `shipment_detail_id` | `fulfillment.shipment_detail` |
-| `billing.invoice_detail` | `tax_category_code` | `sales.tax_category` |
-| `billing.invoice_header` | `bill_to_address_id` | `person.address` |
-| `billing.invoice_header` | `billing_run_id` | `billing.billing_run` |
-| `billing.invoice_header` | `currency_code` | `sales.currency` |
-| `billing.invoice_header` | `currency_rate_id` | `sales.currency_rate` |
-| `billing.invoice_header` | `customer_id` | `sales.customer` |
-| `billing.invoice_header` | `original_invoice_id` | `billing.invoice_header` |
-| `billing.invoice_header` | `sales_return_id` | `fulfillment.sales_return_header` |
-| `billing.invoice_tax_summary` | `invoice_id` | `billing.invoice_header` |
-| `billing.invoice_tax_summary` | `tax_category_code` | `sales.tax_category` |
-| `ar.customer_payer_alias` | `customer_id` | `sales.customer` |
-| `ar.receipt` | `currency_code` | `sales.currency` |
-| `ar.receipt` | `customer_id` | `sales.customer` |
-| `ar.receipt_application` | `invoice_id` | `billing.invoice_header` |
-| `ar.receipt_application` | `receipt_id` | `ar.receipt` |
-| `ar.receipt_application` | `reverses_application_id` | `ar.receipt_application` |
-
-`finance.fiscal_period` は、外部キーで参照されることも、参照することもありません。出荷の計上日がどの会計期間に属するかは、API が日付で判定します。`integration` のテーブルも外部キーを持たず、outbox のイベントは対象の業務キーを文字列で保持します。
 
 ## データベースで担保していない規則
 

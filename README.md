@@ -16,8 +16,9 @@ AWJ のデータベース、API、認証基盤に加え、取引を継続的に�
 
 | 目的 | 推奨順序 |
 | --- | --- |
-| テーブル定義と AdventureWorks との差分の確認 | [ドメインモデル](docs/domain-model.md) → [データベース設計](docs/database-design.md) |
-| データモデルの設計、SQL による分析 | ドメインモデル → データベース設計 → [データエンジニアリング](docs/data-engineering.md) |
+| テーブルの関係 (ER 図) の確認 | [ドメインモデル](docs/domain-model.md) → [論理データモデル](docs/logical-data-model.md) |
+| テーブル定義と AdventureWorks との差分の確認 | ドメインモデル → [データベース設計](docs/database-design.md) |
+| データモデルの設計、SQL による分析 | ドメインモデル → 論理データモデル → データベース設計 → [データエンジニアリング](docs/data-engineering.md) |
 | CDC・ストリーミングの検証 | ドメインモデル → [データ取得経路](docs/data-engineering.md#5-データ取得経路) → 本文書の「実行方法」 |
 | データの生成、量・期間の変更 | ドメインモデル → [取引シミュレータ](docs/simulator.md) |
 | API の利用、権限設計の確認 | ドメインモデル → [認証・認可](docs/security.md) → [`api/openapi.yaml`](api/openapi.yaml) |
