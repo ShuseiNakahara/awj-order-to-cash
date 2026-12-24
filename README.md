@@ -157,9 +157,35 @@ Docker による全体構成で、取引の生成から Kafka への送信まで
 docker compose exec postgres psql -U o2c_owner -d o2c -c "SELECT status, count(*) FROM sales.sales_order_header GROUP BY status ORDER BY 2 DESC"
 ```
 
+#### 停止と削除
+
+シミュレータは、停止するまで取引を生成し続けます。中断する場合は、全コンテナを停止します。
+
+```bash
+docker compose --profile sim stop
+```
+
+再開すると、シミュレータは停止した日の続きから取引を生成します。停止していた期間の取引も、前日の分まで一括で生成します。コネクタの再登録は不要です。
+
+```bash
+docker compose --profile sim up -d
+```
+
+コンテナを削除する `down` では、残るデータの範囲が変わります。
+
+| コマンド | データベースとシミュレータの状態 | Kafka のメッセージとコネクタの登録 |
+| --- | --- | --- |
+| `docker compose --profile sim stop` | 残る | 残る |
+| `docker compose --profile sim down` | 残る | 消える |
+| `docker compose --profile sim down -v` | 消える | 消える |
+
+`down` の後に再開する場合は、手順 2 から実行し、コネクタを再登録します。再登録すると、行の変更のトピックには現在の全行が再送されます。一方、過去のドメインイベントは再送されません。CDC の検証を続ける場合は、`stop` を使用してください。
+
+最初からやり直す場合は `down -v` を実行します。生成した取引はすべて失われ、元に戻せません。`.env` は残るため、その後は手順 2 から実行します。
+
 ### B. Docker を使用しない構成
 
-前提条件は PostgreSQL 16、Java 21、Maven、Python 3.11 以上、Keycloak 26 です。手順は[取引シミュレータの「ローカル環境での実行」](docs/simulator.md#ローカル環境での実行)に記載しています。
+前提条件は PostgreSQL 16、Java 21、Maven、Python 3.11 以上、Keycloak 26 です。起動から停止までの手順は、[取引シミュレータの「ローカル環境での実行」](docs/simulator.md#ローカル環境での実行)に記載しています。
 
 ### C. スキーマとテスト
 
@@ -179,6 +205,16 @@ API の結合テストは、`o2c_it` データベースを **実行のたびに�
 
 ```bash
 (cd api-server && mvn test)
+```
+
+検証に使用したデータベースは、テストの終了後も残ります。不要になった場合は削除します。`o2c_it` の接続先を変更した場合は、`-h`、`-p`、`-U` の値も合わせてください。
+
+```bash
+dropdb o2c_test
+```
+
+```bash
+dropdb -h localhost -p 54329 -U postgres o2c_it
 ```
 
 ## ディレクトリ構成
