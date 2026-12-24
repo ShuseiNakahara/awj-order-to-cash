@@ -7,6 +7,7 @@
 | [0000](0000-use-markdown-architectural-decision-records.md) | 設計上の決定を MADR で記録する |
 | [0001](0001-use-java-for-api-and-python-for-simulator.md) | API を Java、シミュレータを Python で実装する |
 | [0002](0002-follow-adventureworks-schema.md) | データベースの構造を AdventureWorks に合わせる |
+| [0003](0003-use-c4-model-for-architecture-diagrams.md) | アーキテクチャの図に C4 モデルを使用する |
 
 新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
 

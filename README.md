@@ -29,15 +29,42 @@ AWJ のデータベース、API、認証基盤に加え、取引を継続的に�
 ## システム構成
 
 ```mermaid
-flowchart LR
-  SIM["取引シミュレータ<br/>(Python)"] -->|HTTP| API["API サーバー<br/>(Java / Spring Boot)"]
-  KC["Keycloak"] -.->|トークン| SIM
-  API --> DB[("PostgreSQL 16")]
-  DB -->|論理レプリケーション| DBZ["Debezium"] --> K["Kafka"]
-  DB -->|SQL による増分抽出| DE["利用者のパイプライン"]
-  API -->|HTTP による増分抽出| DE
-  K --> DE
+C4Container
+  title コンテナ図: AWJ Order-to-Cash
+
+  System_Ext(pipeline, "利用者のパイプライン", "取引データを取得し、加工する")
+
+  System_Boundary(awj, "AWJ Order-to-Cash") {
+    Container(api, "API サーバー", "Java, Spring Boot", "業務ルールと権限を検証し、取引を記録する")
+    ContainerDb(db, "データベース", "PostgreSQL 16", "取引とイベントを保存する")
+    ContainerQueue(topics, "トピック", "Kafka", "行の変更とイベントを種類別に保存する")
+    Container(sim, "取引シミュレータ", "Python", "営業や倉庫などの部門として取引を生成する")
+    Container(keycloak, "認証基盤", "Keycloak", "アクセストークンを発行する")
+    Container(debezium, "CDC コネクタ", "Debezium", "データベースの変更をメッセージに変換する")
+  }
+
+  Rel(pipeline, api, "増分抽出", "HTTP")
+  Rel(pipeline, db, "増分抽出", "SQL")
+  Rel(pipeline, topics, "購読", "Kafka")
+  Rel(sim, api, "取引を登録", "HTTP")
+  Rel(sim, keycloak, "トークンを取得", "OIDC")
+  Rel(api, keycloak, "公開鍵を取得", "HTTP")
+  Rel(api, db, "読み書き", "JDBC")
+  Rel(debezium, db, "変更を受信", "論理レプリケーション")
+  Rel(debezium, topics, "書き込む", "Kafka")
+
+  UpdateRelStyle(pipeline, api, $offsetX="-60", $offsetY="-20")
+  UpdateRelStyle(pipeline, db, $offsetX="-90", $offsetY="40")
+  UpdateRelStyle(pipeline, topics, $offsetY="-40")
+  UpdateRelStyle(api, db, $offsetX="-22", $offsetY="-35")
+  UpdateRelStyle(sim, keycloak, $offsetX="-38", $offsetY="15")
+  UpdateRelStyle(sim, api, $offsetX="-75")
+  UpdateRelStyle(debezium, topics, $offsetX="10")
+  UpdateRelStyle(debezium, db, $offsetX="-95", $offsetY="5")
+  UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
+
+矢印は、処理を開始する側から相手に向けています。図の表記の詳細は、[ADR-0003](docs/decisions/0003-use-c4-model-for-architecture-diagrams.md#凡例) に記載しています。
 
 CDC、Debezium、Kafka などの用語の意味は、[用語集](docs/glossary.md)に記載しています。与信限度額の変更 1 件が届くまでの流れは、「[変更 1 件が Kafka に届くまで](docs/data-engineering.md#変更-1-件が-kafka-に届くまで)」で確認できます。
 
