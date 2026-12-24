@@ -2,18 +2,18 @@
 
 本リポジトリのスキーマは、Microsoft のサンプルデータベース AdventureWorks に、日本の企業間取引と、受注より後の業務 (出荷、請求、入金) を加えたものです。AdventureWorks にあるテーブルは、スキーマの分け方、名前、列、正規化をできる限り原典のまま使用しています。
 
-本文書は、SQL ファイルを読まずにスキーマの妥当性を判断できるように、全テーブルの役割と関係、AdventureWorks との差分、差分の理由を記載します。業務用語は[用語集](glossary.md)、業務の流れは[ドメインモデル](domain-model.md)を参照してください。
+本文書は、SQL ファイルを読まずにスキーマの妥当性を判断できるように、全テーブルの役割と関係、AdventureWorks との差分、差分の理由を記載します。業務の流れと概念データモデルは[ドメインモデル](domain-model.md)、業務用語は[用語集](glossary.md)に記載しています。本文書は、両者の理解を前提に、論理データモデル (テーブルと関係) と物理データモデル (列、型、制約) を扱います。
 
 比較対象の AdventureWorks は、Microsoft が [sql-server-samples](https://github.com/microsoft/sql-server-samples) で公開している OLTP 版のインストールスクリプト (`instawdb.sql`) です。テーブル数と列は、2026年12月22日に取得した同スクリプトから数えています。
 
 ## 要点
 
-| 問い | 答え |
-| --- | --- |
-| テーブル数 | 10 スキーマ、57 テーブル。AdventureWorks は 6 スキーマ、71 テーブル |
-| AdventureWorks に由来するもの | 37 テーブル。1 テーブルが原典の 1 テーブルに対応する。21 テーブルは列の構成もほぼ同じで、16 テーブルは列を追加または省略した |
-| 新たに加えたもの | 20 テーブル。出荷、返品、請求、入金、消込と、価格表、税区分、支払条件、会計期間、データ連携など |
-| 採用しなかったもの | 34 テーブル。製造、購買、在庫、採用と給与、個人顧客向けの機能など |
+| 区分 | テーブル数 | 内容 |
+| --- | --- | --- |
+| 全体 | 57 | 10 スキーマで構成する。AdventureWorks は 6 スキーマ、71 テーブルである |
+| AdventureWorks に由来 | 37 | 1 テーブルが原典の 1 テーブルに対応する。21 テーブルは列の構成もほぼ同じで、16 テーブルは列を追加または省略した |
+| 追加 | 20 | 出荷、返品、請求、入金、消込と、価格表、税区分、支払条件、会計期間、データ連携など |
+| 不採用 | 34 | AdventureWorks のうち、製造、購買、在庫、採用と給与、個人顧客向けの機能など |
 
 ## 設計方針
 
@@ -302,6 +302,71 @@ AdventureWorks の受注は、ヘッダに出荷日を 1 つだけ持ちます�
 | `integration.outbox_event` | [transactional outbox](data-engineering.md#イベントを先にデータベースへ保存する理由) のイベント |
 | `integration.idempotency_key` | API の重複登録を防ぐためのキー |
 
+## 業務用語とデータベースの対応
+
+[ドメインモデル](domain-model.md)で使用する用語と、テーブル、列、状態値の対応です。
+
+### 受注の状態
+
+`sales.sales_order_header` の `status` に格納します。
+
+| 状態 | `status` |
+| --- | --- |
+| 下書き | `DRAFT` |
+| 与信保留 | `CREDIT_HOLD` |
+| 確定 | `CONFIRMED` |
+| 一部出荷 | `PARTIALLY_SHIPPED` |
+| 出荷済み | `SHIPPED` |
+| 完了 | `CLOSED` |
+| 取消 | `CANCELLED` |
+
+[許可する遷移](domain-model.md#状態遷移)はトリガーで検証し、変化を `sales.sales_order_status_history` に記録します。API を経由しない SQL による変更にも、同一の検証と記録を適用します。許可されていない遷移はエラーになります。
+
+`CONFIRMED` → `CREDIT_HOLD` と `PARTIALLY_SHIPPED` → `CLOSED` は、データベースでは許可していますが、API には対応する操作が存在しません。シミュレータの生成データにも含まれません。
+
+出荷 (`fulfillment.shipment_header`) は状態履歴テーブルの代わりに、時刻列 `picked_at`、`shipped_at`、`delivered_at` を保持します。累積スナップショットの構築方法を、履歴テーブル方式とマイルストーン列方式で比較可能にするための設計です。
+
+### 消込の種別
+
+`ar.receipt_application` の `application_type` に格納します。
+
+| 種別 | `application_type` | `applied_amount` の符号 |
+| --- | --- | --- |
+| 請求書への充当 | `INVOICE` | 正 |
+| 赤伝の相殺 | `CREDIT_MEMO` | 負 |
+| 振込手数料 | `BANK_FEE` | 正 |
+| 貸倒れ・少額差額 | `WRITE_OFF` | 正 |
+| 前受金 | `ON_ACCOUNT` | 正。`invoice_id` は NULL |
+
+取消の行は符号が逆になり、`reverses_application_id` で元の行を参照します。
+
+### 売上の集計基準
+
+[12月の売上の比較](domain-model.md#12月の売上の比較)で使用する日付と金額の列です。同じ受注と金額は、スモークテスト (`db/tests/smoke_o2c.sql`) で再現できます。
+
+| 集計基準 | 日付 | 金額 |
+| --- | --- | --- |
+| 受注 | `sales_order_header.order_date` | `sales_order_header.sub_total` |
+| 出荷 (会計上の売上) | `shipment_header.posting_date` | 列を持たない。出荷数量と受注明細の単価から[算出する](data-engineering.md#3-ファクトの粒度) |
+| 請求 (税込) | `invoice_header.invoice_date` | `invoice_header.total_due` |
+| 入金 | `receipt.receipt_date` | `receipt.amount` |
+
+### 日本の商習慣
+
+| 商習慣 | 実装 |
+| --- | --- |
+| 仕切価格 | `sales.price_list`、`price_list_item`。得意先の価格表は `customer.price_list_id` |
+| 締め請求 | `finance.payment_term` の `closing_day` (締日)、`payment_month_offset` (支払月)、`payment_day` (支払日)。実行の記録は `billing.billing_run` |
+| 都度請求 | `payment_term.billing_method = 'PER_SHIPMENT'` |
+| 請求書の「鏡」 | `billing.invoice_header` の `previous_billed_amount`、`received_amount`、`carried_forward_amount` |
+| インボイス制度 | `billing.invoice_tax_summary` の `tax_amt` |
+| 軽減税率 | `sales.sales_tax_rate`。補給食カテゴリ (`NUTRITION`) の商品は `tax_category_code = 'REDUCED'` |
+| 赤伝 | `billing.invoice_header` の `invoice_type = 'CREDIT_MEMO'` |
+| 振込名義による名寄せ | `ar.customer_payer_alias`。未確認入金は `receipt.status = 'UNIDENTIFIED'` |
+| 電子記録債権 (でんさい) | `receipt.payment_method = 'ELECTRONIC_RECORD'` |
+| 法人番号 | `sales.store.corporate_number` |
+| 月次締め | `finance.fiscal_period.status` |
+
 ## 採用しなかった AdventureWorks の 34 テーブル
 
 | 分類 | テーブル | 理由 |
@@ -321,7 +386,69 @@ AdventureWorks の受注は、ヘッダに出荷日を 1 つだけ持ちます�
 
 ## テーブル間の関係
 
-主要な関係は、[ドメインモデルの ER 図](domain-model.md#er-図-主要エンティティ)に図示しています。次の表は、データベースで定義している外部キー 97 本の全量です。
+[概念データモデル](domain-model.md#概念データモデル)で示した対象と関係を、テーブルとして表します。概念データモデルとの主な違いは次のとおりです。
+
+- 伝票を、ヘッダと明細に分ける
+- 請求書と赤伝を、`invoice_header` の 1 テーブルにまとめる
+- 得意先を、企業 (`store`) と取引口座 (`customer`) に分ける ([理由](#人と店舗の表現-businessentity))
+- 多対多の関係を、間に置くテーブル (`special_offer_product`、`business_entity_address`) で表す
+
+### 伝票の ER 図
+
+```mermaid
+erDiagram
+  sales_order_header ||--|{ sales_order_detail : ""
+  sales_order_header ||--|{ sales_order_status_history : ""
+  sales_order_header ||--o{ shipment_header : "分納"
+  shipment_header ||--|{ shipment_detail : ""
+  sales_order_detail ||--o{ shipment_detail : ""
+  shipment_detail |o--o{ invoice_detail : ""
+  shipment_header ||--o{ sales_return_header : ""
+  sales_return_header ||--|{ sales_return_detail : ""
+  shipment_detail ||--o{ sales_return_detail : ""
+  sales_return_detail |o--o{ invoice_detail : "赤伝"
+  invoice_header ||--|{ invoice_detail : ""
+  invoice_header ||--|{ invoice_tax_summary : "税率ごと"
+  billing_run |o--o{ invoice_header : "締め請求"
+  receipt ||--o{ receipt_application : ""
+  invoice_header |o--o{ receipt_application : "消込"
+```
+
+請求書と受注の間に直接の参照は存在しません。請求書から受注を特定する場合は、`invoice_detail` → `shipment_detail` → `sales_order_detail` の順に結合します。
+
+`invoice_header.original_invoice_id` (赤伝の元請求書) は、都度請求の赤伝にのみ設定されます。締め請求の赤伝は複数の返品を集約するため、NULL です。元請求書を特定する場合は、赤伝の `invoice_detail` → `sales_return_detail` → `shipment_detail` の順に結合し、同じ出荷明細を参照する請求書の `invoice_detail` を検索します。
+
+### 得意先、価格、商品の ER 図
+
+```mermaid
+erDiagram
+  store ||--o| customer : "取引口座"
+  store ||--o{ business_entity_address : "請求先・納品先"
+  address ||--o{ business_entity_address : ""
+  sales_person |o--o{ store : "現在の担当"
+  sales_territory ||--o{ customer : "現在の担当"
+  price_list ||--o{ customer : "適用する価格表"
+  customer |o--o{ customer : "親会社"
+  customer ||--o{ customer_payer_alias : "振込名義"
+  price_list ||--o{ price_list_item : "有効期間を保持"
+  product ||--o{ price_list_item : ""
+  product_model |o--o{ product : "色・サイズをまとめる"
+  product_subcategory ||--o{ product : ""
+  product_category ||--o{ product_subcategory : ""
+  product ||--o{ special_offer_product : ""
+  special_offer ||--o{ special_offer_product : "特売"
+  customer ||--o{ sales_order_header : ""
+  sales_territory ||--o{ sales_order_header : "受注時点の担当"
+  sales_person |o--o{ sales_order_header : "受注時点の担当"
+  sales_order_header ||--|{ sales_order_detail : ""
+  special_offer_product ||--o{ sales_order_detail : "商品と値引"
+```
+
+`store` と `business_entity_address` は、外部キーで直接には結び付かず、共通の `business_entity_id` で結合します。
+
+### 外部キーの一覧
+
+データベースで定義している外部キー 97 本の全量です。
 
 | 参照元のテーブル | 列 | 参照先 |
 | --- | --- | --- |

@@ -4,7 +4,7 @@
 
 ## 業務・会計
 
-具体例は[ドメインモデル](domain-model.md)に記載しています。
+具体例は[ドメインモデル](domain-model.md)、データベースの状態値との対応は[データベース設計](database-design.md#業務用語とデータベースの対応)に記載しています。
 
 ### 受注と出荷
 
@@ -16,8 +16,11 @@
 | 納期 | due date (受注) | 得意先が商品の受取を希望する日。請求書の due date は支払期日を示す |
 | 与信 | credit control / credit management | 未回収のまま取引できる金額を、得意先ごとに管理すること |
 | 与信限度額 | credit limit | 未回収のまま取引できる金額の上限 |
+| 与信保留 | credit hold | 与信限度額を超過した受注の確定を止め、与信管理者の判断を待つ状態 |
 | 受注残 | order backlog | 受注した商品のうち、出荷していない分 |
 | 分納 | partial shipment / split delivery | 1 件の受注を複数回に分けて出荷すること |
+| 打切 | short close | 受注残を出荷せずに、受注を完了とすること |
+| テリトリー | sales territory | 営業部門が担当する地域の区分 |
 | 出荷基準 | revenue recognition on shipment | 商品を出荷した日に売上を計上する方式 |
 | 計上日 | posting date | 会計上の売上として記録する日付 |
 | 月次締め | fiscal period close / month-end close | 1 か月分の会計数値を確定し、以後の変更を禁止する処理 |
@@ -41,6 +44,7 @@
 | 売掛金 | accounts receivable (AR) | 商品を販売し、まだ受け取っていない代金 |
 | 請求残 | open amount / outstanding balance | 請求額のうち、未回収の金額 |
 | 消込 | cash application / receipt application | 入金と請求書を対応付け、請求残を減らす作業 |
+| 未確認入金 | unidentified receipt | 振込名義から得意先を特定できていない入金 |
 | 前受金 | payment on account / advance payment | 対応する請求書が存在しない入金 |
 | 振込手数料 | bank transfer fee | 振込時に銀行へ支払う手数料。得意先が支払額から控除する場合がある |
 | 貸倒れ | bad debt / write-off | 売掛金が回収できなくなること。損失として処理する (write-off) |
@@ -55,6 +59,9 @@
 
 | 用語 | 英語 | 意味 |
 | --- | --- | --- |
+| 概念データモデル | conceptual data model | 業務で扱う対象と関係を、業務の用語で表したモデル |
+| 論理データモデル | logical data model | 対象をテーブルに分割し、キーと関係を定めたモデル |
+| 物理データモデル | physical data model | 特定のデータベースに合わせ、列の型や制約まで定めたモデル |
 | ファクト | fact | 受注や出荷など、業務上の出来事と数値を記録するテーブル |
 | ディメンション | dimension | 得意先や品目など、ファクトを集計する際の切り口となるテーブル |
 | 粒度 | grain | テーブルの 1 行が表す単位 |
