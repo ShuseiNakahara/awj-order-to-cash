@@ -1,0 +1,33 @@
+# Checks that run before every commit and in CI. Set up once per clone: pre-commit install
+# Tools and rules: docs/decisions/0004-choose-linters-and-formatters.md
+repos:
+  # Python (settings: simulator/pyproject.toml)
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+        files: ^simulator/
+      - id: ruff-format
+        files: ^simulator/
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: v1.5.0
+    hooks:
+      - id: ty
+        args: [--isolated, --project, simulator]
+
+  # Java (settings: api-server/pom.xml). Without -q: Maven would hide the Error Prone findings.
+  - repo: local
+    hooks:
+      - id: google-java-format
+        name: google-java-format (Spotless)
+        language: system
+        entry: mvn -B -ntp -q -f api-server/pom.xml spotless:apply
+        files: ^api-server/(src/.*\.java|pom\.xml)$
+        pass_filenames: false
+      - id: error-prone
+        name: Error Prone
+        language: system
+        entry: mvn -B -ntp -f api-server/pom.xml test-compile
+        files: ^api-server/(src/.*\.java|pom\.xml)$
+        pass_filenames: false

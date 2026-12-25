@@ -8,7 +8,6 @@ dependencies = ["httpx>=0.27,<1"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
-lint = ["ruff==0.17.8", "ty==1.5.0"]
 
 [project.scripts]
 o2csim = "o2csim.cli:main"

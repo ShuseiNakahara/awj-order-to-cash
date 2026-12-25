@@ -217,6 +217,22 @@ dropdb o2c_test
 dropdb -h localhost -p 54329 -U postgres o2c_it
 ```
 
+## 変更をコミットする前の検査
+
+コミットのたびに、Git の `pre-commit` フックが linter、formatter、型検査を実行します。検査には Java 21、Maven、[uv](https://docs.astral.sh/uv/) が必要です。リポジトリを複製した後に、フックを 1 回だけ設定します。
+
+```bash
+uv tool install pre-commit && pre-commit install
+```
+
+違反があると、コミットは中止されます。formatter が修正した場合は、差分を確認して `git add` を実行し、再度コミットします。全ファイルを検査するには、次のコマンドを使用します。
+
+```bash
+pre-commit run --all-files
+```
+
+対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に記載しています。現在は Java と Python を検査します。
+
 ## ディレクトリ構成
 
 ```text
