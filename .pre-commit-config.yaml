@@ -1,5 +1,7 @@
 # Checks that run before every commit and in CI. Set up once per clone: pre-commit install
 # Tools and rules: docs/decisions/0004-choose-linters-and-formatters.md
+default_language_version:
+  node: 24.24.0
 repos:
   # Python (settings: simulator/pyproject.toml)
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -19,8 +21,8 @@ repos:
   # Java (settings: api-server/pom.xml). Without -q: Maven would hide the Error Prone findings.
   - repo: local
     hooks:
-      - id: google-java-format
-        name: google-java-format (Spotless)
+      - id: spotless
+        name: google-java-format and sortPom (Spotless)
         language: system
         entry: mvn -B -ntp -q -f api-server/pom.xml spotless:apply
         files: ^api-server/(src/.*\.java|pom\.xml)$
@@ -54,3 +56,38 @@ repos:
     hooks:
       - id: hadolint-docker
         entry: ghcr.io/hadolint/hadolint:v2.17.0 hadolint
+
+  # YAML and JSON
+  - repo: https://github.com/rbubley/mirrors-prettier
+    rev: v3.10.3
+    hooks:
+      - id: prettier
+        types_or: [yaml, json]
+
+  # TOML
+  - repo: https://github.com/tombi-toml/tombi-pre-commit
+    rev: v1.12.6
+    hooks:
+      - id: tombi-format
+      - id: tombi-lint
+
+  # OpenAPI (settings: redocly.yaml)
+  - repo: local
+    hooks:
+      - id: redocly
+        name: Redocly CLI
+        language: node
+        additional_dependencies: ["@redocly/cli@2.99.0"]
+        entry: redocly lint api/openapi.yaml
+        files: ^(api/|redocly\.yaml$)
+        pass_filenames: false
+
+  # GitHub Actions
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor

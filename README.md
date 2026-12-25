@@ -231,7 +231,7 @@ uv tool install pre-commit && pre-commit install
 pre-commit run --all-files
 ```
 
-対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に記載しています。現在は Java、Python、SQL、シェルスクリプト、Dockerfile を検査します。
+対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に記載しています。現在は、そのうち Markdown と Mermaid 以外を検査します。
 
 ## ディレクトリ構成
 

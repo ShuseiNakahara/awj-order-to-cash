@@ -1,0 +1,7 @@
+extends: [recommended]
+telemetry: off
+rules:
+  # every operation documents its errors as a "default" response
+  operation-4xx-response: off
+  # this is a local environment
+  no-server-example.com: off

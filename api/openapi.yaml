@@ -24,21 +24,31 @@ info:
       not PATCHes of `status`, so that each one is authorised and audited.
   license:
     name: MIT
+    identifier: MIT
 servers:
-- url: http://localhost:8080/api/v1
+  - url: http://localhost:8080/api/v1
 security:
-- oidc: []
+  - oidc: []
 
 tags:
-- name: Customers
-- name: Products
-- name: Organization
-- name: Finance
-- name: Sales orders
-- name: Fulfillment
-- name: Billing
-- name: Receivables
-- name: Operations
+  - name: Customers
+    description: Customers, their credit limits and payment terms
+  - name: Products
+    description: Products, prices, special offers, locations and ship methods
+  - name: Organization
+    description: Sales territories, states and provinces, and employees
+  - name: Finance
+    description: Currency rates
+  - name: Sales orders
+    description: Sales orders, from entry to confirmation or cancellation
+  - name: Fulfillment
+    description: Shipments and sales returns
+  - name: Billing
+    description: Billing runs and invoices
+  - name: Receivables
+    description: Receipts, their application to invoices, and open items
+  - name: Operations
+    description: Fiscal periods and month-end closing
 
 paths:
   # --------------------------------------------- customers and organization
@@ -46,82 +56,89 @@ paths:
     get:
       tags: [Customers]
       operationId: listCustomers
-      security: [oidc: [customers.read]]
+      summary: List customers
+      security: [{ oidc: [customers.read] }]
       parameters:
-      - $ref: '#/components/parameters/UpdatedSince'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
-      - {name: territoryCode, in: query, schema: {type: string}}
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - { name: territoryCode, in: query, schema: { type: string } }
       responses:
-        '200':
+        "200":
           description: Page of customers
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/CustomerPage'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/CustomerPage" }
+        default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Customers]
       operationId: createCustomer
-      security: [oidc: [customers.write]]
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      summary: Create a customer
+      security: [{ oidc: [customers.write] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/CustomerInput'}
+            schema: { $ref: "#/components/schemas/CustomerInput" }
       responses:
-        '201':
+        "201":
           description: Created
-          headers: {ETag: {$ref: '#/components/headers/ETag'}, Location: {schema: {type: string}}}
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { schema: { type: string } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Customer'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Customer" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /customers/{accountNumber}:
-    parameters: [$ref: '#/components/parameters/AccountNumber']
+    parameters: [{ $ref: "#/components/parameters/AccountNumber" }]
     get:
       tags: [Customers]
       operationId: getCustomer
-      security: [oidc: [customers.read]]
+      summary: Get a customer
+      security: [{ oidc: [customers.read] }]
       responses:
-        '200':
+        "200":
           description: Customer
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Customer'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Customer" }
+        default: { $ref: "#/components/responses/Problem" }
     patch:
       tags: [Customers]
       operationId: updateCustomer
+      summary: Update a customer
       description: |
         Overwrites attributes in place (Type 1 in the source). Every change advances the
         version, wherever the attribute is stored. Changing `creditLimitJpy` or
         `creditStatus` additionally requires role `credit.controller`.
-      security: [oidc: [customers.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [customers.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
         required: true
         content:
           application/merge-patch+json:
-            schema: {$ref: '#/components/schemas/CustomerPatch'}
+            schema: { $ref: "#/components/schemas/CustomerPatch" }
       responses:
-        '200':
+        "200":
           description: Updated
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Customer'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Customer" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /sales-territories:
     get:
       tags: [Organization]
       operationId: listSalesTerritories
-      security: [oidc: [organization.read]]
+      summary: List sales territories
+      security: [{ oidc: [organization.read] }]
       responses:
-        '200':
+        "200":
           description: All territories (small list, no paging)
           content:
             application/json:
@@ -129,16 +146,19 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/SalesTerritory'}}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SalesTerritory" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /state-provinces:
     get:
       tags: [Organization]
       operationId: listStateProvinces
-      security: [oidc: [organization.read]]
+      summary: List states and provinces
+      security: [{ oidc: [organization.read] }]
       responses:
-        '200':
+        "200":
           description: All states and provinces with their current sales territory (small list, no paging)
           content:
             application/json:
@@ -146,32 +166,41 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/StateProvince'}}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StateProvince" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /state-provinces/{stateProvinceKey}:
-    parameters: [{name: stateProvinceKey, in: path, required: true, description: 'Country region code and state code, e.g. `JP-13`', schema: {type: string}}]
+    parameters:
+      - name: stateProvinceKey
+        in: path
+        required: true
+        description: "Country region code and state code, e.g. `JP-13`"
+        schema: { type: string }
     get:
       tags: [Organization]
       operationId: getStateProvince
-      security: [oidc: [organization.read]]
+      summary: Get a state or province
+      security: [{ oidc: [organization.read] }]
       responses:
-        '200':
+        "200":
           description: State or province
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/StateProvince'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/StateProvince" }
+        default: { $ref: "#/components/responses/Problem" }
     patch:
       tags: [Organization]
       operationId: realignStateProvince
+      summary: Move a state or province to another territory
       description: |
         Moves a state or province to another sales territory. Customers are moved
         with `PATCH /customers/{accountNumber}`; existing orders keep the territory
         they were placed in.
-      security: [oidc: [organization.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [organization.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
         required: true
         content:
@@ -180,27 +209,28 @@ paths:
               type: object
               required: [territoryCode]
               properties:
-                territoryCode: {type: string}
+                territoryCode: { type: string }
       responses:
-        '200':
+        "200":
           description: Updated
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/StateProvince'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/StateProvince" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /employees:
     get:
       tags: [Organization]
       operationId: listEmployees
-      security: [oidc: [organization.read]]
+      summary: List employees
+      security: [{ oidc: [organization.read] }]
       parameters:
-      - $ref: '#/components/parameters/UpdatedSince'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
-        '200':
+        "200":
           description: Page of employees
           content:
             application/json:
@@ -208,18 +238,21 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/Employee'}}
-                  nextCursor: {type: [string, 'null']}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Employee" }
+                  nextCursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
 
   # --------------------------------------------------------------- products
   /locations:
     get:
       tags: [Products]
       operationId: listLocations
-      security: [oidc: [products.read]]
+      summary: List locations
+      security: [{ oidc: [products.read] }]
       responses:
-        '200':
+        "200":
           description: All stock locations (物流センター)
           content:
             application/json:
@@ -227,16 +260,19 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/Location'}}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Location" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /ship-methods:
     get:
       tags: [Products]
       operationId: listShipMethods
-      security: [oidc: [products.read]]
+      summary: List ship methods
+      security: [{ oidc: [products.read] }]
       responses:
-        '200':
+        "200":
           description: All ship methods (運送方法)
           content:
             application/json:
@@ -244,92 +280,111 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/ShipMethod'}}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ShipMethod" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /products:
     get:
       tags: [Products]
       operationId: listProducts
-      security: [oidc: [products.read]]
+      summary: List products
+      security: [{ oidc: [products.read] }]
       parameters:
-      - $ref: '#/components/parameters/UpdatedSince'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
-        '200':
+        "200":
           description: Page of products
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ProductPage'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/ProductPage" }
+        default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Products]
       operationId: createProduct
-      security: [oidc: [products.write]]
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      summary: Create a product
+      security: [{ oidc: [products.write] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/ProductInput'}
+            schema: { $ref: "#/components/schemas/ProductInput" }
       responses:
-        '201':
+        "201":
           description: Created
-          headers: {ETag: {$ref: '#/components/headers/ETag'}, Location: {schema: {type: string}}}
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { schema: { type: string } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Product'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Product" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /products/{productNumber}:
-    parameters: [{name: productNumber, in: path, required: true, schema: {type: string}}]
+    parameters:
+      - name: productNumber
+        in: path
+        required: true
+        schema: { type: string }
     get:
       tags: [Products]
       operationId: getProduct
-      security: [oidc: [products.read]]
+      summary: Get a product
+      security: [{ oidc: [products.read] }]
       responses:
-        '200':
+        "200":
           description: Product
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Product'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Product" }
+        default: { $ref: "#/components/responses/Problem" }
     patch:
       tags: [Products]
       operationId: updateProduct
+      summary: Update a product
       description: |
         Overwrites attributes. A new `standardCost` or `listPrice` requires
         `effectiveDate` and is also recorded in the cost or list price history.
-      security: [oidc: [products.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [products.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
         required: true
         content:
           application/merge-patch+json:
-            schema: {$ref: '#/components/schemas/ProductPatch'}
+            schema: { $ref: "#/components/schemas/ProductPatch" }
       responses:
-        '200':
+        "200":
           description: Updated
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Product'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Product" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /price-lists/{priceListCode}/prices:
     get:
       tags: [Products]
       operationId: listPrices
-      security: [oidc: [products.read]]
+      summary: List the prices of a price list
+      security: [{ oidc: [products.read] }]
       parameters:
-      - {name: priceListCode, in: path, required: true, schema: {type: string}}
-      - {name: asOf, in: query, description: Price effective on this business date, schema: {type: string, format: date}}
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
+        - name: priceListCode
+          in: path
+          required: true
+          schema: { type: string }
+        - name: asOf
+          in: query
+          description: Price effective on this business date
+          schema: { type: string, format: date }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
-        '200':
+        "200":
           description: Effective prices
           content:
             application/json:
@@ -337,27 +392,33 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/Price'}}
-                  nextCursor: {type: [string, 'null']}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Price" }
+                  nextCursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Products]
       operationId: revisePrices
+      summary: Revise the prices of a price list
       description: |
         価格改定. For each product the current price ends the day before
         `startDate` and a new open-ended price starts. Re-posting the same
         `startDate` overwrites that price.
-      security: [oidc: [products.write]]
+      security: [{ oidc: [products.write] }]
       parameters:
-      - {name: priceListCode, in: path, required: true, schema: {type: string}}
-      - $ref: '#/components/parameters/IdempotencyKey'
+        - name: priceListCode
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/PriceRevisionInput'}
+            schema: { $ref: "#/components/schemas/PriceRevisionInput" }
       responses:
-        '201':
+        "201":
           description: Revised
           content:
             application/json:
@@ -365,16 +426,19 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/Price'}}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Price" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /special-offers:
     get:
       tags: [Products]
       operationId: listSpecialOffers
-      security: [oidc: [products.read]]
+      summary: List special offers
+      security: [{ oidc: [products.read] }]
       responses:
-        '200':
+        "200":
           description: All special offers with their products (small list, no paging)
           content:
             application/json:
@@ -382,38 +446,45 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/SpecialOffer'}}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SpecialOffer" }
+        default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Products]
       operationId: createSpecialOffer
+      summary: Create a special offer
       description: |
         特売・数量値引. New order lines get the largest discount among the offers
         that cover the product on `orderDate` for the ordered quantity.
-      security: [oidc: [products.write]]
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      security: [{ oidc: [products.write] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/SpecialOfferInput'}
+            schema: { $ref: "#/components/schemas/SpecialOfferInput" }
       responses:
-        '201':
+        "201":
           description: Created
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/SpecialOffer'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/SpecialOffer" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /special-offers/{specialOfferCode}/products:
     post:
       tags: [Products]
       operationId: addSpecialOfferProducts
+      summary: Add products to a special offer
       description: Adds products to an offer. Products already in it are ignored.
-      security: [oidc: [products.write]]
+      security: [{ oidc: [products.write] }]
       parameters:
-      - {name: specialOfferCode, in: path, required: true, schema: {type: string}}
-      - $ref: '#/components/parameters/IdempotencyKey'
+        - name: specialOfferCode
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
@@ -422,27 +493,29 @@ paths:
               type: object
               required: [productNumbers]
               properties:
-                productNumbers: {type: array, minItems: 1, items: {type: string}}
+                productNumbers:
+                  { type: array, minItems: 1, items: { type: string } }
       responses:
-        '201':
+        "201":
           description: The offer with all its products
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/SpecialOffer'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/SpecialOffer" }
+        default: { $ref: "#/components/responses/Problem" }
 
   # ---------------------------------------------------------------- finance
   /currency-rates:
     get:
       tags: [Finance]
       operationId: listCurrencyRates
-      security: [oidc: [currency-rates.read]]
+      summary: List currency rates
+      security: [{ oidc: [currency-rates.read] }]
       parameters:
-      - {name: fromCurrencyCode, in: query, schema: {type: string}}
-      - {name: from, in: query, schema: {type: string, format: date}}
-      - {name: to, in: query, schema: {type: string, format: date}}
+        - { name: fromCurrencyCode, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
       responses:
-        '200':
+        "200":
           description: Daily rates to JPY
           content:
             application/json:
@@ -450,13 +523,16 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/CurrencyRate'}}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/CurrencyRate" }
+        default: { $ref: "#/components/responses/Problem" }
     put:
       tags: [Finance]
       operationId: upsertCurrencyRates
+      summary: Create or update currency rates
       description: Upserts daily rates (idempotent by nature).
-      security: [oidc: [currency-rates.write]]
+      security: [{ oidc: [currency-rates.write] }]
       requestBody:
         required: true
         content:
@@ -465,104 +541,121 @@ paths:
               type: object
               required: [items]
               properties:
-                items: {type: array, minItems: 1, items: {$ref: '#/components/schemas/CurrencyRate'}}
+                items:
+                  type: array
+                  minItems: 1
+                  items: { $ref: "#/components/schemas/CurrencyRate" }
       responses:
-        '204': {description: Upserted}
-        default: {$ref: '#/components/responses/Problem'}
+        "204": { description: Upserted }
+        default: { $ref: "#/components/responses/Problem" }
 
   # ----------------------------------------------------------- sales orders
   /sales-orders:
     get:
       tags: [Sales orders]
       operationId: listSalesOrders
+      summary: List sales orders
       description: Sales reps only see orders of the territories assigned to them.
-      security: [oidc: [orders.read]]
+      security: [{ oidc: [orders.read] }]
       parameters:
-      - $ref: '#/components/parameters/UpdatedSince'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
-      - {name: accountNumber, in: query, schema: {type: string}}
-      - {name: status, in: query, schema: {$ref: '#/components/schemas/SalesOrderStatus'}}
-      - {name: orderDateFrom, in: query, schema: {type: string, format: date}}
-      - {name: orderDateTo, in: query, schema: {type: string, format: date}}
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - { name: accountNumber, in: query, schema: { type: string } }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/SalesOrderStatus" }
+        - name: orderDateFrom
+          in: query
+          schema: { type: string, format: date }
+        - name: orderDateTo
+          in: query
+          schema: { type: string, format: date }
       responses:
-        '200':
+        "200":
           description: Page of orders
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/SalesOrderPage'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/SalesOrderPage" }
+        default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Sales orders]
       operationId: createSalesOrder
+      summary: Create a sales order
       description: |
         Creates a DRAFT order. Prices are resolved from the customer's price list
         as of `orderDate`, and the best special offer is applied. `unitPrice` or
         `unitPriceDiscount` replaces both (requires `orders.price_override`).
-      security: [oidc: [orders.write]]
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      security: [{ oidc: [orders.write] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/SalesOrderInput'}
+            schema: { $ref: "#/components/schemas/SalesOrderInput" }
       responses:
-        '201':
+        "201":
           description: Created
-          headers: {ETag: {$ref: '#/components/headers/ETag'}, Location: {schema: {type: string}}}
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Location: { schema: { type: string } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/SalesOrder'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/SalesOrder" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /sales-orders/{salesOrderNumber}:
-    parameters: [$ref: '#/components/parameters/SalesOrderNumber']
+    parameters: [{ $ref: "#/components/parameters/SalesOrderNumber" }]
     get:
       tags: [Sales orders]
       operationId: getSalesOrder
-      security: [oidc: [orders.read]]
+      summary: Get a sales order
+      security: [{ oidc: [orders.read] }]
       responses:
-        '200':
+        "200":
           description: Order with lines
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/SalesOrder'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/SalesOrder" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /sales-orders/{salesOrderNumber}:confirm:
-    parameters: [$ref: '#/components/parameters/SalesOrderNumber']
+    parameters: [{ $ref: "#/components/parameters/SalesOrderNumber" }]
     post:
       tags: [Sales orders]
       operationId: confirmSalesOrder
+      summary: Confirm a sales order
       description: |
         DRAFT -> CONFIRMED, or DRAFT -> CREDIT_HOLD when open receivables +
         open orders + this order exceed the customer's credit limit.
-      security: [oidc: [orders.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [orders.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       responses:
-        '200': {$ref: '#/components/responses/SalesOrder'}
-        default: {$ref: '#/components/responses/Problem'}
+        "200": { $ref: "#/components/responses/SalesOrder" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /sales-orders/{salesOrderNumber}:release-credit-hold:
-    parameters: [$ref: '#/components/parameters/SalesOrderNumber']
+    parameters: [{ $ref: "#/components/parameters/SalesOrderNumber" }]
     post:
       tags: [Sales orders]
       operationId: releaseCreditHold
+      summary: Release a sales order from credit hold
       description: CREDIT_HOLD -> CONFIRMED. Requires role `credit.controller`.
-      security: [oidc: [credit.approve]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [credit.approve] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       responses:
-        '200': {$ref: '#/components/responses/SalesOrder'}
-        default: {$ref: '#/components/responses/Problem'}
+        "200": { $ref: "#/components/responses/SalesOrder" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /sales-orders/{salesOrderNumber}:cancel:
-    parameters: [$ref: '#/components/parameters/SalesOrderNumber']
+    parameters: [{ $ref: "#/components/parameters/SalesOrderNumber" }]
     post:
       tags: [Sales orders]
       operationId: cancelSalesOrder
-      security: [oidc: [orders.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      summary: Cancel a sales order
+      security: [{ oidc: [orders.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
         required: true
         content:
@@ -571,59 +664,66 @@ paths:
               type: object
               required: [reasonCode]
               properties:
-                reasonCode: {$ref: '#/components/schemas/CancelReasonCode'}
-                note: {type: string}
+                reasonCode: { $ref: "#/components/schemas/CancelReasonCode" }
+                note: { type: string }
       responses:
-        '200': {$ref: '#/components/responses/SalesOrder'}
-        default: {$ref: '#/components/responses/Problem'}
+        "200": { $ref: "#/components/responses/SalesOrder" }
+        default: { $ref: "#/components/responses/Problem" }
 
   # ------------------------------------------------------------ fulfillment
   /shipments:
     get:
       tags: [Fulfillment]
       operationId: listShipments
-      security: [oidc: [shipments.read]]
+      summary: List shipments
+      security: [{ oidc: [shipments.read] }]
       parameters:
-      - $ref: '#/components/parameters/UpdatedSince'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
-        '200':
+        "200":
           description: Page of shipments
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ShipmentPage'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/ShipmentPage" }
+        default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Fulfillment]
       operationId: createShipment
+      summary: Plan a shipment
       description: Plans a (possibly partial) shipment for a CONFIRMED or PARTIALLY_SHIPPED order.
-      security: [oidc: [shipments.write]]
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      security: [{ oidc: [shipments.write] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/ShipmentInput'}
+            schema: { $ref: "#/components/schemas/ShipmentInput" }
       responses:
-        '201':
+        "201":
           description: Created
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Shipment'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Shipment" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /shipments/{shipmentNumber}:ship:
-    parameters: [{name: shipmentNumber, in: path, required: true, schema: {type: string}}]
+    parameters:
+      - name: shipmentNumber
+        in: path
+        required: true
+        schema: { type: string }
     post:
       tags: [Fulfillment]
       operationId: shipShipment
+      summary: Ship a shipment
       description: |
         Goods issue. Sets `shipDate` (revenue recognition date). If the fiscal
         period of `shipDate` is CLOSED, `postingDate` becomes the first day of
         the next open period.
-      security: [oidc: [shipments.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [shipments.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
         required: true
         content:
@@ -632,84 +732,111 @@ paths:
               type: object
               required: [shipDate]
               properties:
-                shipDate: {type: string, format: date}
-                pickedAt: {type: string, format: date-time, description: Event time reported by the WMS; defaults to now}
-                shippedAt: {type: string, format: date-time, description: Event time reported by the WMS; defaults to now}
-                shipMethodCode: {type: string, description: See `/ship-methods`; defaults to `CARRIER_A`}
-                trackingNumber: {type: string}
+                shipDate: { type: string, format: date }
+                pickedAt:
+                  type: string
+                  format: date-time
+                  description: Event time reported by the WMS; defaults to now
+                shippedAt:
+                  type: string
+                  format: date-time
+                  description: Event time reported by the WMS; defaults to now
+                shipMethodCode:
+                  type: string
+                  description: See `/ship-methods`; defaults to `CARRIER_A`
+                trackingNumber: { type: string }
       responses:
-        '200':
+        "200":
           description: Shipped
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Shipment'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Shipment" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /shipments/{shipmentNumber}:
     get:
       tags: [Fulfillment]
       operationId: getShipment
-      security: [oidc: [shipments.read]]
-      parameters: [{name: shipmentNumber, in: path, required: true, schema: {type: string}}]
+      summary: Get a shipment
+      security: [{ oidc: [shipments.read] }]
+      parameters:
+        - name: shipmentNumber
+          in: path
+          required: true
+          schema: { type: string }
       responses:
-        '200':
+        "200":
           description: Shipment
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Shipment'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Shipment" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /shipments/{shipmentNumber}:deliver:
-    parameters: [{name: shipmentNumber, in: path, required: true, schema: {type: string}}]
+    parameters:
+      - name: shipmentNumber
+        in: path
+        required: true
+        schema: { type: string }
     post:
       tags: [Fulfillment]
       operationId: deliverShipment
+      summary: Record the delivery of a shipment
       description: Proof of delivery reported by the carrier.
-      security: [oidc: [shipments.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [shipments.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
         content:
           application/json:
             schema:
               type: object
               properties:
-                deliveredAt: {type: string, format: date-time, description: Event time; defaults to now}
+                deliveredAt:
+                  type: string
+                  format: date-time
+                  description: Event time; defaults to now
       responses:
-        '200':
+        "200":
           description: Delivered
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Shipment'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Shipment" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /shipments/{shipmentNumber}:cancel:
-    parameters: [{name: shipmentNumber, in: path, required: true, schema: {type: string}}]
+    parameters:
+      - name: shipmentNumber
+        in: path
+        required: true
+        schema: { type: string }
     post:
       tags: [Fulfillment]
       operationId: cancelShipment
+      summary: Cancel a shipment
       description: Only PLANNED or PICKED shipments can be cancelled.
-      security: [oidc: [shipments.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [shipments.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       responses:
-        '200':
+        "200":
           description: Cancelled
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Shipment'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Shipment" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /sales-returns:
     get:
       tags: [Fulfillment]
       operationId: listSalesReturns
-      security: [oidc: [shipments.read]]
+      summary: List sales returns
+      security: [{ oidc: [shipments.read] }]
       parameters:
-      - $ref: '#/components/parameters/UpdatedSince'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
-        '200':
+        "200":
           description: Page of returns
           content:
             application/json:
@@ -717,53 +844,66 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/SalesReturn'}}
-                  nextCursor: {type: [string, 'null']}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SalesReturn" }
+                  nextCursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Fulfillment]
       operationId: createSalesReturn
+      summary: Request a sales return
       description: 返品依頼 (RMA), raised by sales on behalf of the customer.
-      security: [oidc: [orders.write]]
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      security: [{ oidc: [orders.write] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/SalesReturnInput'}
+            schema: { $ref: "#/components/schemas/SalesReturnInput" }
       responses:
-        '201':
+        "201":
           description: Created
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/SalesReturn'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/SalesReturn" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /sales-returns/{returnNumber}:
     get:
       tags: [Fulfillment]
       operationId: getSalesReturn
-      security: [oidc: [shipments.read]]
-      parameters: [{name: returnNumber, in: path, required: true, schema: {type: string}}]
+      summary: Get a sales return
+      security: [{ oidc: [shipments.read] }]
+      parameters:
+        - name: returnNumber
+          in: path
+          required: true
+          schema: { type: string }
       responses:
-        '200':
+        "200":
           description: Return
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/SalesReturn'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/SalesReturn" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /sales-returns/{returnNumber}:receive:
-    parameters: [{name: returnNumber, in: path, required: true, schema: {type: string}}]
+    parameters:
+      - name: returnNumber
+        in: path
+        required: true
+        schema: { type: string }
     post:
       tags: [Fulfillment]
       operationId: receiveSalesReturn
+      summary: Receive a sales return
       description: |
         Goods received back at the warehouse. Customers billed per shipment get a
         credit memo immediately; periodic customers get it in the next billing run.
-      security: [oidc: [shipments.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [shipments.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
         required: true
         content:
@@ -772,42 +912,49 @@ paths:
               type: object
               required: [receivedDate]
               properties:
-                receivedDate: {type: string, format: date}
-                disposition: {type: string, enum: [RESTOCK, SCRAP, RETURN_TO_VENDOR]}
+                receivedDate: { type: string, format: date }
+                disposition:
+                  { type: string, enum: [RESTOCK, SCRAP, RETURN_TO_VENDOR] }
       responses:
-        '200':
+        "200":
           description: Received
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/SalesReturn'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/SalesReturn" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /sales-returns/{returnNumber}:reject:
-    parameters: [{name: returnNumber, in: path, required: true, schema: {type: string}}]
+    parameters:
+      - name: returnNumber
+        in: path
+        required: true
+        schema: { type: string }
     post:
       tags: [Fulfillment]
       operationId: rejectSalesReturn
-      security: [oidc: [shipments.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      summary: Reject a sales return
+      security: [{ oidc: [shipments.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       responses:
-        '200':
+        "200":
           description: Rejected
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/SalesReturn'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/SalesReturn" }
+        default: { $ref: "#/components/responses/Problem" }
 
   # ---------------------------------------------------------------- billing
   /billing-runs:
     post:
       tags: [Billing]
       operationId: startBillingRun
+      summary: Start a billing run
       description: |
         締め処理. Creates one periodic invoice per customer whose payment term
         has the given closing day, from all un-invoiced shipped lines and
         received returns up to `closingDate`. Asynchronous.
-      security: [oidc: [billing.run]]
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      security: [{ oidc: [billing.run] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
@@ -816,123 +963,146 @@ paths:
               type: object
               required: [closingDate]
               properties:
-                closingDate: {type: string, format: date}
+                closingDate: { type: string, format: date }
       responses:
-        '202':
+        "202":
           description: Accepted
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/BillingRun'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/BillingRun" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /billing-runs/{runNumber}:
     get:
       tags: [Billing]
       operationId: getBillingRun
-      security: [oidc: [billing.read]]
-      parameters: [{name: runNumber, in: path, required: true, schema: {type: string}}]
+      summary: Get a billing run
+      security: [{ oidc: [billing.read] }]
+      parameters:
+        - name: runNumber
+          in: path
+          required: true
+          schema: { type: string }
       responses:
-        '200':
+        "200":
           description: Run status
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/BillingRun'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/BillingRun" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /invoices:
     get:
       tags: [Billing]
       operationId: listInvoices
-      security: [oidc: [billing.read]]
+      summary: List invoices
+      security: [{ oidc: [billing.read] }]
       parameters:
-      - $ref: '#/components/parameters/UpdatedSince'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
-      - {name: accountNumber, in: query, schema: {type: string}}
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - { name: accountNumber, in: query, schema: { type: string } }
       responses:
-        '200':
+        "200":
           description: Page of invoices
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/InvoicePage'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/InvoicePage" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /invoices/{invoiceNumber}:
     get:
       tags: [Billing]
       operationId: getInvoice
-      security: [oidc: [billing.read]]
-      parameters: [{name: invoiceNumber, in: path, required: true, schema: {type: string}}]
+      summary: Get an invoice
+      security: [{ oidc: [billing.read] }]
+      parameters:
+        - name: invoiceNumber
+          in: path
+          required: true
+          schema: { type: string }
       responses:
-        '200':
+        "200":
           description: Invoice with lines and tax summary
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Invoice'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Invoice" }
+        default: { $ref: "#/components/responses/Problem" }
 
   # ------------------------------------------------------------ receivables
   /receipts:
     post:
       tags: [Receivables]
       operationId: createReceipt
+      summary: Record a receipt
       description: |
         Registers an incoming payment (usually from a bank statement import).
         The customer is identified from `payerName` via payer aliases; if no
         alias matches, the receipt stays UNIDENTIFIED.
-      security: [oidc: [receivables.write]]
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      security: [{ oidc: [receivables.write] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/ReceiptInput'}
+            schema: { $ref: "#/components/schemas/ReceiptInput" }
       responses:
-        '201':
+        "201":
           description: Created
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Receipt'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Receipt" }
+        default: { $ref: "#/components/responses/Problem" }
     get:
       tags: [Receivables]
       operationId: listReceipts
-      security: [oidc: [receivables.read]]
+      summary: List receipts
+      security: [{ oidc: [receivables.read] }]
       parameters:
-      - $ref: '#/components/parameters/UpdatedSince'
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
+        - $ref: "#/components/parameters/UpdatedSince"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
-        '200':
+        "200":
           description: Page of receipts
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ReceiptPage'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/ReceiptPage" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /receipts/{receiptNumber}:
     get:
       tags: [Receivables]
       operationId: getReceipt
-      security: [oidc: [receivables.read]]
-      parameters: [{name: receiptNumber, in: path, required: true, schema: {type: string}}]
+      summary: Get a receipt
+      security: [{ oidc: [receivables.read] }]
+      parameters:
+        - name: receiptNumber
+          in: path
+          required: true
+          schema: { type: string }
       responses:
-        '200':
+        "200":
           description: Receipt with applications
-          headers: {ETag: {$ref: '#/components/headers/ETag'}}
+          headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Receipt'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Receipt" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /receipts/{receiptNumber}:identify:
-    parameters: [{name: receiptNumber, in: path, required: true, schema: {type: string}}]
+    parameters:
+      - name: receiptNumber
+        in: path
+        required: true
+        schema: { type: string }
     post:
       tags: [Receivables]
       operationId: identifyReceipt
+      summary: Assign an unidentified receipt to a customer
       description: Assigns an UNIDENTIFIED receipt to a customer, optionally learning the payer name as a new alias.
-      security: [oidc: [receivables.write]]
-      parameters: [$ref: '#/components/parameters/IfMatch']
+      security: [{ oidc: [receivables.write] }]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
         required: true
         content:
@@ -941,24 +1111,29 @@ paths:
               type: object
               required: [accountNumber]
               properties:
-                accountNumber: {type: string}
-                registerPayerAlias: {type: boolean, default: false}
+                accountNumber: { type: string }
+                registerPayerAlias: { type: boolean, default: false }
       responses:
-        '200':
+        "200":
           description: Identified
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Receipt'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Receipt" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /receipts/{receiptNumber}/applications:
-    parameters: [{name: receiptNumber, in: path, required: true, schema: {type: string}}]
+    parameters:
+      - name: receiptNumber
+        in: path
+        required: true
+        schema: { type: string }
     post:
       tags: [Receivables]
       operationId: applyReceipt
+      summary: Apply a receipt to invoices
       description: 消込. Append-only; to undo, post an application with `reversesApplicationId`.
-      security: [oidc: [receivables.write]]
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      security: [{ oidc: [receivables.write] }]
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
         required: true
         content:
@@ -970,27 +1145,28 @@ paths:
                 applications:
                   type: array
                   minItems: 1
-                  items: {$ref: '#/components/schemas/ApplicationInput'}
+                  items: { $ref: "#/components/schemas/ApplicationInput" }
       responses:
-        '201':
+        "201":
           description: Applied
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Receipt'}
-        default: {$ref: '#/components/responses/Problem'}
+              schema: { $ref: "#/components/schemas/Receipt" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /receivables/open-items:
     get:
       tags: [Receivables]
       operationId: listOpenItems
-      security: [oidc: [receivables.read]]
+      summary: List open items
+      security: [{ oidc: [receivables.read] }]
       parameters:
-      - {name: accountNumber, in: query, schema: {type: string}}
-      - {name: asOf, in: query, schema: {type: string, format: date}}
-      - $ref: '#/components/parameters/Cursor'
-      - $ref: '#/components/parameters/Limit'
+        - { name: accountNumber, in: query, schema: { type: string } }
+        - { name: asOf, in: query, schema: { type: string, format: date } }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
       responses:
-        '200':
+        "200":
           description: Open invoices (AR aging input)
           content:
             application/json:
@@ -998,20 +1174,23 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/OpenItem'}}
-                  nextCursor: {type: [string, 'null']}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/OpenItem" }
+                  nextCursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
 
   # -------------------------------------------------------------- operations
   /fiscal-periods:
     get:
       tags: [Operations]
       operationId: listFiscalPeriods
-      security: [oidc: [finance.read]]
+      summary: List fiscal periods
+      security: [{ oidc: [finance.read] }]
       parameters:
-      - {name: fiscalYear, in: query, schema: {type: integer}}
+        - { name: fiscalYear, in: query, schema: { type: integer } }
       responses:
-        '200':
+        "200":
           description: Fiscal periods
           content:
             application/json:
@@ -1019,21 +1198,30 @@ paths:
                 type: object
                 required: [items]
                 properties:
-                  items: {type: array, items: {$ref: '#/components/schemas/FiscalPeriod'}}
-        default: {$ref: '#/components/responses/Problem'}
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/FiscalPeriod" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /fiscal-periods/{fiscalYear}/{fiscalPeriod}:close:
     post:
       tags: [Operations]
       operationId: closeFiscalPeriod
+      summary: Close a fiscal period
       description: 月次締め. Later postings dated in this period go to the next open period.
-      security: [oidc: [finance.close]]
+      security: [{ oidc: [finance.close] }]
       parameters:
-      - {name: fiscalYear, in: path, required: true, schema: {type: integer}}
-      - {name: fiscalPeriod, in: path, required: true, schema: {type: integer, minimum: 1, maximum: 12}}
+        - name: fiscalYear
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: fiscalPeriod
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 12 }
       responses:
-        '204': {description: Closed}
-        default: {$ref: '#/components/responses/Problem'}
+        "204": { description: Closed }
+        default: { $ref: "#/components/responses/Problem" }
 
 components:
   securitySchemes:
@@ -1048,83 +1236,83 @@ components:
   headers:
     ETag:
       description: Quoted row version, e.g. "7"
-      schema: {type: string}
+      schema: { type: string }
 
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
       in: header
       required: true
-      schema: {type: string, format: uuid}
+      schema: { type: string, format: uuid }
     IfMatch:
       name: If-Match
       in: header
       required: true
-      schema: {type: string}
+      schema: { type: string }
     UpdatedSince:
       name: updatedSince
       in: query
       description: Return rows with updatedAt >= this instant (incremental extraction watermark).
-      schema: {type: string, format: date-time}
+      schema: { type: string, format: date-time }
     Cursor:
       name: cursor
       in: query
-      schema: {type: string}
+      schema: { type: string }
     Limit:
       name: limit
       in: query
-      schema: {type: integer, minimum: 1, maximum: 1000, default: 100}
+      schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
     AccountNumber:
       name: accountNumber
       in: path
       required: true
-      schema: {type: string}
+      schema: { type: string }
     SalesOrderNumber:
       name: salesOrderNumber
       in: path
       required: true
-      schema: {type: string, pattern: '^SO-[0-9]{6}-[0-9]{6}$'}
+      schema: { type: string, pattern: "^SO-[0-9]{6}-[0-9]{6}$" }
 
   responses:
     Problem:
       description: Error (RFC 9457)
       content:
         application/problem+json:
-          schema: {$ref: '#/components/schemas/Problem'}
+          schema: { $ref: "#/components/schemas/Problem" }
     SalesOrder:
       description: Sales order
-      headers: {ETag: {$ref: '#/components/headers/ETag'}}
+      headers: { ETag: { $ref: "#/components/headers/ETag" } }
       content:
         application/json:
-          schema: {$ref: '#/components/schemas/SalesOrder'}
+          schema: { $ref: "#/components/schemas/SalesOrder" }
 
   schemas:
     Problem:
       type: object
       properties:
-        type: {type: string, format: uri}
-        title: {type: string}
-        status: {type: integer}
-        detail: {type: string}
-        instance: {type: string}
-        traceId: {type: string}
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
         errors:
           type: array
           items:
             type: object
             properties:
-              pointer: {type: string}
-              detail: {type: string}
+              pointer: { type: string }
+              detail: { type: string }
 
     Audit:
       type: object
       required: [createdAt, createdBy, updatedAt, updatedBy, rowVersion]
       properties:
-        createdAt: {type: string, format: date-time, readOnly: true}
-        createdBy: {type: string, readOnly: true}
-        updatedAt: {type: string, format: date-time, readOnly: true}
-        updatedBy: {type: string, readOnly: true}
-        rowVersion: {type: integer, readOnly: true}
+        createdAt: { type: string, format: date-time, readOnly: true }
+        createdBy: { type: string, readOnly: true }
+        updatedAt: { type: string, format: date-time, readOnly: true }
+        updatedBy: { type: string, readOnly: true }
+        rowVersion: { type: integer, readOnly: true }
 
     Money:
       type: string
@@ -1133,183 +1321,266 @@ components:
 
     CustomerSegment:
       type: string
-      enum: [MASS_RETAILER, SPECIALTY_DEALER, ECOMMERCE, CORPORATE, OVERSEAS_DISTRIBUTOR]
+      enum:
+        - MASS_RETAILER
+        - SPECIALTY_DEALER
+        - ECOMMERCE
+        - CORPORATE
+        - OVERSEAS_DISTRIBUTOR
 
     CustomerInput:
       type: object
-      required: [accountNumber, name, customerSegment, territoryCode, priceListCode, paymentTermCode, currencyCode, addresses]
+      required:
+        - accountNumber
+        - name
+        - customerSegment
+        - territoryCode
+        - priceListCode
+        - paymentTermCode
+        - currencyCode
+        - addresses
       properties:
-        accountNumber: {type: string}
-        name: {type: string}
-        nameKana: {type: [string, 'null']}
-        corporateNumber: {type: [string, 'null'], pattern: '^[0-9]{13}$'}
-        customerSegment: {$ref: '#/components/schemas/CustomerSegment'}
-        parentAccountNumber: {type: [string, 'null']}
-        territoryCode: {type: string}
-        salesPersonNumber: {type: [string, 'null']}
-        priceListCode: {type: string}
-        paymentTermCode: {type: string}
-        currencyCode: {type: string, minLength: 3, maxLength: 3}
-        taxTreatment: {type: [string, 'null'], enum: [DOMESTIC, EXPORT, null]}
-        creditLimitJpy: {anyOf: [$ref: '#/components/schemas/Money', type: 'null']}
-        invoiceDeliveryMethod: {type: [string, 'null'], enum: [EDI, EMAIL, POST, PORTAL, null]}
-        onboardedOn: {type: [string, 'null'], format: date}
-        payerAliases: {type: array, items: {type: string}}
+        accountNumber: { type: string }
+        name: { type: string }
+        nameKana: { type: [string, "null"] }
+        corporateNumber: { type: [string, "null"], pattern: "^[0-9]{13}$" }
+        customerSegment: { $ref: "#/components/schemas/CustomerSegment" }
+        parentAccountNumber: { type: [string, "null"] }
+        territoryCode: { type: string }
+        salesPersonNumber: { type: [string, "null"] }
+        priceListCode: { type: string }
+        paymentTermCode: { type: string }
+        currencyCode: { type: string, minLength: 3, maxLength: 3 }
+        taxTreatment: { type: [string, "null"], enum: [DOMESTIC, EXPORT, null] }
+        creditLimitJpy:
+          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        invoiceDeliveryMethod:
+          { type: [string, "null"], enum: [EDI, EMAIL, POST, PORTAL, null] }
+        onboardedOn: { type: [string, "null"], format: date }
+        payerAliases: { type: array, items: { type: string } }
         addresses:
           type: array
           minItems: 1
           description: At least one `Billing` and one `Shipping` address; one address may be both.
-          items: {$ref: '#/components/schemas/CustomerAddress'}
+          items: { $ref: "#/components/schemas/CustomerAddress" }
         contacts:
-          type: [array, 'null']
-          items: {$ref: '#/components/schemas/CustomerContact'}
+          type: [array, "null"]
+          items: { $ref: "#/components/schemas/CustomerContact" }
 
     CustomerPatch:
       type: object
       properties:
-        name: {type: [string, 'null']}
-        territoryCode: {type: [string, 'null']}
-        salesPersonNumber: {type: [string, 'null']}
-        priceListCode: {type: [string, 'null']}
-        paymentTermCode: {type: [string, 'null']}
-        creditLimitJpy: {anyOf: [$ref: '#/components/schemas/Money', type: 'null']}
-        creditStatus: {type: [string, 'null'], enum: [ACTIVE, ON_HOLD, BLOCKED, null]}
-        isActive: {type: [boolean, 'null']}
+        name: { type: [string, "null"] }
+        territoryCode: { type: [string, "null"] }
+        salesPersonNumber: { type: [string, "null"] }
+        priceListCode: { type: [string, "null"] }
+        paymentTermCode: { type: [string, "null"] }
+        creditLimitJpy:
+          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        creditStatus:
+          { type: [string, "null"], enum: [ACTIVE, ON_HOLD, BLOCKED, null] }
+        isActive: { type: [boolean, "null"] }
 
     Customer:
       allOf:
-      - $ref: '#/components/schemas/CustomerInput'
-      - $ref: '#/components/schemas/Audit'
-      - type: object
-        properties:
-          creditStatus: {type: string, enum: [ACTIVE, ON_HOLD, BLOCKED]}
-          isActive: {type: boolean}
-        required: [creditStatus, isActive, contacts]
+        - $ref: "#/components/schemas/CustomerInput"
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          properties:
+            creditStatus: { type: string, enum: [ACTIVE, ON_HOLD, BLOCKED] }
+            isActive: { type: boolean }
+          required: [creditStatus, isActive, contacts]
 
     CustomerAddress:
       type: object
-      required: [addressCode, addressTypes, addressName, countryRegionCode, stateProvinceCode, city, addressLine1]
+      required:
+        - addressCode
+        - addressTypes
+        - addressName
+        - countryRegionCode
+        - stateProvinceCode
+        - city
+        - addressLine1
       properties:
-        addressCode: {type: string, description: Unique across all customers}
-        addressTypes: {type: array, minItems: 1, items: {type: string, enum: [Billing, Shipping]}}
-        addressName: {type: string, description: 宛名}
-        postalCode: {type: [string, 'null']}
-        countryRegionCode: {type: string}
-        stateProvinceCode: {type: string}
-        city: {type: string}
-        addressLine1: {type: string}
-        addressLine2: {type: [string, 'null']}
+        addressCode: { type: string, description: Unique across all customers }
+        addressTypes:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [Billing, Shipping] }
+        addressName: { type: string, description: 宛名 }
+        postalCode: { type: [string, "null"] }
+        countryRegionCode: { type: string }
+        stateProvinceCode: { type: string }
+        city: { type: string }
+        addressLine1: { type: string }
+        addressLine2: { type: [string, "null"] }
 
     CustomerContact:
       type: object
       description: PII
       required: [contactType, lastName, firstName]
       properties:
-        contactType: {type: string, enum: [Accounting Manager, Order Administrator, Owner, Purchasing Manager]}
-        lastName: {type: string}
-        firstName: {type: string}
-        emailAddress: {type: [string, 'null'], format: email}
-        phoneNumber: {type: [string, 'null']}
+        contactType:
+          type: string
+          enum:
+            [Accounting Manager, Order Administrator, Owner, Purchasing Manager]
+        lastName: { type: string }
+        firstName: { type: string }
+        emailAddress: { type: [string, "null"], format: email }
+        phoneNumber: { type: [string, "null"] }
 
     CustomerPage:
       type: object
       required: [items]
       properties:
-        items: {type: array, items: {$ref: '#/components/schemas/Customer'}}
-        nextCursor: {type: [string, 'null']}
+        items: { type: array, items: { $ref: "#/components/schemas/Customer" } }
+        nextCursor: { type: [string, "null"] }
 
     Product:
       allOf:
-      - $ref: '#/components/schemas/Audit'
-      - type: object
-        properties:
-          productNumber: {type: string}
-          janCode: {type: [string, 'null']}
-          name: {type: string}
-          nameEn: {type: string}
-          categoryCode: {type: string}
-          subcategoryCode: {type: string}
-          productModelCode: {type: [string, 'null']}
-          productLine: {type: [string, 'null'], enum: [R, M, T, S, null], description: 'Road, Mountain, Touring, Standard'}
-          class: {type: [string, 'null'], enum: [H, M, L, null], description: 'High, Medium, Low'}
-          style: {type: [string, 'null'], enum: [W, M, U, null], description: 'Womens, Mens, Universal'}
-          color: {type: [string, 'null']}
-          size: {type: [string, 'null']}
-          sizeUnitMeasureCode: {type: [string, 'null']}
-          unitMeasureCode: {type: string}
-          taxCategoryCode: {type: string}
-          weight: {type: [string, 'null']}
-          weightUnitMeasureCode: {type: [string, 'null']}
-          listPrice: {$ref: '#/components/schemas/Money'}
-          standardCost: {$ref: '#/components/schemas/Money'}
-          sellStartDate: {type: string, format: date}
-          sellEndDate: {type: [string, 'null'], format: date, description: Last day on sale}
-          discontinuedDate: {type: [string, 'null'], format: date}
-        required: [productNumber, name, nameEn, categoryCode, subcategoryCode, unitMeasureCode, taxCategoryCode, listPrice, standardCost, sellStartDate]
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          properties:
+            productNumber: { type: string }
+            janCode: { type: [string, "null"] }
+            name: { type: string }
+            nameEn: { type: string }
+            categoryCode: { type: string }
+            subcategoryCode: { type: string }
+            productModelCode: { type: [string, "null"] }
+            productLine:
+              type: [string, "null"]
+              enum: [R, M, T, S, null]
+              description: "Road, Mountain, Touring, Standard"
+            class:
+              type: [string, "null"]
+              enum: [H, M, L, null]
+              description: "High, Medium, Low"
+            style:
+              type: [string, "null"]
+              enum: [W, M, U, null]
+              description: "Womens, Mens, Universal"
+            color: { type: [string, "null"] }
+            size: { type: [string, "null"] }
+            sizeUnitMeasureCode: { type: [string, "null"] }
+            unitMeasureCode: { type: string }
+            taxCategoryCode: { type: string }
+            weight: { type: [string, "null"] }
+            weightUnitMeasureCode: { type: [string, "null"] }
+            listPrice: { $ref: "#/components/schemas/Money" }
+            standardCost: { $ref: "#/components/schemas/Money" }
+            sellStartDate: { type: string, format: date }
+            sellEndDate:
+              type: [string, "null"]
+              format: date
+              description: Last day on sale
+            discontinuedDate: { type: [string, "null"], format: date }
+          required:
+            - productNumber
+            - name
+            - nameEn
+            - categoryCode
+            - subcategoryCode
+            - unitMeasureCode
+            - taxCategoryCode
+            - listPrice
+            - standardCost
+            - sellStartDate
 
     ProductInput:
       type: object
-      required: [productNumber, name, nameEn, subcategoryCode, unitMeasureCode, taxCategoryCode, listPrice, standardCost, sellStartDate]
+      required:
+        - productNumber
+        - name
+        - nameEn
+        - subcategoryCode
+        - unitMeasureCode
+        - taxCategoryCode
+        - listPrice
+        - standardCost
+        - sellStartDate
       properties:
-        productNumber: {type: string}
-        janCode: {type: [string, 'null'], pattern: '^[0-9]{13}$'}
-        name: {type: string}
-        nameEn: {type: string}
-        subcategoryCode: {type: string}
+        productNumber: { type: string }
+        janCode: { type: [string, "null"], pattern: "^[0-9]{13}$" }
+        name: { type: string }
+        nameEn: { type: string }
+        subcategoryCode: { type: string }
         productModel:
-          type: [object, 'null']
+          type: [object, "null"]
           description: Created on first use. Colours and sizes of one model share it.
           required: [productModelCode, name, nameEn]
           properties:
-            productModelCode: {type: string}
-            name: {type: string}
-            nameEn: {type: string}
-        productLine: {type: [string, 'null'], enum: [R, M, T, S, null], description: 'Road, Mountain, Touring, Standard'}
-        class: {type: [string, 'null'], enum: [H, M, L, null], description: 'High, Medium, Low'}
-        style: {type: [string, 'null'], enum: [W, M, U, null], description: 'Womens, Mens, Universal'}
-        color: {type: [string, 'null']}
-        size: {type: [string, 'null']}
-        sizeUnitMeasureCode: {type: [string, 'null']}
-        weightUnitMeasureCode: {type: [string, 'null'], description: Required with weight}
-        weight: {anyOf: [$ref: '#/components/schemas/Money', type: 'null']}
-        unitMeasureCode: {type: string}
-        taxCategoryCode: {type: string, enum: [STANDARD, REDUCED]}
-        listPrice: {$ref: '#/components/schemas/Money'}
-        standardCost: {$ref: '#/components/schemas/Money'}
-        sellStartDate: {type: string, format: date}
+            productModelCode: { type: string }
+            name: { type: string }
+            nameEn: { type: string }
+        productLine:
+          type: [string, "null"]
+          enum: [R, M, T, S, null]
+          description: "Road, Mountain, Touring, Standard"
+        class:
+          type: [string, "null"]
+          enum: [H, M, L, null]
+          description: "High, Medium, Low"
+        style:
+          type: [string, "null"]
+          enum: [W, M, U, null]
+          description: "Womens, Mens, Universal"
+        color: { type: [string, "null"] }
+        size: { type: [string, "null"] }
+        sizeUnitMeasureCode: { type: [string, "null"] }
+        weightUnitMeasureCode:
+          { type: [string, "null"], description: Required with weight }
+        weight:
+          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        unitMeasureCode: { type: string }
+        taxCategoryCode: { type: string, enum: [STANDARD, REDUCED] }
+        listPrice: { $ref: "#/components/schemas/Money" }
+        standardCost: { $ref: "#/components/schemas/Money" }
+        sellStartDate: { type: string, format: date }
 
     ProductPatch:
       type: object
       properties:
-        name: {type: [string, 'null']}
-        listPrice: {anyOf: [$ref: '#/components/schemas/Money', type: 'null']}
-        standardCost: {anyOf: [$ref: '#/components/schemas/Money', type: 'null']}
-        effectiveDate: {type: [string, 'null'], format: date, description: Required with listPrice or standardCost}
-        sellEndDate: {type: [string, 'null'], format: date, description: Last day on sale}
-        discontinuedDate: {type: [string, 'null'], format: date}
+        name: { type: [string, "null"] }
+        listPrice:
+          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        standardCost:
+          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
+        effectiveDate:
+          type: [string, "null"]
+          format: date
+          description: Required with listPrice or standardCost
+        sellEndDate:
+          type: [string, "null"]
+          format: date
+          description: Last day on sale
+        discontinuedDate: { type: [string, "null"], format: date }
 
     ProductPage:
       type: object
       required: [items]
       properties:
-        items: {type: array, items: {$ref: '#/components/schemas/Product'}}
-        nextCursor: {type: [string, 'null']}
+        items: { type: array, items: { $ref: "#/components/schemas/Product" } }
+        nextCursor: { type: [string, "null"] }
 
     Price:
       type: object
       properties:
-        productNumber: {type: string}
-        startDate: {type: string, format: date}
-        endDate: {type: [string, 'null'], format: date, description: Last day this price is valid}
-        unitPrice: {$ref: '#/components/schemas/Money'}
-        currencyCode: {type: string}
+        productNumber: { type: string }
+        startDate: { type: string, format: date }
+        endDate:
+          type: [string, "null"]
+          format: date
+          description: Last day this price is valid
+        unitPrice: { $ref: "#/components/schemas/Money" }
+        currencyCode: { type: string }
       required: [productNumber, startDate, unitPrice, currencyCode]
 
     PriceRevisionInput:
       type: object
       required: [startDate, items]
       properties:
-        startDate: {type: string, format: date}
+        startDate: { type: string, format: date }
         items:
           type: array
           minItems: 1
@@ -1317,112 +1588,150 @@ components:
             type: object
             required: [productNumber, unitPrice]
             properties:
-              productNumber: {type: string}
-              unitPrice: {$ref: '#/components/schemas/Money'}
+              productNumber: { type: string }
+              unitPrice: { $ref: "#/components/schemas/Money" }
 
     SpecialOfferInput:
       type: object
-      required: [specialOfferCode, description, discountPct, type, category, startDate, endDate, productNumbers]
+      required:
+        - specialOfferCode
+        - description
+        - discountPct
+        - type
+        - category
+        - startDate
+        - endDate
+        - productNumbers
       properties:
-        specialOfferCode: {type: string}
-        description: {type: string}
-        discountPct: {type: string, description: 'Fraction, e.g. `0.05` for 5%'}
-        type: {type: string, description: 'e.g. Volume Discount, Discontinued Product, New Product'}
-        category: {type: string, description: e.g. Reseller}
-        startDate: {type: string, format: date}
-        endDate: {type: string, format: date, description: Last day}
-        minQty: {type: [integer, 'null'], minimum: 0}
-        maxQty: {type: [integer, 'null'], minimum: 0}
-        productNumbers: {type: array, items: {type: string}}
+        specialOfferCode: { type: string }
+        description: { type: string }
+        discountPct:
+          { type: string, description: "Fraction, e.g. `0.05` for 5%" }
+        type:
+          type: string
+          description: "e.g. Volume Discount, Discontinued Product, New Product"
+        category: { type: string, description: e.g. Reseller }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date, description: Last day }
+        minQty: { type: [integer, "null"], minimum: 0 }
+        maxQty: { type: [integer, "null"], minimum: 0 }
+        productNumbers: { type: array, items: { type: string } }
 
     SpecialOffer:
       allOf:
-      - $ref: '#/components/schemas/SpecialOfferInput'
-      - $ref: '#/components/schemas/Audit'
+        - $ref: "#/components/schemas/SpecialOfferInput"
+        - $ref: "#/components/schemas/Audit"
 
     CurrencyRate:
       type: object
-      required: [currencyRateDate, fromCurrencyCode, toCurrencyCode, averageRate, endOfDayRate]
+      required:
+        - currencyRateDate
+        - fromCurrencyCode
+        - toCurrencyCode
+        - averageRate
+        - endOfDayRate
       properties:
-        currencyRateDate: {type: string, format: date}
-        fromCurrencyCode: {type: string}
-        toCurrencyCode: {type: string, enum: [JPY]}
-        averageRate: {type: string, description: 'TTM (仲値); orders and invoices are converted at this rate'}
-        endOfDayRate: {type: string}
+        currencyRateDate: { type: string, format: date }
+        fromCurrencyCode: { type: string }
+        toCurrencyCode: { type: string, enum: [JPY] }
+        averageRate:
+          type: string
+          description: "TTM (仲値); orders and invoices are converted at this rate"
+        endOfDayRate: { type: string }
 
     SalesTerritory:
       type: object
       properties:
-        territoryCode: {type: string}
-        name: {type: string}
-        countryRegionCode: {type: [string, 'null'], description: null when the territory spans several countries}
-        groupName: {type: string}
+        territoryCode: { type: string }
+        name: { type: string }
+        countryRegionCode:
+          type: [string, "null"]
+          description: null when the territory spans several countries
+        groupName: { type: string }
       required: [territoryCode, name, groupName]
 
     StateProvince:
       allOf:
-      - $ref: '#/components/schemas/Audit'
-      - type: object
-        properties:
-          stateProvinceKey: {type: string}
-          countryRegionCode: {type: string}
-          stateProvinceCode: {type: string}
-          name: {type: string}
-          nameEn: {type: string}
-          areaName: {type: [string, 'null'], description: 地方区分}
-          territoryCode: {type: string}
-        required: [stateProvinceKey, countryRegionCode, stateProvinceCode, name, nameEn, territoryCode]
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          properties:
+            stateProvinceKey: { type: string }
+            countryRegionCode: { type: string }
+            stateProvinceCode: { type: string }
+            name: { type: string }
+            nameEn: { type: string }
+            areaName: { type: [string, "null"], description: 地方区分 }
+            territoryCode: { type: string }
+          required:
+            - stateProvinceKey
+            - countryRegionCode
+            - stateProvinceCode
+            - name
+            - nameEn
+            - territoryCode
 
     Employee:
       allOf:
-      - $ref: '#/components/schemas/Audit'
-      - type: object
-        properties:
-          employeeNumber: {type: string}
-          lastName: {type: string}
-          firstName: {type: string}
-          emailAddress: {type: [string, 'null'], description: PII}
-          departmentName: {type: [string, 'null'], description: Current department}
-          jobTitle: {type: string}
-          managerEmployeeNumber: {type: [string, 'null']}
-          territoryCode: {type: [string, 'null'], description: Current sales territory; sales persons only}
-          hireDate: {type: string, format: date}
-          currentFlag: {type: boolean, description: false after leaving the company}
-        required: [employeeNumber, lastName, firstName, jobTitle, hireDate, currentFlag]
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          properties:
+            employeeNumber: { type: string }
+            lastName: { type: string }
+            firstName: { type: string }
+            emailAddress: { type: [string, "null"], description: PII }
+            departmentName:
+              { type: [string, "null"], description: Current department }
+            jobTitle: { type: string }
+            managerEmployeeNumber: { type: [string, "null"] }
+            territoryCode:
+              type: [string, "null"]
+              description: Current sales territory; sales persons only
+            hireDate: { type: string, format: date }
+            currentFlag:
+              { type: boolean, description: false after leaving the company }
+          required:
+            - employeeNumber
+            - lastName
+            - firstName
+            - jobTitle
+            - hireDate
+            - currentFlag
 
     Location:
       type: object
       properties:
-        locationCode: {type: string}
-        name: {type: string}
-        countryRegionCode: {type: string}
-        stateProvinceCode: {type: string}
+        locationCode: { type: string }
+        name: { type: string }
+        countryRegionCode: { type: string }
+        stateProvinceCode: { type: string }
       required: [locationCode, name, countryRegionCode, stateProvinceCode]
 
     ShipMethod:
       type: object
       properties:
-        shipMethodCode: {type: string}
-        name: {type: string}
+        shipMethodCode: { type: string }
+        name: { type: string }
       required: [shipMethodCode, name]
 
     FiscalPeriod:
       type: object
       properties:
-        fiscalYear: {type: integer}
-        fiscalPeriod: {type: integer}
-        startDate: {type: string, format: date}
-        endDate: {type: string, format: date}
-        status: {type: string, enum: [OPEN, CLOSED]}
+        fiscalYear: { type: integer }
+        fiscalPeriod: { type: integer }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date }
+        status: { type: string, enum: [OPEN, CLOSED] }
       required: [fiscalYear, fiscalPeriod, startDate, endDate, status]
 
     SalesReturnInput:
       type: object
       required: [shipmentNumber, reasonCode, requestedDate, lines]
       properties:
-        shipmentNumber: {type: string}
-        reasonCode: {type: string, enum: [DEFECTIVE, DAMAGED_IN_TRANSIT, WRONG_ITEM, EXCESS_STOCK, OTHER]}
-        requestedDate: {type: string, format: date}
+        shipmentNumber: { type: string }
+        reasonCode:
+          type: string
+          enum: [DEFECTIVE, DAMAGED_IN_TRANSIT, WRONG_ITEM, EXCESS_STOCK, OTHER]
+        requestedDate: { type: string, format: date }
         lines:
           type: array
           minItems: 1
@@ -1430,56 +1739,84 @@ components:
             type: object
             required: [shipmentLineNumber, quantity]
             properties:
-              shipmentLineNumber: {type: integer}
-              quantity: {$ref: '#/components/schemas/Money'}
+              shipmentLineNumber: { type: integer }
+              quantity: { $ref: "#/components/schemas/Money" }
 
     SalesReturn:
       allOf:
-      - $ref: '#/components/schemas/Audit'
-      - type: object
-        properties:
-          returnNumber: {type: string}
-          accountNumber: {type: string}
-          shipmentNumber: {type: string}
-          reasonCode: {type: string}
-          status: {type: string, enum: [REQUESTED, RECEIVED, REJECTED, CLOSED]}
-          requestedDate: {type: string, format: date}
-          receivedDate: {type: [string, 'null'], format: date}
-          lines:
-            type: array
-            items:
-              type: object
-              properties:
-                lineNumber: {type: integer}
-                shipmentLineNumber: {type: integer}
-                productNumber: {type: string}
-                quantity: {$ref: '#/components/schemas/Money'}
-                disposition: {type: [string, 'null']}
-              required: [lineNumber, shipmentLineNumber, productNumber, quantity]
-          salesOrderNumber: {type: [string, 'null']}
-          creditMemoNumber: {type: [string, 'null']}
-        required: [returnNumber, accountNumber, shipmentNumber, reasonCode, status, requestedDate, lines]
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          properties:
+            returnNumber: { type: string }
+            accountNumber: { type: string }
+            shipmentNumber: { type: string }
+            reasonCode: { type: string }
+            status:
+              { type: string, enum: [REQUESTED, RECEIVED, REJECTED, CLOSED] }
+            requestedDate: { type: string, format: date }
+            receivedDate: { type: [string, "null"], format: date }
+            lines:
+              type: array
+              items:
+                type: object
+                properties:
+                  lineNumber: { type: integer }
+                  shipmentLineNumber: { type: integer }
+                  productNumber: { type: string }
+                  quantity: { $ref: "#/components/schemas/Money" }
+                  disposition: { type: [string, "null"] }
+                required:
+                  [lineNumber, shipmentLineNumber, productNumber, quantity]
+            salesOrderNumber: { type: [string, "null"] }
+            creditMemoNumber: { type: [string, "null"] }
+          required:
+            - returnNumber
+            - accountNumber
+            - shipmentNumber
+            - reasonCode
+            - status
+            - requestedDate
+            - lines
 
     SalesOrderStatus:
       type: string
-      enum: [DRAFT, CREDIT_HOLD, CONFIRMED, PARTIALLY_SHIPPED, SHIPPED, CLOSED, CANCELLED]
+      enum:
+        - DRAFT
+        - CREDIT_HOLD
+        - CONFIRMED
+        - PARTIALLY_SHIPPED
+        - SHIPPED
+        - CLOSED
+        - CANCELLED
 
     CancelReasonCode:
       type: string
-      enum: [CUSTOMER_REQUEST, CREDIT_REJECTED, OUT_OF_STOCK, DUPLICATE, PRICE_DISPUTE, OTHER]
+      enum:
+        - CUSTOMER_REQUEST
+        - CREDIT_REJECTED
+        - OUT_OF_STOCK
+        - DUPLICATE
+        - PRICE_DISPUTE
+        - OTHER
 
     SalesOrderInput:
       type: object
       required: [accountNumber, orderDate, orderChannel, lines]
       properties:
-        accountNumber: {type: string}
-        billToAddressCode: {type: [string, 'null']}
-        shipToAddressCode: {type: [string, 'null']}
-        orderChannel: {type: string, enum: [EDI, WEB, SALES_REP, EMAIL_FAX]}
-        purchaseOrderNumber: {type: [string, 'null']}
-        orderDate: {type: string, format: date, description: Business date; may be in the past (backfill)}
-        dueDate: {type: [string, 'null'], format: date, description: '納期: when the customer wants the goods'}
-        comment: {type: [string, 'null']}
+        accountNumber: { type: string }
+        billToAddressCode: { type: [string, "null"] }
+        shipToAddressCode: { type: [string, "null"] }
+        orderChannel: { type: string, enum: [EDI, WEB, SALES_REP, EMAIL_FAX] }
+        purchaseOrderNumber: { type: [string, "null"] }
+        orderDate:
+          type: string
+          format: date
+          description: Business date; may be in the past (backfill)
+        dueDate:
+          type: [string, "null"]
+          format: date
+          description: "納期: when the customer wants the goods"
+        comment: { type: [string, "null"] }
         lines:
           type: array
           minItems: 1
@@ -1487,73 +1824,114 @@ components:
             type: object
             required: [productNumber, quantity]
             properties:
-              productNumber: {type: string}
-              quantity: {$ref: '#/components/schemas/Money'}
-              locationCode: {type: [string, 'null']}
-              unitPrice: {anyOf: [$ref: '#/components/schemas/Money', type: 'null']}
-              unitPriceDiscount: {type: [string, 'null']}
-              dueDate: {type: [string, 'null'], format: date}
+              productNumber: { type: string }
+              quantity: { $ref: "#/components/schemas/Money" }
+              locationCode: { type: [string, "null"] }
+              unitPrice:
+                anyOf:
+                  [{ $ref: "#/components/schemas/Money" }, { type: "null" }]
+              unitPriceDiscount: { type: [string, "null"] }
+              dueDate: { type: [string, "null"], format: date }
 
     SalesOrderLine:
       type: object
       properties:
-        lineNumber: {type: integer}
-        productNumber: {type: string}
-        locationCode: {type: string}
-        orderQty: {$ref: '#/components/schemas/Money'}
-        shippedQty: {$ref: '#/components/schemas/Money'}
-        cancelledQty: {$ref: '#/components/schemas/Money'}
-        unitListPrice: {$ref: '#/components/schemas/Money'}
-        unitPrice: {$ref: '#/components/schemas/Money'}
-        specialOfferCode: {type: string, description: NO_DISCOUNT when no offer applies or the price was negotiated}
-        unitPriceDiscount: {type: string}
-        lineTotal: {$ref: '#/components/schemas/Money'}
-        taxCategoryCode: {type: string}
-        taxRate: {type: string}
-        lineStatus: {type: string, enum: [OPEN, PARTIALLY_SHIPPED, SHIPPED, CANCELLED]}
-      required: [lineNumber, productNumber, locationCode, orderQty, shippedQty, cancelledQty, unitListPrice, unitPrice, specialOfferCode, unitPriceDiscount, lineTotal, taxCategoryCode, taxRate, lineStatus]
+        lineNumber: { type: integer }
+        productNumber: { type: string }
+        locationCode: { type: string }
+        orderQty: { $ref: "#/components/schemas/Money" }
+        shippedQty: { $ref: "#/components/schemas/Money" }
+        cancelledQty: { $ref: "#/components/schemas/Money" }
+        unitListPrice: { $ref: "#/components/schemas/Money" }
+        unitPrice: { $ref: "#/components/schemas/Money" }
+        specialOfferCode:
+          type: string
+          description: NO_DISCOUNT when no offer applies or the price was negotiated
+        unitPriceDiscount: { type: string }
+        lineTotal: { $ref: "#/components/schemas/Money" }
+        taxCategoryCode: { type: string }
+        taxRate: { type: string }
+        lineStatus:
+          { type: string, enum: [OPEN, PARTIALLY_SHIPPED, SHIPPED, CANCELLED] }
+      required:
+        - lineNumber
+        - productNumber
+        - locationCode
+        - orderQty
+        - shippedQty
+        - cancelledQty
+        - unitListPrice
+        - unitPrice
+        - specialOfferCode
+        - unitPriceDiscount
+        - lineTotal
+        - taxCategoryCode
+        - taxRate
+        - lineStatus
 
     SalesOrder:
       allOf:
-      - $ref: '#/components/schemas/Audit'
-      - type: object
-        properties:
-          salesOrderNumber: {type: string}
-          accountNumber: {type: string}
-          billToAddressCode: {type: string}
-          shipToAddressCode: {type: string}
-          territoryCode: {type: string}
-          salesPersonNumber: {type: [string, 'null']}
-          priceListCode: {type: string}
-          paymentTermCode: {type: string}
-          currencyCode: {type: string}
-          exchangeRateToJpy: {type: string}
-          orderChannel: {type: string}
-          purchaseOrderNumber: {type: [string, 'null']}
-          orderDate: {type: string, format: date}
-          dueDate: {type: [string, 'null'], format: date}
-          status: {$ref: '#/components/schemas/SalesOrderStatus'}
-          cancelReasonCode: {anyOf: [$ref: '#/components/schemas/CancelReasonCode', type: 'null']}
-          subTotal: {$ref: '#/components/schemas/Money'}
-          taxAmt: {$ref: '#/components/schemas/Money'}
-          totalDue: {$ref: '#/components/schemas/Money'}
-          lines: {type: array, items: {$ref: '#/components/schemas/SalesOrderLine'}}
-        required: [salesOrderNumber, accountNumber, billToAddressCode, shipToAddressCode, territoryCode, priceListCode, paymentTermCode, currencyCode, exchangeRateToJpy, orderChannel, orderDate, status, subTotal, taxAmt, totalDue, lines]
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          properties:
+            salesOrderNumber: { type: string }
+            accountNumber: { type: string }
+            billToAddressCode: { type: string }
+            shipToAddressCode: { type: string }
+            territoryCode: { type: string }
+            salesPersonNumber: { type: [string, "null"] }
+            priceListCode: { type: string }
+            paymentTermCode: { type: string }
+            currencyCode: { type: string }
+            exchangeRateToJpy: { type: string }
+            orderChannel: { type: string }
+            purchaseOrderNumber: { type: [string, "null"] }
+            orderDate: { type: string, format: date }
+            dueDate: { type: [string, "null"], format: date }
+            status: { $ref: "#/components/schemas/SalesOrderStatus" }
+            cancelReasonCode:
+              anyOf:
+                - { $ref: "#/components/schemas/CancelReasonCode" }
+                - { type: "null" }
+            subTotal: { $ref: "#/components/schemas/Money" }
+            taxAmt: { $ref: "#/components/schemas/Money" }
+            totalDue: { $ref: "#/components/schemas/Money" }
+            lines:
+              type: array
+              items: { $ref: "#/components/schemas/SalesOrderLine" }
+          required:
+            - salesOrderNumber
+            - accountNumber
+            - billToAddressCode
+            - shipToAddressCode
+            - territoryCode
+            - priceListCode
+            - paymentTermCode
+            - currencyCode
+            - exchangeRateToJpy
+            - orderChannel
+            - orderDate
+            - status
+            - subTotal
+            - taxAmt
+            - totalDue
+            - lines
 
     SalesOrderPage:
       type: object
       required: [items]
       properties:
-        items: {type: array, items: {$ref: '#/components/schemas/SalesOrder'}}
-        nextCursor: {type: [string, 'null']}
+        items:
+          { type: array, items: { $ref: "#/components/schemas/SalesOrder" } }
+        nextCursor: { type: [string, "null"] }
 
     ShipmentInput:
       type: object
       required: [salesOrderNumber, locationCode, plannedShipDate, lines]
       properties:
-        salesOrderNumber: {type: string}
-        locationCode: {type: string}
-        plannedShipDate: {type: string, format: date}
+        salesOrderNumber: { type: string }
+        locationCode: { type: string }
+        plannedShipDate: { type: string, format: date }
         lines:
           type: array
           minItems: 1
@@ -1561,193 +1939,263 @@ components:
             type: object
             required: [orderLineNumber, quantity]
             properties:
-              orderLineNumber: {type: integer}
-              quantity: {$ref: '#/components/schemas/Money'}
+              orderLineNumber: { type: integer }
+              quantity: { $ref: "#/components/schemas/Money" }
 
     Shipment:
       allOf:
-      - $ref: '#/components/schemas/Audit'
-      - type: object
-        properties:
-          shipmentNumber: {type: string}
-          salesOrderNumber: {type: string}
-          locationCode: {type: string}
-          status: {type: string, enum: [PLANNED, PICKED, SHIPPED, DELIVERED, CANCELLED]}
-          plannedShipDate: {type: string, format: date}
-          shipDate: {type: [string, 'null'], format: date}
-          postingDate: {type: [string, 'null'], format: date}
-          shipMethodCode: {type: [string, 'null']}
-          trackingNumber: {type: [string, 'null']}
-          lines:
-            type: array
-            items:
-              type: object
-              properties:
-                lineNumber: {type: integer}
-                orderLineNumber: {type: integer}
-                productNumber: {type: string}
-                quantity: {$ref: '#/components/schemas/Money'}
-              required: [lineNumber, orderLineNumber, productNumber, quantity]
-          accountNumber: {type: string}
-          pickedAt: {type: [string, 'null'], format: date-time}
-          shippedAt: {type: [string, 'null'], format: date-time}
-          deliveredAt: {type: [string, 'null'], format: date-time}
-          invoiceNumber: {type: [string, 'null'], description: Set for customers billed per shipment}
-        required: [shipmentNumber, salesOrderNumber, accountNumber, locationCode, status, plannedShipDate, lines]
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          properties:
+            shipmentNumber: { type: string }
+            salesOrderNumber: { type: string }
+            locationCode: { type: string }
+            status:
+              type: string
+              enum: [PLANNED, PICKED, SHIPPED, DELIVERED, CANCELLED]
+            plannedShipDate: { type: string, format: date }
+            shipDate: { type: [string, "null"], format: date }
+            postingDate: { type: [string, "null"], format: date }
+            shipMethodCode: { type: [string, "null"] }
+            trackingNumber: { type: [string, "null"] }
+            lines:
+              type: array
+              items:
+                type: object
+                properties:
+                  lineNumber: { type: integer }
+                  orderLineNumber: { type: integer }
+                  productNumber: { type: string }
+                  quantity: { $ref: "#/components/schemas/Money" }
+                required: [lineNumber, orderLineNumber, productNumber, quantity]
+            accountNumber: { type: string }
+            pickedAt: { type: [string, "null"], format: date-time }
+            shippedAt: { type: [string, "null"], format: date-time }
+            deliveredAt: { type: [string, "null"], format: date-time }
+            invoiceNumber:
+              type: [string, "null"]
+              description: Set for customers billed per shipment
+          required:
+            - shipmentNumber
+            - salesOrderNumber
+            - accountNumber
+            - locationCode
+            - status
+            - plannedShipDate
+            - lines
 
     ShipmentPage:
       type: object
       required: [items]
       properties:
-        items: {type: array, items: {$ref: '#/components/schemas/Shipment'}}
-        nextCursor: {type: [string, 'null']}
+        items: { type: array, items: { $ref: "#/components/schemas/Shipment" } }
+        nextCursor: { type: [string, "null"] }
 
     BillingRun:
       type: object
       properties:
-        runNumber: {type: string}
-        closingDate: {type: string, format: date}
-        status: {type: string, enum: [RUNNING, COMPLETED, FAILED]}
-        invoiceCount: {type: integer}
-        startedAt: {type: string, format: date-time}
-        completedAt: {type: [string, 'null'], format: date-time}
+        runNumber: { type: string }
+        closingDate: { type: string, format: date }
+        status: { type: string, enum: [RUNNING, COMPLETED, FAILED] }
+        invoiceCount: { type: integer }
+        startedAt: { type: string, format: date-time }
+        completedAt: { type: [string, "null"], format: date-time }
       required: [runNumber, closingDate, status, invoiceCount, startedAt]
 
     Invoice:
       allOf:
-      - $ref: '#/components/schemas/Audit'
-      - type: object
-        properties:
-          invoiceNumber: {type: string}
-          invoiceType: {type: string, enum: [INVOICE, CREDIT_MEMO]}
-          accountNumber: {type: string}
-          billingPeriodStart: {type: [string, 'null'], format: date}
-          billingPeriodEnd: {type: [string, 'null'], format: date}
-          invoiceDate: {type: string, format: date}
-          dueDate: {type: string, format: date, description: 支払期日}
-          currencyCode: {type: string}
-          subTotal: {$ref: '#/components/schemas/Money'}
-          taxAmt: {$ref: '#/components/schemas/Money'}
-          totalDue: {$ref: '#/components/schemas/Money'}
-          status: {type: string, enum: [DRAFT, ISSUED, VOID]}
-          issuerRegistrationNumber: {type: string, description: 適格請求書発行事業者登録番号}
-          taxSummary:
-            type: array
-            items:
-              type: object
-              properties:
-                taxCategoryCode: {type: string}
-                taxRate: {type: string}
-                taxableAmount: {$ref: '#/components/schemas/Money'}
-                taxAmt: {$ref: '#/components/schemas/Money'}
-              required: [taxCategoryCode, taxRate, taxableAmount, taxAmt]
-          lines:
-            type: array
-            items:
-              type: object
-              properties:
-                lineNumber: {type: integer}
-                sourceType: {type: string, enum: [SHIPMENT, RETURN, ADJUSTMENT]}
-                shipmentNumber: {type: [string, 'null']}
-                productNumber: {type: [string, 'null']}
-                description: {type: string}
-                quantity: {$ref: '#/components/schemas/Money'}
-                unitPrice: {$ref: '#/components/schemas/Money'}
-                lineTotal: {$ref: '#/components/schemas/Money'}
-                taxRate: {type: string}
-                returnNumber: {type: [string, 'null']}
-              required: [lineNumber, sourceType, description, quantity, unitPrice, lineTotal, taxRate]
-          billingRunNumber: {type: [string, 'null']}
-          originalInvoiceNumber: {type: [string, 'null']}
-          exchangeRateToJpy: {type: string}
-          previousBilledAmount: {type: [string, 'null'], description: '請求書の鏡: 前回請求額'}
-          receivedAmount: {type: [string, 'null'], description: '鏡: 今回入金額'}
-          carriedForwardAmount: {type: [string, 'null'], description: '鏡: 繰越額'}
-        required: [invoiceNumber, invoiceType, accountNumber, invoiceDate, dueDate, currencyCode, exchangeRateToJpy, subTotal, taxAmt, totalDue, status, issuerRegistrationNumber, taxSummary, lines]
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          properties:
+            invoiceNumber: { type: string }
+            invoiceType: { type: string, enum: [INVOICE, CREDIT_MEMO] }
+            accountNumber: { type: string }
+            billingPeriodStart: { type: [string, "null"], format: date }
+            billingPeriodEnd: { type: [string, "null"], format: date }
+            invoiceDate: { type: string, format: date }
+            dueDate: { type: string, format: date, description: 支払期日 }
+            currencyCode: { type: string }
+            subTotal: { $ref: "#/components/schemas/Money" }
+            taxAmt: { $ref: "#/components/schemas/Money" }
+            totalDue: { $ref: "#/components/schemas/Money" }
+            status: { type: string, enum: [DRAFT, ISSUED, VOID] }
+            issuerRegistrationNumber:
+              { type: string, description: 適格請求書発行事業者登録番号 }
+            taxSummary:
+              type: array
+              items:
+                type: object
+                properties:
+                  taxCategoryCode: { type: string }
+                  taxRate: { type: string }
+                  taxableAmount: { $ref: "#/components/schemas/Money" }
+                  taxAmt: { $ref: "#/components/schemas/Money" }
+                required: [taxCategoryCode, taxRate, taxableAmount, taxAmt]
+            lines:
+              type: array
+              items:
+                type: object
+                properties:
+                  lineNumber: { type: integer }
+                  sourceType:
+                    { type: string, enum: [SHIPMENT, RETURN, ADJUSTMENT] }
+                  shipmentNumber: { type: [string, "null"] }
+                  productNumber: { type: [string, "null"] }
+                  description: { type: string }
+                  quantity: { $ref: "#/components/schemas/Money" }
+                  unitPrice: { $ref: "#/components/schemas/Money" }
+                  lineTotal: { $ref: "#/components/schemas/Money" }
+                  taxRate: { type: string }
+                  returnNumber: { type: [string, "null"] }
+                required:
+                  - lineNumber
+                  - sourceType
+                  - description
+                  - quantity
+                  - unitPrice
+                  - lineTotal
+                  - taxRate
+            billingRunNumber: { type: [string, "null"] }
+            originalInvoiceNumber: { type: [string, "null"] }
+            exchangeRateToJpy: { type: string }
+            previousBilledAmount:
+              { type: [string, "null"], description: "請求書の鏡: 前回請求額" }
+            receivedAmount:
+              { type: [string, "null"], description: "鏡: 今回入金額" }
+            carriedForwardAmount:
+              { type: [string, "null"], description: "鏡: 繰越額" }
+          required:
+            - invoiceNumber
+            - invoiceType
+            - accountNumber
+            - invoiceDate
+            - dueDate
+            - currencyCode
+            - exchangeRateToJpy
+            - subTotal
+            - taxAmt
+            - totalDue
+            - status
+            - issuerRegistrationNumber
+            - taxSummary
+            - lines
 
     InvoicePage:
       type: object
       required: [items]
       properties:
-        items: {type: array, items: {$ref: '#/components/schemas/Invoice'}}
-        nextCursor: {type: [string, 'null']}
+        items: { type: array, items: { $ref: "#/components/schemas/Invoice" } }
+        nextCursor: { type: [string, "null"] }
 
     ReceiptInput:
       type: object
-      required: [receiptDate, paymentMethod, bankAccountCode, payerName, currencyCode, amount]
+      required:
+        - receiptDate
+        - paymentMethod
+        - bankAccountCode
+        - payerName
+        - currencyCode
+        - amount
       properties:
-        receiptDate: {type: string, format: date}
-        paymentMethod: {type: string, enum: [BANK_TRANSFER, ELECTRONIC_RECORD, CHECK, OFFSET]}
-        bankAccountCode: {type: string}
-        bankStatementRef: {type: [string, 'null']}
-        payerName: {type: string, description: 振込名義 (half-width kana)}
-        currencyCode: {type: string}
-        amount: {$ref: '#/components/schemas/Money'}
+        receiptDate: { type: string, format: date }
+        paymentMethod:
+          type: string
+          enum: [BANK_TRANSFER, ELECTRONIC_RECORD, CHECK, OFFSET]
+        bankAccountCode: { type: string }
+        bankStatementRef: { type: [string, "null"] }
+        payerName: { type: string, description: 振込名義 (half-width kana) }
+        currencyCode: { type: string }
+        amount: { $ref: "#/components/schemas/Money" }
 
     ApplicationInput:
       type: object
       required: [applicationType, appliedAmount, appliedDate]
       properties:
-        invoiceNumber: {type: [string, 'null']}
+        invoiceNumber: { type: [string, "null"] }
         applicationType:
           type: string
           enum: [INVOICE, CREDIT_MEMO, BANK_FEE, WRITE_OFF, ON_ACCOUNT]
           description: >-
-            CREDIT_MEMO nets an issued credit memo (赤伝) against this payment: give the credit used as a
-            positive appliedAmount; it is recorded with the credit memo's (negative) sign.
-        appliedAmount: {$ref: '#/components/schemas/Money'}
-        appliedDate: {type: string, format: date}
-        reversesApplicationId: {type: [integer, 'null']}
+            CREDIT_MEMO nets an issued credit memo (赤伝) against this payment: give the credit used as a positive appliedAmount; it is recorded with the credit memo's (negative) sign.
+        appliedAmount: { $ref: "#/components/schemas/Money" }
+        appliedDate: { type: string, format: date }
+        reversesApplicationId: { type: [integer, "null"] }
 
     Receipt:
       allOf:
-      - $ref: '#/components/schemas/Audit'
-      - type: object
-        properties:
-          receiptNumber: {type: string}
-          receiptDate: {type: string, format: date}
-          paymentMethod: {type: string}
-          payerName: {type: string}
-          accountNumber: {type: [string, 'null']}
-          currencyCode: {type: string}
-          amount: {$ref: '#/components/schemas/Money'}
-          status: {type: string, enum: [UNIDENTIFIED, UNAPPLIED, PARTIALLY_APPLIED, APPLIED]}
-          applications:
-            type: array
-            items:
-              type: object
-              properties:
-                applicationId: {type: integer}
-                invoiceNumber: {type: [string, 'null']}
-                applicationType: {type: string}
-                appliedAmount: {$ref: '#/components/schemas/Money'}
-                appliedDate: {type: string, format: date}
-                reversesApplicationId: {type: [integer, 'null']}
-                createdAt: {type: string, format: date-time}
-                createdBy: {type: string}
-              required: [applicationId, applicationType, appliedAmount, appliedDate, createdAt, createdBy]
-          bankAccountCode: {type: string}
-          bankStatementRef: {type: [string, 'null']}
-          unappliedAmount: {type: string, description: Cash not yet applied}
-        required: [receiptNumber, receiptDate, paymentMethod, bankAccountCode, payerName, currencyCode, amount, unappliedAmount, status, applications]
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          properties:
+            receiptNumber: { type: string }
+            receiptDate: { type: string, format: date }
+            paymentMethod: { type: string }
+            payerName: { type: string }
+            accountNumber: { type: [string, "null"] }
+            currencyCode: { type: string }
+            amount: { $ref: "#/components/schemas/Money" }
+            status:
+              type: string
+              enum: [UNIDENTIFIED, UNAPPLIED, PARTIALLY_APPLIED, APPLIED]
+            applications:
+              type: array
+              items:
+                type: object
+                properties:
+                  applicationId: { type: integer }
+                  invoiceNumber: { type: [string, "null"] }
+                  applicationType: { type: string }
+                  appliedAmount: { $ref: "#/components/schemas/Money" }
+                  appliedDate: { type: string, format: date }
+                  reversesApplicationId: { type: [integer, "null"] }
+                  createdAt: { type: string, format: date-time }
+                  createdBy: { type: string }
+                required:
+                  - applicationId
+                  - applicationType
+                  - appliedAmount
+                  - appliedDate
+                  - createdAt
+                  - createdBy
+            bankAccountCode: { type: string }
+            bankStatementRef: { type: [string, "null"] }
+            unappliedAmount: { type: string, description: Cash not yet applied }
+          required:
+            - receiptNumber
+            - receiptDate
+            - paymentMethod
+            - bankAccountCode
+            - payerName
+            - currencyCode
+            - amount
+            - unappliedAmount
+            - status
+            - applications
 
     ReceiptPage:
       type: object
       required: [items]
       properties:
-        items: {type: array, items: {$ref: '#/components/schemas/Receipt'}}
-        nextCursor: {type: [string, 'null']}
+        items: { type: array, items: { $ref: "#/components/schemas/Receipt" } }
+        nextCursor: { type: [string, "null"] }
 
     OpenItem:
       type: object
       properties:
-        invoiceNumber: {type: string}
-        accountNumber: {type: string}
-        invoiceDate: {type: string, format: date}
-        dueDate: {type: string, format: date}
-        currencyCode: {type: string}
-        totalDue: {$ref: '#/components/schemas/Money'}
-        openAmount: {$ref: '#/components/schemas/Money'}
-        daysPastDue: {type: integer}
-        invoiceType: {type: string, enum: [INVOICE, CREDIT_MEMO]}
-      required: [invoiceNumber, accountNumber, invoiceDate, dueDate, currencyCode, totalDue, openAmount, daysPastDue]
+        invoiceNumber: { type: string }
+        accountNumber: { type: string }
+        invoiceDate: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        currencyCode: { type: string }
+        totalDue: { $ref: "#/components/schemas/Money" }
+        openAmount: { $ref: "#/components/schemas/Money" }
+        daysPastDue: { type: integer }
+        invoiceType: { type: string, enum: [INVOICE, CREDIT_MEMO] }
+      required:
+        - invoiceNumber
+        - accountNumber
+        - invoiceDate
+        - dueDate
+        - currencyCode
+        - totalDue
+        - openAmount
+        - daysPastDue

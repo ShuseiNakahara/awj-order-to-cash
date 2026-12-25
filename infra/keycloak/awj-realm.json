@@ -511,62 +511,44 @@
       "username": "service-account-sim-product-desk",
       "enabled": true,
       "serviceAccountClientId": "sim-product-desk",
-      "realmRoles": [
-        "o2c.admin"
-      ]
+      "realmRoles": ["o2c.admin"]
     },
     {
       "username": "service-account-sim-sales-desk",
       "enabled": true,
       "serviceAccountClientId": "sim-sales-desk",
-      "realmRoles": [
-        "sales.manager"
-      ]
+      "realmRoles": ["sales.manager"]
     },
     {
       "username": "service-account-sim-credit-desk",
       "enabled": true,
       "serviceAccountClientId": "sim-credit-desk",
-      "realmRoles": [
-        "credit.controller"
-      ]
+      "realmRoles": ["credit.controller"]
     },
     {
       "username": "service-account-sim-warehouse",
       "enabled": true,
       "serviceAccountClientId": "sim-warehouse",
-      "realmRoles": [
-        "warehouse.operator"
-      ]
+      "realmRoles": ["warehouse.operator"]
     },
     {
       "username": "service-account-sim-billing",
       "enabled": true,
       "serviceAccountClientId": "sim-billing",
-      "realmRoles": [
-        "billing.clerk"
-      ]
+      "realmRoles": ["billing.clerk"]
     },
     {
       "username": "service-account-sim-ar",
       "enabled": true,
       "serviceAccountClientId": "sim-ar",
-      "realmRoles": [
-        "ar.clerk"
-      ]
+      "realmRoles": ["ar.clerk"]
     },
     {
       "username": "service-account-sim-finance",
       "enabled": true,
       "serviceAccountClientId": "sim-finance",
-      "realmRoles": [
-        "finance.controller"
-      ]
+      "realmRoles": ["finance.controller"]
     }
   ],
-  "defaultDefaultClientScopes": [
-    "basic",
-    "profile",
-    "roles"
-  ]
+  "defaultDefaultClientScopes": ["basic", "profile", "roles"]
 }
