@@ -31,3 +31,26 @@ repos:
         entry: mvn -B -ntp -f api-server/pom.xml test-compile
         files: ^api-server/(src/.*\.java|pom\.xml)$
         pass_filenames: false
+
+  # SQL (settings: .sqlfluff)
+  - repo: https://github.com/sqlfluff/sqlfluff
+    rev: 4.6.1
+    hooks:
+      - id: sqlfluff-fix
+
+  # Shell (settings: .shellcheckrc, .editorconfig)
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.12.0.1
+    hooks:
+      - id: shellcheck
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: v3.15.0-1
+    hooks:
+      - id: shfmt
+
+  # Dockerfile. The upstream hook uses the latest image, so the entry pins the version.
+  - repo: https://github.com/hadolint/hadolint
+    rev: v2.17.0
+    hooks:
+      - id: hadolint-docker
+        entry: ghcr.io/hadolint/hadolint:v2.17.0 hadolint

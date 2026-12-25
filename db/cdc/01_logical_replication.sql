@@ -17,8 +17,10 @@ BEGIN
 END $$;
 ALTER ROLE o2c_cdc WITH PASSWORD :'cdc_password';
 
-GRANT USAGE ON SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_cdc;
-GRANT SELECT ON ALL TABLES IN SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_cdc;
+GRANT USAGE ON SCHEMA
+person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_cdc;
+GRANT SELECT ON ALL TABLES IN SCHEMA
+person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_cdc;
 
 -- Before-images for everything except the documents: lets the stream consumer
 -- see exactly which attributes changed (useful for SCD2 change detection) at
@@ -39,11 +41,11 @@ END $$;
 -- these schemas are included automatically (PG15+ FOR TABLES IN SCHEMA).
 DROP PUBLICATION IF EXISTS o2c_pub;
 CREATE PUBLICATION o2c_pub
-    FOR TABLES IN SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar
-    WITH (publish = 'insert, update, delete, truncate');
+FOR TABLES IN SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar
+WITH (publish = 'insert, update, delete, truncate');
 
 -- Domain events via the transactional outbox (inserts only).
 DROP PUBLICATION IF EXISTS o2c_outbox_pub;
 CREATE PUBLICATION o2c_outbox_pub
-    FOR TABLE integration.outbox_event
-    WITH (publish = 'insert');
+FOR TABLE integration.outbox_event
+WITH (publish = 'insert');

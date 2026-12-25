@@ -3,10 +3,10 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY api-server/pom.xml api-server/pom.xml
-RUN cd api-server && mvn -B -q dependency:go-offline
+RUN mvn -B -q -f api-server/pom.xml dependency:go-offline
 COPY api/openapi.yaml api/openapi.yaml
 COPY api-server/src api-server/src
-RUN cd api-server && mvn -B -q -DskipTests package
+RUN mvn -B -q -f api-server/pom.xml -DskipTests package
 
 FROM eclipse-temurin:21-jre
 RUN useradd --system --uid 10001 app

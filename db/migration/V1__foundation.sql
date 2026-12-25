@@ -26,16 +26,20 @@ CREATE SCHEMA billing;
 CREATE SCHEMA ar;
 CREATE SCHEMA integration;
 
-COMMENT ON SCHEMA person          IS 'AdventureWorks Person: people, stores as business entities, addresses, contacts, countries and provinces.';
+COMMENT ON SCHEMA person IS
+'AdventureWorks Person: people, stores as business entities, '
+'addresses, contacts, countries and provinces.';
 COMMENT ON SCHEMA human_resources IS 'AdventureWorks HumanResources: employees and departments.';
-COMMENT ON SCHEMA production      IS 'AdventureWorks Production: products, cost and list price history, stock locations.';
-COMMENT ON SCHEMA purchasing      IS 'AdventureWorks Purchasing: ship methods.';
-COMMENT ON SCHEMA sales           IS 'AdventureWorks Sales: customers, territories, currencies, special offers, sales orders (受注); plus dealer price lists (仕切価格) and consumption tax.';
-COMMENT ON SCHEMA finance         IS 'Company, fiscal periods and payment terms (締日・支払条件).';
-COMMENT ON SCHEMA fulfillment     IS 'Shipments (出荷) and returns (返品). Revenue is recognised at shipment.';
-COMMENT ON SCHEMA billing         IS 'Invoices (請求) incl. periodic closing invoices (締め請求) and credit memos (赤伝).';
-COMMENT ON SCHEMA ar              IS 'Accounts receivable: receipts (入金) and cash application (消込).';
-COMMENT ON SCHEMA integration     IS 'Transactional outbox for event streaming, and API idempotency keys.';
+COMMENT ON SCHEMA production IS 'AdventureWorks Production: products, cost and list price history, stock locations.';
+COMMENT ON SCHEMA purchasing IS 'AdventureWorks Purchasing: ship methods.';
+COMMENT ON SCHEMA sales IS
+'AdventureWorks Sales: customers, territories, currencies, special offers, sales orders (受注); '
+'plus dealer price lists (仕切価格) and consumption tax.';
+COMMENT ON SCHEMA finance IS 'Company, fiscal periods and payment terms (締日・支払条件).';
+COMMENT ON SCHEMA fulfillment IS 'Shipments (出荷) and returns (返品). Revenue is recognised at shipment.';
+COMMENT ON SCHEMA billing IS 'Invoices (請求) incl. periodic closing invoices (締め請求) and credit memos (赤伝).';
+COMMENT ON SCHEMA ar IS 'Accounts receivable: receipts (入金) and cash application (消込).';
+COMMENT ON SCHEMA integration IS 'Transactional outbox for event streaming, and API idempotency keys.';
 
 -- -----------------------------------------------------------------------------
 -- Audit columns (every mutable business table; AdventureWorks has only ModifiedDate):
@@ -74,8 +78,8 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.tg_touch_row() IS
-  'Maintains created_*/updated_*/row_version. The API sets the transaction-local GUC app.principal '
-  '(SET LOCAL app.principal = <sub>) so that the acting user is recorded on every row and thus in every CDC event.';
+'Maintains created_*/updated_*/row_version. The API sets the transaction-local GUC app.principal '
+'(SET LOCAL app.principal = <sub>) so that the acting user is recorded on every row and thus in every CDC event.';
 
 -- Adds the audit columns and their trigger to a table.
 CREATE FUNCTION public.add_audit(p_table regclass)

@@ -1,0 +1,18 @@
+[sqlfluff]
+dialect = postgres
+templater = placeholder
+max_line_length = 120
+# RF04: names such as "name" follow AdventureWorks (ADR-0002)
+exclude_rules = RF04
+# the default skips files over 20 kB without failing
+large_file_skip_byte_limit = 0
+
+# psql variables such as :'app_password' (values only stand in for them while linting)
+[sqlfluff:templater:placeholder]
+param_regex = :'(?P<param_name>\w+)'
+cdc_password = 'x'
+app_password = 'x'
+readonly_password = 'x'
+
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = upper

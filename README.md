@@ -219,7 +219,7 @@ dropdb -h localhost -p 54329 -U postgres o2c_it
 
 ## 変更をコミットする前の検査
 
-コミットのたびに、Git の `pre-commit` フックが linter、formatter、型検査を実行します。検査には Java 21、Maven、[uv](https://docs.astral.sh/uv/) が必要です。リポジトリを複製した後に、フックを 1 回だけ設定します。
+コミットのたびに、Git の `pre-commit` フックが linter、formatter、型検査を実行します。検査には Java 21、Maven、Docker、[uv](https://docs.astral.sh/uv/) が必要です。リポジトリを複製した後に、フックを 1 回だけ設定します。
 
 ```bash
 uv tool install pre-commit && pre-commit install
@@ -231,7 +231,7 @@ uv tool install pre-commit && pre-commit install
 pre-commit run --all-files
 ```
 
-対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に記載しています。現在は Java と Python を検査します。
+対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に記載しています。現在は Java、Python、SQL、シェルスクリプト、Dockerfile を検査します。
 
 ## ディレクトリ構成
 

@@ -5,7 +5,7 @@
 --   psql -v ON_ERROR_STOP=1 -f db/tests/smoke_o2c.sql
 -- =============================================================================
 BEGIN;
-SET LOCAL app.principal = 'smoke-test';
+SELECT set_config('app.principal', 'smoke-test', TRUE);
 
 DO $$
 DECLARE

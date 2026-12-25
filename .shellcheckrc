@@ -1,0 +1,2 @@
+# failures that "set -e" silently misses
+enable=check-set-e-suppressed,check-extra-masked-returns
