@@ -1,0 +1,3 @@
+config:
+  # one paragraph per line
+  MD013: false

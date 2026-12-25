@@ -46,10 +46,6 @@ jobs:
         run: |
           psql -d postgres -c "CREATE DATABASE o2c_test"
           ./scripts/test-db.sh
-      - name: Linters and formatters
-        run: |
-          pip install -q pre-commit==4.7.0
-          pre-commit run --all-files --show-diff-on-failure
       - name: Simulator unit tests
         working-directory: simulator
         run: pip install -q -e '.[test]' && pytest

@@ -14,21 +14,21 @@ If-Match: "3"
 
 API は次の順序で検証します。
 
-| 順序 | 検証項目 | 検証内容 | 失敗時の応答 |
-| --- | --- | --- | --- |
-| 1 | トークン | 署名、発行者 (`iss`)、対象者 (`aud` = `o2c-api`)、有効期限 (`exp`) | 401 |
-| 2 | スコープ | クライアントに `credit.approve` が許可されている | 403 |
-| 3 | ロール | 利用者が `credit.controller` を保持している | 403 |
-| 4 | データ範囲 | 受注が閲覧可能なテリトリーに属する | 404 |
-| 5 | 競合 | `If-Match` の値が現在の `row_version` と一致する | 412 |
-| 6 | 職務分掌 | 受注の登録者と解除者が異なる | 403 |
+| 順序 | 検証項目   | 検証内容                                                           | 失敗時の応答 |
+| ---- | ---------- | ------------------------------------------------------------------ | ------------ |
+| 1    | トークン   | 署名、発行者 (`iss`)、対象者 (`aud` = `o2c-api`)、有効期限 (`exp`) | 401          |
+| 2    | スコープ   | クライアントに `credit.approve` が許可されている                   | 403          |
+| 3    | ロール     | 利用者が `credit.controller` を保持している                        | 403          |
+| 4    | データ範囲 | 受注が閲覧可能なテリトリーに属する                                 | 404          |
+| 5    | 競合       | `If-Match` の値が現在の `row_version` と一致する                   | 412          |
+| 6    | 職務分掌   | 受注の登録者と解除者が異なる                                       | 403          |
 
 ## 認証: OIDC (Keycloak)
 
-| クライアント | 種別 | フロー | 用途 |
-| --- | --- | --- | --- |
-| `o2c-api` | リソースサーバー | — | アクセストークンの `aud` |
-| `sim-*` (7 種類) | confidential | **Client Credentials** | 取引シミュレータ。業務部門ごとに 1 つ |
+| クライアント     | 種別             | フロー                 | 用途                                  |
+| ---------------- | ---------------- | ---------------------- | ------------------------------------- |
+| `o2c-api`        | リソースサーバー | —                      | アクセストークンの `aud`              |
+| `sim-*` (7 種類) | confidential     | **Client Credentials** | 取引シミュレータ。業務部門ごとに 1 つ |
 
 - アクセストークンの有効期限は 5 分とする
 - Implicit フローと Resource Owner Password フローは使用しない
@@ -42,15 +42,15 @@ realm ファイルでクライアントスコープを定義した場合、Keycl
 
 シミュレータは部門別のクライアントを使用します。各サービスアカウントには、人間の利用者と共通の業務ロールを 1 つ付与しています。
 
-| クライアント | ロール | スコープ (`o2c-audience` 以外) | 担当業務 |
-| --- | --- | --- | --- |
-| `sim-product-desk` | `o2c.admin` | `products.*`, `organization.read` | 商品の登録・改廃、定価と標準原価の変更 |
-| `sim-sales-desk` | `sales.manager` | `customers.*`, `products.*`, `organization.*`, `orders.*`, `orders.price_override`, `shipments.read` | 得意先登録、受注、取消、返品受付、価格改定、特売、テリトリー再編 |
-| `sim-credit-desk` | `credit.controller` | `customers.*`, `orders.*`, `credit.approve`, `receivables.read` | 与信限度額の変更、与信保留の解除・却下 |
-| `sim-warehouse` | `warehouse.operator` | `products.read`, `orders.read`, `shipments.*` | 出荷、配達完了、返品の受領 |
-| `sim-billing` | `billing.clerk` | `billing.*` | 締め請求 |
-| `sim-ar` | `ar.clerk` | `customers.read`, `billing.read`, `receivables.*` | 入金登録、得意先の特定、消込 |
-| `sim-finance` | `finance.controller` | `currency-rates.*`, `finance.read`, `finance.close`, `receivables.read` | 為替レート、月次締め |
+| クライアント       | ロール               | スコープ (`o2c-audience` 以外)                                                                       | 担当業務                                                         |
+| ------------------ | -------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `sim-product-desk` | `o2c.admin`          | `products.*`, `organization.read`                                                                    | 商品の登録・改廃、定価と標準原価の変更                           |
+| `sim-sales-desk`   | `sales.manager`      | `customers.*`, `products.*`, `organization.*`, `orders.*`, `orders.price_override`, `shipments.read` | 得意先登録、受注、取消、返品受付、価格改定、特売、テリトリー再編 |
+| `sim-credit-desk`  | `credit.controller`  | `customers.*`, `orders.*`, `credit.approve`, `receivables.read`                                      | 与信限度額の変更、与信保留の解除・却下                           |
+| `sim-warehouse`    | `warehouse.operator` | `products.read`, `orders.read`, `shipments.*`                                                        | 出荷、配達完了、返品の受領                                       |
+| `sim-billing`      | `billing.clerk`      | `billing.*`                                                                                          | 締め請求                                                         |
+| `sim-ar`           | `ar.clerk`           | `customers.read`, `billing.read`, `receivables.*`                                                    | 入金登録、得意先の特定、消込                                     |
+| `sim-finance`      | `finance.controller` | `currency-rates.*`, `finance.read`, `finance.close`, `receivables.read`                              | 為替レート、月次締め                                             |
 
 `orders.*` などの表記は、`.read` と `.write` の両方を示します。`billing.*` は `billing.read` と `billing.run` を示します。
 
@@ -60,13 +60,13 @@ realm ファイルでクライアントスコープを定義した場合、Keycl
 
 得意先、商品、組織、為替レートは管理する部門が異なるため、スコープを分けています。
 
-| スコープ | 対象 |
-| --- | --- |
-| `customers.*` | 得意先 (住所と担当者を含む) |
-| `products.*` | 商品、価格表、特売、物流センター、運送方法 |
-| `organization.*` | 社員、テリトリー、都道府県とテリトリーの対応 |
-| `currency-rates.*` | 為替レート |
-| `finance.read`、`finance.close` | 会計期間の参照、月次締め |
+| スコープ                        | 対象                                         |
+| ------------------------------- | -------------------------------------------- |
+| `customers.*`                   | 得意先 (住所と担当者を含む)                  |
+| `products.*`                    | 商品、価格表、特売、物流センター、運送方法   |
+| `organization.*`                | 社員、テリトリー、都道府県とテリトリーの対応 |
+| `currency-rates.*`              | 為替レート                                   |
+| `finance.read`、`finance.close` | 会計期間の参照、月次締め                     |
 
 ## 認可: スコープ × ロール × データ範囲
 
@@ -82,17 +82,17 @@ API は起動時に OpenAPI 契約の `security` を読み込み、スコープ�
 
 ### ロール
 
-| ロール | 主要な権限 |
-| --- | --- |
-| `sales.rep` | 担当テリトリーに属する得意先の参照、受注の参照・登録・確定・取消、返品の受付 |
-| `sales.manager` | 全テリトリーに対する `sales.rep` の操作、得意先の登録、価格改定、特売の登録、都道府県のテリトリーの変更、価格の上書き (`orders.price_override` スコープも必要) |
-| `credit.controller` | 与信限度額の変更、与信保留の解除、受注の取消 |
-| `warehouse.operator` | 出荷の計画と実績登録、返品の受領 |
-| `billing.clerk` | 締め処理 |
-| `ar.clerk` | 入金登録、得意先の特定、消込 |
-| `finance.controller` | 為替レートの登録、月次締め |
-| `auditor` | 全データの参照のみ |
-| `o2c.admin` | ほぼ全操作のロール検証を通過する。実行可能な操作はスコープに依存する |
+| ロール               | 主要な権限                                                                                                                                                     |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sales.rep`          | 担当テリトリーに属する得意先の参照、受注の参照・登録・確定・取消、返品の受付                                                                                   |
+| `sales.manager`      | 全テリトリーに対する `sales.rep` の操作、得意先の登録、価格改定、特売の登録、都道府県のテリトリーの変更、価格の上書き (`orders.price_override` スコープも必要) |
+| `credit.controller`  | 与信限度額の変更、与信保留の解除、受注の取消                                                                                                                   |
+| `warehouse.operator` | 出荷の計画と実績登録、返品の受領                                                                                                                               |
+| `billing.clerk`      | 締め処理                                                                                                                                                       |
+| `ar.clerk`           | 入金登録、得意先の特定、消込                                                                                                                                   |
+| `finance.controller` | 為替レートの登録、月次締め                                                                                                                                     |
+| `auditor`            | 全データの参照のみ                                                                                                                                             |
+| `o2c.admin`          | ほぼ全操作のロール検証を通過する。実行可能な操作はスコープに依存する                                                                                           |
 
 ### データ範囲
 
@@ -122,11 +122,11 @@ CDC の登録・更新イベントは、行の一部として変更者を含み�
 
 API の検証に不具合が存在する場合でも不正な変更を防止できるように、DB ロールの権限を分離しています。
 
-| ロール | 権限 |
-| --- | --- |
-| `o2c_owner` | スキーマの変更。マイグレーション専用であり、アプリケーションでは使用しない |
-| `o2c_app` | データの参照と更新。消込と状態履歴の更新・削除、業務伝票の削除は禁止 (`db/roles/01_app_roles.sql`) |
-| `o2c_cdc` | レプリケーションと参照 (`db/cdc/01_logical_replication.sql`) |
-| `o2c_readonly` | 参照のみ。outbox は対象外 (`db/roles/01_app_roles.sql`) |
+| ロール         | 権限                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| `o2c_owner`    | スキーマの変更。マイグレーション専用であり、アプリケーションでは使用しない                         |
+| `o2c_app`      | データの参照と更新。消込と状態履歴の更新・削除、業務伝票の削除は禁止 (`db/roles/01_app_roles.sql`) |
+| `o2c_cdc`      | レプリケーションと参照 (`db/cdc/01_logical_replication.sql`)                                       |
+| `o2c_readonly` | 参照のみ。outbox は対象外 (`db/roles/01_app_roles.sql`)                                            |
 
 パスワードは psql の変数または環境変数で指定し、ファイルには記載しません。

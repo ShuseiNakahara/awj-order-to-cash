@@ -3,7 +3,7 @@
 ## AdventureWorks sample databases
 
 The following parts are derived from the AdventureWorks OLTP sample database
-published by Microsoft in https://github.com/microsoft/sql-server-samples:
+published by Microsoft in <https://github.com/microsoft/sql-server-samples>:
 
 - the data model: schemas, table and column names and structure of 37 tables
   (db/migration/; every difference is listed in docs/database-design.md)

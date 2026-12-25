@@ -14,17 +14,17 @@ AWJ のデータベース、API、認証基盤に加え、取引を継続的に�
 
 全文書の通読は不要です。最初に [ドメインモデル](docs/domain-model.md) を参照してください。受注 1 件を入金まで追跡し、締め請求や消込などの用語を定義しています。他の文書は、この業務フローの理解を前提とします。
 
-| 目的 | 推奨順序 |
-| --- | --- |
-| テーブルの関係 (ER 図) の確認 | [ドメインモデル](docs/domain-model.md) → [論理データモデル](docs/logical-data-model.md) |
-| テーブル定義と AdventureWorks との差分の確認 | ドメインモデル → [データベース設計](docs/database-design.md) |
-| データモデルの設計、SQL による分析 | ドメインモデル → 論理データモデル → データベース設計 → [データエンジニアリング](docs/data-engineering.md) |
-| CDC・ストリーミングの検証 | ドメインモデル → [データ取得経路](docs/data-engineering.md#5-データ取得経路) → 本文書の「実行方法」 |
-| データの生成、量・期間の変更 | ドメインモデル → [取引シミュレータ](docs/simulator.md) |
-| API の利用、権限設計の確認 | ドメインモデル → [認証・認可](docs/security.md) → [`api/openapi.yaml`](api/openapi.yaml) |
-| Databricks Lakebase Postgres 等への移行 | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md) |
-| 用語の意味と英語の確認 | [用語集](docs/glossary.md) |
-| 題材と構成の選定理由の確認 | [コンセプト](docs/concept.md) → [設計上の決定 (ADR)](docs/decisions/README.md) |
+| 目的                                         | 推奨順序                                                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| テーブルの関係 (ER 図) の確認                | [ドメインモデル](docs/domain-model.md) → [論理データモデル](docs/logical-data-model.md)                   |
+| テーブル定義と AdventureWorks との差分の確認 | ドメインモデル → [データベース設計](docs/database-design.md)                                              |
+| データモデルの設計、SQL による分析           | ドメインモデル → 論理データモデル → データベース設計 → [データエンジニアリング](docs/data-engineering.md) |
+| CDC・ストリーミングの検証                    | ドメインモデル → [データ取得経路](docs/data-engineering.md#5-データ取得経路) → 本文書の「実行方法」       |
+| データの生成、量・期間の変更                 | ドメインモデル → [取引シミュレータ](docs/simulator.md)                                                    |
+| API の利用、権限設計の確認                   | ドメインモデル → [認証・認可](docs/security.md) → [`api/openapi.yaml`](api/openapi.yaml)                  |
+| Databricks Lakebase Postgres 等への移行      | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md)                         |
+| 用語の意味と英語の確認                       | [用語集](docs/glossary.md)                                                                                |
+| 題材と構成の選定理由の確認                   | [コンセプト](docs/concept.md) → [設計上の決定 (ADR)](docs/decisions/README.md)                            |
 
 ## システム構成
 
@@ -83,67 +83,67 @@ CDC、Debezium、Kafka などの用語の意味は、[用語集](docs/glossary.m
 
 Docker による全体構成で、取引の生成から Kafka への送信までの動作を確認済みです。
 
-| コンポーネント | 確認済み | 未確認 |
-| --- | --- | --- |
-| DB スキーマ (`db/migration/`) | PostgreSQL 16 でのマイグレーションとスモークテスト | — |
-| API 契約 (`api/openapi.yaml`) | OpenAPI 3.1 の仕様検証、結合テストでのレスポンス検証 | — |
-| API サーバー (`api-server/`) | 結合テスト 17 件 (業務フロー、取引条件、セキュリティ、契約) | 負荷試験 |
-| 認証 (`infra/keycloak/`) | Keycloak 26 の起動、シミュレータのトークンによる API 実行 | 人間の利用者によるログイン (利用者は未登録) |
-| シミュレータ (`simulator/`) | 規模 0.01 での 20 か月分、規模 0.03 での 34 か月分の生成 | 規模 1.0 |
-| CDC (`db/cdc/`, `infra/debezium/`) | 受注・請求書・消込の件数とドメインイベントの総数について、DB と Kafka の一致 | 長時間の連続稼働、障害からの復旧 |
-| `docker-compose.yml` | WSL2 上の Docker Desktop での全コンテナの起動 | 他の環境 |
+| コンポーネント                     | 確認済み                                                                     | 未確認                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------- |
+| DB スキーマ (`db/migration/`)      | PostgreSQL 16 でのマイグレーションとスモークテスト                           | —                                           |
+| API 契約 (`api/openapi.yaml`)      | OpenAPI 3.1 の仕様検証、結合テストでのレスポンス検証                         | —                                           |
+| API サーバー (`api-server/`)       | 結合テスト 17 件 (業務フロー、取引条件、セキュリティ、契約)                  | 負荷試験                                    |
+| 認証 (`infra/keycloak/`)           | Keycloak 26 の起動、シミュレータのトークンによる API 実行                    | 人間の利用者によるログイン (利用者は未登録) |
+| シミュレータ (`simulator/`)        | 規模 0.01 での 20 か月分、規模 0.03 での 34 か月分の生成                     | 規模 1.0                                    |
+| CDC (`db/cdc/`, `infra/debezium/`) | 受注・請求書・消込の件数とドメインイベントの総数について、DB と Kafka の一致 | 長時間の連続稼働、障害からの復旧            |
+| `docker-compose.yml`               | WSL2 上の Docker Desktop での全コンテナの起動                                | 他の環境                                    |
 
 ## 実行方法
 
 実行方法は 3 種類です。
 
-| 方法 | 対象 | 検証状況 |
-| --- | --- | --- |
-| A. Docker による全体構成 (推奨) | CDC を含む全コンポーネント | 確認済み |
-| B. Docker を使用しない構成 | データベース、Keycloak、API、シミュレータ | 確認済み |
-| C. スキーマとテスト | データベース、API の結合テスト | 確認済み |
+| 方法                            | 対象                                      | 検証状況 |
+| ------------------------------- | ----------------------------------------- | -------- |
+| A. Docker による全体構成 (推奨) | CDC を含む全コンポーネント                | 確認済み |
+| B. Docker を使用しない構成      | データベース、Keycloak、API、シミュレータ | 確認済み |
+| C. スキーマとテスト             | データベース、API の結合テスト            | 確認済み |
 
 ### A. Docker による全体構成
 
 前提条件は Docker と Docker Compose です。ポート 5432、8080、8081、8083、8180、29092 を使用します。
 
-1. 設定ファイルを作成し、`change-me` をすべて変更します。
+1. 設定ファイルを作成し、`change-me` をすべて変更する
 
    ```bash
    cp .env.example .env
    ```
 
-2. データベース、Keycloak、API、Kafka、Debezium を起動します。
+2. データベース、Keycloak、API、Kafka、Debezium を起動する
 
    ```bash
    docker compose up -d
    ```
 
-3. API の起動を確認します。正常時の応答は `"status":"UP"` を含みます。
+3. API の起動を確認する。正常時の応答は `"status":"UP"` を含む
 
    ```bash
    curl http://localhost:8081/actuator/health
    ```
 
-4. CDC コネクタを登録します。接続エラーが発生した場合は、Kafka Connect の起動完了後に再実行します。
+4. CDC コネクタを登録する。接続エラーが発生した場合は、Kafka Connect の起動完了後に再実行する
 
    ```bash
    ./infra/debezium/register.sh
    ```
 
-   登録の成功は、コネクタの正常稼働を保証しません。次のコマンドで、各コネクタの `connector` と `tasks` の `state` が `RUNNING` であることを確認します。
+   登録の成功は、コネクタの正常稼働を保証しない。次のコマンドで、各コネクタの `connector` と `tasks` の `state` が `RUNNING` であることを確認する
 
    ```bash
    curl "http://localhost:8083/connectors?expand=status"
    ```
 
-5. シミュレータを起動します。初回は `SIM_START` の日付を稼働開始日として前日までの取引を一括生成し、その後は実時間で取引を継続的に生成します。
+5. シミュレータを起動する。初回は `SIM_START` の日付を稼働開始日として前日までの取引を一括生成し、その後は実時間で取引を継続的に生成する
 
    ```bash
    docker compose --profile sim up -d simulator
    ```
 
-6. 進捗を確認します。
+6. 進捗を確認する
 
    ```bash
    docker compose exec simulator o2csim --state /state/o2csim-state.json status
@@ -173,11 +173,11 @@ docker compose --profile sim up -d
 
 コンテナを削除する `down` では、残るデータの範囲が変わります。
 
-| コマンド | データベースとシミュレータの状態 | Kafka のメッセージとコネクタの登録 |
-| --- | --- | --- |
-| `docker compose --profile sim stop` | 残る | 残る |
-| `docker compose --profile sim down` | 残る | 消える |
-| `docker compose --profile sim down -v` | 消える | 消える |
+| コマンド                               | データベースとシミュレータの状態 | Kafka のメッセージとコネクタの登録 |
+| -------------------------------------- | -------------------------------- | ---------------------------------- |
+| `docker compose --profile sim stop`    | 残る                             | 残る                               |
+| `docker compose --profile sim down`    | 残る                             | 消える                             |
+| `docker compose --profile sim down -v` | 消える                           | 消える                             |
 
 `down` の後に再開する場合は、手順 2 から実行し、コネクタを再登録します。再登録すると、行の変更のトピックには現在の全行が再送されます。一方、過去のドメインイベントは再送されません。CDC の検証を続ける場合は、`stop` を使用してください。
 
@@ -201,7 +201,7 @@ PGDATABASE=o2c_test ./scripts/test-db.sh
 
 成功時は、最後に `all assertions passed` を出力します。
 
-API の結合テストは、`o2c_it` データベースを **実行のたびに削除して** 再作成します。接続先は環境変数 `O2C_TEST_PG` で変更できます (管理用 DB への JDBC URL。既定値は `jdbc:postgresql://localhost:54329/postgres?user=postgres`)。
+API の結合テストは、`o2c_it` データベースを **実行のたびに削除して** 再作成します。接続先は、環境変数 `O2C_TEST_PG` に管理用 DB への JDBC URL を設定して変更できます。既定値は `jdbc:postgresql://localhost:54329/postgres?user=postgres` です。
 
 ```bash
 (cd api-server && mvn test)
@@ -219,7 +219,7 @@ dropdb -h localhost -p 54329 -U postgres o2c_it
 
 ## 変更をコミットする前の検査
 
-コミットのたびに、Git の `pre-commit` フックが linter、formatter、型検査を実行します。検査には Java 21、Maven、Docker、[uv](https://docs.astral.sh/uv/) が必要です。リポジトリを複製した後に、フックを 1 回だけ設定します。
+コミットのたびに、Git の `pre-commit` フックが linter、formatter、型検査のツールを実行します。検査には Java 21、Maven、Docker、[uv](https://docs.astral.sh/uv/) が必要です。リポジトリを複製した後に、フックを 1 回だけ設定します。
 
 ```bash
 uv tool install pre-commit && pre-commit install
@@ -231,7 +231,7 @@ uv tool install pre-commit && pre-commit install
 pre-commit run --all-files
 ```
 
-対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に記載しています。現在は、そのうち Markdown と Mermaid 以外を検査します。
+対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に記載しています。
 
 ## ディレクトリ構成
 
