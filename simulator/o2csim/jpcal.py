@@ -6,10 +6,11 @@ standard astronomical approximation, valid for 1980-2099. Company holidays
 (年末年始 12/29-1/3, お盆 8/13-8/16) are added on top: the company is closed
 but customers ordering online and EDI senders are not.
 """
+
 from __future__ import annotations
 
 from datetime import date, timedelta
-from functools import lru_cache
+from functools import cache
 
 
 def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
@@ -26,16 +27,23 @@ def _autumnal_equinox(year: int) -> int:
     return int(23.2488 + 0.242194 * (year - 1980) - (year - 1980) // 4)
 
 
-@lru_cache(maxsize=None)
+@cache
 def national_holidays(year: int) -> frozenset[date]:
     mon = 0
     days = {
-        date(year, 1, 1), date(year, 2, 11), date(year, 2, 23), date(year, 4, 29),
-        date(year, 5, 3), date(year, 5, 4), date(year, 5, 5), date(year, 8, 11),
-        date(year, 11, 3), date(year, 11, 23),
-        _nth_weekday(year, 1, mon, 2),   # 成人の日
-        _nth_weekday(year, 7, mon, 3),   # 海の日
-        _nth_weekday(year, 9, mon, 3),   # 敬老の日
+        date(year, 1, 1),
+        date(year, 2, 11),
+        date(year, 2, 23),
+        date(year, 4, 29),
+        date(year, 5, 3),
+        date(year, 5, 4),
+        date(year, 5, 5),
+        date(year, 8, 11),
+        date(year, 11, 3),
+        date(year, 11, 23),
+        _nth_weekday(year, 1, mon, 2),  # 成人の日
+        _nth_weekday(year, 7, mon, 3),  # 海の日
+        _nth_weekday(year, 9, mon, 3),  # 敬老の日
         _nth_weekday(year, 10, mon, 2),  # スポーツの日
         date(year, 3, _vernal_equinox(year)),
         date(year, 9, _autumnal_equinox(year)),
@@ -56,17 +64,29 @@ def national_holidays(year: int) -> frozenset[date]:
 
 
 def is_company_holiday(d: date) -> bool:
-    return (d.month == 12 and d.day >= 29) or (d.month == 1 and d.day <= 3) or (d.month == 8 and 13 <= d.day <= 16)
+    return (
+        (d.month == 12 and d.day >= 29)
+        or (d.month == 1 and d.day <= 3)
+        or (d.month == 8 and 13 <= d.day <= 16)
+    )
 
 
 def is_business_day(d: date) -> bool:
-    return d.weekday() < 5 and d not in national_holidays(d.year) and not is_company_holiday(d)
+    return (
+        d.weekday() < 5
+        and d not in national_holidays(d.year)
+        and not is_company_holiday(d)
+    )
 
 
 def is_bank_business_day(d: date) -> bool:
     """Banks close on weekends, national holidays and 12/31-1/3, but not for お盆."""
-    return (d.weekday() < 5 and d not in national_holidays(d.year)
-            and not (d.month == 12 and d.day == 31) and not (d.month == 1 and d.day <= 3))
+    return (
+        d.weekday() < 5
+        and d not in national_holidays(d.year)
+        and not (d.month == 12 and d.day == 31)
+        and not (d.month == 1 and d.day <= 3)
+    )
 
 
 def add_business_days(d: date, n: int) -> date:
@@ -88,7 +108,9 @@ def next_business_day(d: date, *, inclusive: bool = True, bank: bool = False) ->
     return d
 
 
-def previous_business_day(d: date, *, inclusive: bool = True, bank: bool = False) -> date:
+def previous_business_day(
+    d: date, *, inclusive: bool = True, bank: bool = False
+) -> date:
     ok = is_bank_business_day if bank else is_business_day
     if not inclusive:
         d -= timedelta(days=1)

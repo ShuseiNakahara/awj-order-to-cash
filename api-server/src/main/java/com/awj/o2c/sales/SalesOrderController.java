@@ -19,62 +19,87 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/sales-orders")
 public class SalesOrderController {
 
-    public record CancelInput(@NotBlank @Pattern(regexp = "CUSTOMER_REQUEST|CREDIT_REJECTED|OUT_OF_STOCK|DUPLICATE|PRICE_DISPUTE|OTHER")
-                              String reasonCode, String note) {}
+  public record CancelInput(
+      @NotBlank
+          @Pattern(
+              regexp =
+                  "CUSTOMER_REQUEST|CREDIT_REJECTED|OUT_OF_STOCK|DUPLICATE|PRICE_DISPUTE|OTHER")
+          String reasonCode,
+      String note) {}
 
-    private final SalesOrderService service;
-    private final Idempotency idempotency;
+  private final SalesOrderService service;
+  private final Idempotency idempotency;
 
-    public SalesOrderController(SalesOrderService service, Idempotency idempotency) {
-        this.service = service;
-        this.idempotency = idempotency;
-    }
+  public SalesOrderController(SalesOrderService service, Idempotency idempotency) {
+    this.service = service;
+    this.idempotency = idempotency;
+  }
 
-    private static ResponseEntity<SalesOrder> ok(SalesOrder o) {
-        return ResponseEntity.ok().eTag(ETags.of(o.audit().rowVersion())).body(o);
-    }
+  private static ResponseEntity<SalesOrder> ok(SalesOrder o) {
+    return ResponseEntity.ok().eTag(ETags.of(o.audit().rowVersion())).body(o);
+  }
 
-    @GetMapping
-    @PreAuthorize("hasAuthority('SCOPE_orders.read')")
-    public Page<SalesOrder> list(@RequestParam(required = false) OffsetDateTime updatedSince,
-                                 @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit,
-                                 @RequestParam(required = false) String accountNumber, @RequestParam(required = false) String status,
-                                 @RequestParam(required = false) LocalDate orderDateFrom,
-                                 @RequestParam(required = false) LocalDate orderDateTo) {
-        return service.list(updatedSince, cursor, limit, accountNumber, status, orderDateFrom, orderDateTo);
-    }
+  @GetMapping
+  @PreAuthorize("hasAuthority('SCOPE_orders.read')")
+  public Page<SalesOrder> list(
+      @RequestParam(required = false) OffsetDateTime updatedSince,
+      @RequestParam(required = false) String cursor,
+      @RequestParam(required = false) Integer limit,
+      @RequestParam(required = false) String accountNumber,
+      @RequestParam(required = false) String status,
+      @RequestParam(required = false) LocalDate orderDateFrom,
+      @RequestParam(required = false) LocalDate orderDateTo) {
+    return service.list(
+        updatedSince, cursor, limit, accountNumber, status, orderDateFrom, orderDateTo);
+  }
 
-    @PostMapping
-    @PreAuthorize("hasAuthority('SCOPE_orders.write') and hasAnyRole('sales.rep','sales.manager','o2c.admin')")
-    public ResponseEntity<Object> create(@RequestHeader("Idempotency-Key") String key, @Valid @RequestBody SalesOrderInput in) {
-        return idempotency.create(key, "POST", "/sales-orders", in, HttpStatus.CREATED, () -> {
-            SalesOrder o = service.create(in);
-            return new Idempotency.Created<>(o, "/api/v1/sales-orders/" + o.salesOrderNumber(), (long) o.audit().rowVersion());
+  @PostMapping
+  @PreAuthorize(
+      "hasAuthority('SCOPE_orders.write') and hasAnyRole('sales.rep','sales.manager','o2c.admin')")
+  public ResponseEntity<Object> create(
+      @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody SalesOrderInput in) {
+    return idempotency.create(
+        key,
+        "POST",
+        "/sales-orders",
+        in,
+        HttpStatus.CREATED,
+        () -> {
+          SalesOrder o = service.create(in);
+          return new Idempotency.Created<>(
+              o, "/api/v1/sales-orders/" + o.salesOrderNumber(), (long) o.audit().rowVersion());
         });
-    }
+  }
 
-    @GetMapping("/{salesOrderNumber}")
-    @PreAuthorize("hasAuthority('SCOPE_orders.read')")
-    public ResponseEntity<SalesOrder> get(@PathVariable String salesOrderNumber) {
-        return ok(service.get(salesOrderNumber));
-    }
+  @GetMapping("/{salesOrderNumber}")
+  @PreAuthorize("hasAuthority('SCOPE_orders.read')")
+  public ResponseEntity<SalesOrder> get(@PathVariable String salesOrderNumber) {
+    return ok(service.get(salesOrderNumber));
+  }
 
-    @PostMapping("/{salesOrderNumber}:confirm")
-    @PreAuthorize("hasAuthority('SCOPE_orders.write') and hasAnyRole('sales.rep','sales.manager','o2c.admin')")
-    public ResponseEntity<SalesOrder> confirm(@PathVariable String salesOrderNumber, @RequestHeader("If-Match") String ifMatch) {
-        return ok(service.confirm(salesOrderNumber, ETags.parseIfMatch(ifMatch)));
-    }
+  @PostMapping("/{salesOrderNumber}:confirm")
+  @PreAuthorize(
+      "hasAuthority('SCOPE_orders.write') and hasAnyRole('sales.rep','sales.manager','o2c.admin')")
+  public ResponseEntity<SalesOrder> confirm(
+      @PathVariable String salesOrderNumber, @RequestHeader("If-Match") String ifMatch) {
+    return ok(service.confirm(salesOrderNumber, ETags.parseIfMatch(ifMatch)));
+  }
 
-    @PostMapping("/{salesOrderNumber}:release-credit-hold")
-    @PreAuthorize("hasAuthority('SCOPE_credit.approve') and hasAnyRole('credit.controller','o2c.admin')")
-    public ResponseEntity<SalesOrder> release(@PathVariable String salesOrderNumber, @RequestHeader("If-Match") String ifMatch) {
-        return ok(service.releaseCreditHold(salesOrderNumber, ETags.parseIfMatch(ifMatch)));
-    }
+  @PostMapping("/{salesOrderNumber}:release-credit-hold")
+  @PreAuthorize(
+      "hasAuthority('SCOPE_credit.approve') and hasAnyRole('credit.controller','o2c.admin')")
+  public ResponseEntity<SalesOrder> release(
+      @PathVariable String salesOrderNumber, @RequestHeader("If-Match") String ifMatch) {
+    return ok(service.releaseCreditHold(salesOrderNumber, ETags.parseIfMatch(ifMatch)));
+  }
 
-    @PostMapping("/{salesOrderNumber}:cancel")
-    @PreAuthorize("hasAuthority('SCOPE_orders.write') and hasAnyRole('sales.rep','sales.manager','credit.controller','o2c.admin')")
-    public ResponseEntity<SalesOrder> cancel(@PathVariable String salesOrderNumber, @RequestHeader("If-Match") String ifMatch,
-                                             @Valid @RequestBody CancelInput in) {
-        return ok(service.cancel(salesOrderNumber, ETags.parseIfMatch(ifMatch), in.reasonCode()));
-    }
+  @PostMapping("/{salesOrderNumber}:cancel")
+  @PreAuthorize(
+      "hasAuthority('SCOPE_orders.write') and hasAnyRole('sales.rep','sales.manager','credit.controller','o2c.admin')")
+  public ResponseEntity<SalesOrder> cancel(
+      @PathVariable String salesOrderNumber,
+      @RequestHeader("If-Match") String ifMatch,
+      @Valid @RequestBody CancelInput in) {
+    return ok(service.cancel(salesOrderNumber, ETags.parseIfMatch(ifMatch), in.reasonCode()));
+  }
 }

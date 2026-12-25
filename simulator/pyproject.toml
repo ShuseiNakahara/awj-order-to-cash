@@ -8,6 +8,7 @@ dependencies = ["httpx>=0.27,<1"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+lint = ["ruff==0.17.8", "ty==1.5.0"]
 
 [project.scripts]
 o2csim = "o2csim.cli:main"
@@ -18,3 +19,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["o2csim*"]
+
+[tool.ruff.lint]
+# I: import order, ANN: annotations required and no Any, PGH: no blanket ignores, PYI: typing idioms
+extend-select = ["I", "ANN", "PGH", "PYI"]
+
+[tool.ty.rules]
+all = "error"

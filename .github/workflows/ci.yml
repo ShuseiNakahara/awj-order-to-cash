@@ -40,12 +40,17 @@ jobs:
         run: |
           psql -d postgres -c "CREATE DATABASE o2c_test"
           ./scripts/test-db.sh
-      - name: Simulator unit tests
+      - name: Simulator lint, format, types and unit tests
         working-directory: simulator
-        run: pip install -q -e '.[test]' && pytest
-      - name: API integration tests
+        run: |
+          pip install -q -e '.[lint,test]'
+          ruff check
+          ruff format --check
+          ty check
+          pytest
+      - name: API format, lint (Error Prone, in the compiler) and integration tests
         working-directory: api-server
-        run: mvn -B -ntp test
+        run: mvn -B -ntp spotless:check test
 
   e2e:
     runs-on: ubuntu-latest

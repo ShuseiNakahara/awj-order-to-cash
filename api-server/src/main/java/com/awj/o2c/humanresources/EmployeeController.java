@@ -12,23 +12,36 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 public class EmployeeController {
 
-    public record Employee(String employeeNumber, String lastName, String firstName, String emailAddress,
-                           String departmentName, String jobTitle, String managerEmployeeNumber, String territoryCode,
-                           LocalDate hireDate, boolean currentFlag, @JsonUnwrapped Audit audit) {}
+  public record Employee(
+      String employeeNumber,
+      String lastName,
+      String firstName,
+      String emailAddress,
+      String departmentName,
+      String jobTitle,
+      String managerEmployeeNumber,
+      String territoryCode,
+      LocalDate hireDate,
+      boolean currentFlag,
+      @JsonUnwrapped Audit audit) {}
 
-    private final JdbcClient jdbc;
+  private final JdbcClient jdbc;
 
-    public EmployeeController(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
+  public EmployeeController(JdbcClient jdbc) {
+    this.jdbc = jdbc;
+  }
 
-    @GetMapping("/employees")
-    @PreAuthorize("hasAuthority('SCOPE_organization.read')")
-    public Page<Employee> list(@RequestParam(required = false) OffsetDateTime updatedSince,
-                               @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit) {
-        int lim = Cursor.limit(limit);
-        Cursor c = Cursor.decode(cursor);
-        List<Employee> rows = jdbc.sql("""
+  @GetMapping("/employees")
+  @PreAuthorize("hasAuthority('SCOPE_organization.read')")
+  public Page<Employee> list(
+      @RequestParam(required = false) OffsetDateTime updatedSince,
+      @RequestParam(required = false) String cursor,
+      @RequestParam(required = false) Integer limit) {
+    int lim = Cursor.limit(limit);
+    Cursor c = Cursor.decode(cursor);
+    List<Employee> rows =
+        jdbc.sql(
+                """
                 SELECT e.employee_number, p.last_name, p.first_name,
                        (SELECT min(m.email_address) FROM person.email_address m
                          WHERE m.business_entity_id = e.business_entity_id) AS email_address,
@@ -44,14 +57,29 @@ public class EmployeeController {
                 LEFT JOIN human_resources.employee m ON m.business_entity_id = e.manager_id
                 LEFT JOIN sales.sales_person sp ON sp.business_entity_id = e.business_entity_id
                 LEFT JOIN sales.sales_territory t ON t.territory_id = sp.territory_id
-                WHERE""" + Cursor.where("e", "employee_number") + """
-                ORDER BY e.updated_at, e.employee_number LIMIT :lim
-                """)
-            .param("today", BusinessCalendar.today()).params(Cursor.params(updatedSince, c)).param("lim", lim + 1)
-            .query((rs, i) -> new Employee(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getObject(9, LocalDate.class),
-                rs.getBoolean(10), Audit.from(rs)))
+                WHERE\
+                """
+                    + Cursor.where("e", "employee_number")
+                    + """
+                    ORDER BY e.updated_at, e.employee_number LIMIT :lim
+                    """)
+            .param("today", BusinessCalendar.today())
+            .params(Cursor.params(updatedSince, c))
+            .param("lim", lim + 1)
+            .query((rs, i) ->
+                new Employee(
+                    rs.getString(1),
+                    rs.getString(2),
+                    rs.getString(3),
+                    rs.getString(4),
+                    rs.getString(5),
+                    rs.getString(6),
+                    rs.getString(7),
+                    rs.getString(8),
+                    rs.getObject(9, LocalDate.class),
+                    rs.getBoolean(10),
+                    Audit.from(rs)))
             .list();
-        return Page.of(rows, lim, e -> e.audit().updatedAt(), Employee::employeeNumber);
-    }
+    return Page.of(rows, lim, e -> e.audit().updatedAt(), Employee::employeeNumber);
+  }
 }
