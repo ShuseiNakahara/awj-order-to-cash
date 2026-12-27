@@ -1,6 +1,6 @@
 # Build context: repository root (the OpenAPI contract is bundled into the jar).
 #   docker build -f api-server/Dockerfile -t awj/o2c-api .
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.10.2-eclipse-temurin-27 AS build
 WORKDIR /src
 COPY api-server/pom.xml api-server/pom.xml
 RUN mvn -B -q -f api-server/pom.xml dependency:go-offline
