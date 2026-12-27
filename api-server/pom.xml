@@ -47,7 +47,7 @@
     <dependency>
       <groupId>org.checkerframework</groupId>
       <artifactId>checker-qual</artifactId>
-      <version>3.55.1</version>
+      <version>4.5.0</version>
     </dependency>
 
     <!-- tests: real PostgreSQL (O2C_TEST_DB_URL), real HTTP, real signed JWTs -->
