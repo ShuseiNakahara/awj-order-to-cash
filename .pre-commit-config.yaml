@@ -1,8 +1,23 @@
 # Checks that run before every commit and in CI. Set up once per clone: pre-commit install
 # Tools and rules: docs/decisions/0004-choose-linters-and-formatters.md
+#                  docs/decisions/0005-choose-security-scanners.md
 default_language_version:
   node: 24.24.0
 repos:
+  # Secrets (settings: .betterleaks.toml)
+  - repo: https://github.com/betterleaks/betterleaks
+    rev: v2.0.3
+    hooks:
+      # Reads only the staged diff, so it finds nothing in CI
+      - id: betterleaks
+        args: [--config, .betterleaks.toml]
+      # CI: pre-commit run betterleaks-history --hook-stage manual
+      - id: betterleaks
+        alias: betterleaks-history
+        name: Detect hardcoded secrets in the full history
+        entry: betterleaks git --include=merges --redact --config .betterleaks.toml
+        stages: [manual]
+
   # Python (settings: simulator/pyproject.toml)
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.8

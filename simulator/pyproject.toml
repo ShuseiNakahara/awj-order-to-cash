@@ -17,8 +17,11 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.ruff.lint]
-# I: import order, ANN: annotations required and no Any, PGH: no blanket ignores, PYI: typing idioms
-extend-select = ["I", "ANN", "PGH", "PYI"]
+# I: import order, ANN: annotations required and no Any, PGH: no blanket ignores, PYI: typing idioms,
+# S: security
+extend-select = ["I", "ANN", "PGH", "PYI", "S"]
+# S101: assert is used in the tests, S311: random generates the transactions, not secrets
+ignore = ["S101", "S311"]
 
 [tool.setuptools.packages.find]
 include = ["o2csim*"]

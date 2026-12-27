@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the secret scan reads every commit
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -26,3 +27,6 @@ jobs:
           cache: maven
       - name: Linters and formatters
         run: pipx run pre-commit==4.7.0 run --all-files --show-diff-on-failure
+      - name: Secrets in the full history
+        if: ${{ !cancelled() }}
+        run: pipx run pre-commit==4.7.0 run betterleaks-history --hook-stage manual --all-files
