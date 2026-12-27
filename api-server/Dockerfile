@@ -8,7 +8,7 @@ COPY api/openapi.yaml api/openapi.yaml
 COPY api-server/src api-server/src
 RUN mvn -B -q -f api-server/pom.xml -DskipTests package
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 RUN useradd --system --uid 10001 app
 COPY --from=build /src/api-server/target/o2c-api-*.jar /app/o2c-api.jar
 USER 10001
