@@ -185,7 +185,7 @@ docker compose --profile sim up -d
 
 ### B. Docker を使用しない構成
 
-前提条件は PostgreSQL 16、Java 21、Maven、Python 3.11 以上、Keycloak 26 です。起動から停止までの手順は、[取引シミュレータの「ローカル環境での実行」](docs/simulator.md#ローカル環境での実行)に記載しています。
+前提条件は PostgreSQL 16、Java 21、Maven、uv、Keycloak 26 です。起動から停止までの手順は、[取引シミュレータの「ローカル環境での実行」](docs/simulator.md#ローカル環境での実行)に記載しています。
 
 ### C. スキーマとテスト
 

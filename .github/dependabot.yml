@@ -1,10 +1,15 @@
 # Weekly version updates, once a release is 7 days old (security updates do not wait).
-# uv is added when the simulator adopts it.
 # Decision: docs/decisions/0005-choose-security-scanners.md
 version: 2
 updates:
   - package-ecosystem: maven
     directory: /api-server
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: uv
+    directory: /simulator
     schedule:
       interval: weekly
     cooldown:
