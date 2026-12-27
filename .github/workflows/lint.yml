@@ -25,8 +25,9 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Linters and formatters
-        run: pipx run pre-commit==4.7.0 run --all-files --show-diff-on-failure
+        run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
       - name: Secrets in the full history
         if: ${{ !cancelled() }}
-        run: pipx run pre-commit==4.7.0 run betterleaks-history --hook-stage manual --all-files
+        run: uvx pre-commit@4.7.0 run betterleaks-history --hook-stage manual --all-files

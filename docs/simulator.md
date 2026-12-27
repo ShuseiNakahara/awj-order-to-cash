@@ -104,7 +104,7 @@ Docker を使用せずに全体を実行する手順です。前提条件は次�
 
 - PostgreSQL 16 (CDC を検証する場合は `wal_level=logical`)
 - Java 21 と Maven
-- Python 3.11 以上
+- [uv](https://docs.astral.sh/uv/) (Python 3.11 以上が未導入の場合は、uv が自動で取得する)
 - [Keycloak 26](https://www.keycloak.org/downloads) (zip を展開済みであること)
 
 Keycloak、API、シミュレータを並行して実行するため、3 つのターミナルを使用します。特記がない限り、コマンドはリポジトリの最上位ディレクトリで実行します。
@@ -174,31 +174,31 @@ curl http://localhost:8081/actuator/health
 `.env` を読み込んだ後、`simulator/` に移動してインストールします。以降のコマンドは `simulator/` で実行します。
 
 ```bash
-cd simulator && python3 -m venv .venv && .venv/bin/pip install -e .
+cd simulator && uv sync --locked
 ```
 
 稼働開始の準備をします。
 
 ```bash
-.venv/bin/o2csim init --start 2025-04-01 --scale 0.01
+uv run o2csim init --start 2025-04-01 --scale 0.01
 ```
 
 前日までの取引を生成します。前述の実測値に基づく所要時間は、20 か月分で 3〜4 分です。
 
 ```bash
-.venv/bin/o2csim backfill
+uv run o2csim backfill
 ```
 
 生成結果を確認します。`rejected:` で開始する行は、API が拒否した取引の件数を示します。
 
 ```bash
-.venv/bin/o2csim status
+uv run o2csim status
 ```
 
 生成データは「[検証用 SQL](data-engineering.md#9-検証用-sql)」で確認できます。取引を継続的に生成する場合は `live` を使用します。`--speed 60` では、1 分間に 1 時間分の業務を処理します。当日を起点に加速するため、業務日付は未来に進行します。
 
 ```bash
-.venv/bin/o2csim live --speed 60
+uv run o2csim live --speed 60
 ```
 
 ### 6. 停止と削除
@@ -234,5 +234,5 @@ rm simulator/o2csim-state.json
 暦 (祝日、振替休日、会社休業日)、半角カナの振込名義、法人番号と JAN のチェックディジットを単体テストで検証します。データベースと API は不要です。
 
 ```bash
-cd simulator && .venv/bin/pip install -e '.[test]' && .venv/bin/pytest
+cd simulator && uv run --locked pytest
 ```
