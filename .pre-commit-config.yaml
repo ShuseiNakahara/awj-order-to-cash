@@ -1,6 +1,7 @@
 # Checks that run before every commit and in CI. Set up once per clone: pre-commit install
 # Tools and rules: docs/decisions/0004-choose-linters-and-formatters.md
 #                  docs/decisions/0005-choose-security-scanners.md
+#                  docs/decisions/0006-limit-cyclomatic-complexity-with-lizard.md
 default_language_version:
   node: 24.24.0
 repos:
@@ -54,6 +55,16 @@ repos:
     rev: 4.6.1
     hooks:
       - id: sqlfluff-fix
+
+  # Cyclomatic complexity of Java, Python, JavaScript and PL/pgSQL functions
+  - repo: local
+    hooks:
+      - id: lizard
+        name: lizard
+        language: python
+        additional_dependencies: ["lizard==1.26.2"]
+        entry: lizard --warnings_only --CCN 15
+        types_or: [java, python, javascript, sql]
 
   # Shell (settings: .shellcheckrc, .editorconfig)
   - repo: https://github.com/shellcheck-py/shellcheck-py

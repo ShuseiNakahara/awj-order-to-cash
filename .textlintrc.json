@@ -2,7 +2,12 @@
   "rules": {
     "preset-ja-technical-writing": {
       "max-kanji-continuous-len": {
-        "allow": ["適格請求書発行事業者", "電子記録債権", "仕入税額控除"]
+        "allow": [
+          "適格請求書発行事業者",
+          "電子記録債権",
+          "仕入税額控除",
+          "循環的複雑度"
+        ]
       }
     }
   }
