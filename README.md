@@ -253,4 +253,4 @@ docs/decisions/             設計上の重要な決定の記録 (ADR)
 
 ## ライセンス
 
-[MIT License](LICENSE) を適用します。AdventureWorks (MIT) から流用した部分と出典は [NOTICE.md](NOTICE.md) に記載しています。
+[MIT License](LICENSE) を適用します。AdventureWorks (MIT) と MADR (MIT または CC0-1.0) から流用した部分と出典は [NOTICE.md](NOTICE.md) に記載しています。

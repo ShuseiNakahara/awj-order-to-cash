@@ -17,4 +17,4 @@
 - [adr-template-bare.md](adr-template-bare.md): 全項目。説明なし
 - [adr-template-bare-minimal.md](adr-template-bare-minimal.md): 必須の項目。説明なし
 
-テンプレートは [MADR 4.0.0](https://github.com/adr/madr/tree/4.0.0/template) (MIT または CC0-1.0) を日本語に訳したものです。MADR の解説は <https://adr.github.io/madr/>、ADR 全般の解説は <https://adr.github.io/> にあります。
+テンプレートは [MADR 4.0.0](https://github.com/adr/madr/tree/4.0.0/template) (MIT または CC0-1.0) を日本語に訳したものです。著作権表示とライセンス条文は [NOTICE.md](../../NOTICE.md) に記載しています。MADR の解説は <https://adr.github.io/madr/>、ADR 全般の解説は <https://adr.github.io/> にあります。
