@@ -418,8 +418,7 @@ public class CustomerService {
         .update();
   }
 
-  public Customer patch(String code, int expectedVersion, CustomerPatch patch) {
-    CurrentPrincipal p = CurrentPrincipal.get();
+  private static void assertMayChange(CustomerPatch patch, CurrentPrincipal p) {
     boolean creditChange = patch.creditLimitJpy() != null || patch.creditStatus() != null;
     boolean salesChange =
         patch.name() != null
@@ -435,6 +434,10 @@ public class CustomerService {
     if (salesChange && !p.hasAnyRole(Roles.SALES_MANAGER, Roles.ADMIN)) {
       throw ApiException.forbidden("Only sales.manager may change commercial attributes");
     }
+  }
+
+  public Customer patch(String code, int expectedVersion, CustomerPatch patch) {
+    assertMayChange(patch, CurrentPrincipal.get());
     return tx.run(() -> {
       Customer before = load(code, true);
       ETags.check(expectedVersion, before.audit().rowVersion(), "Customer");

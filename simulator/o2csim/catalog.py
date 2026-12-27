@@ -621,30 +621,36 @@ RETIRE_ORDER = [
 ]
 
 
+def _variant(f: Family, color: str | None, size: str | None) -> tuple[str, str, str]:
+    """Product number, Japanese name and English name of one color and size."""
+    sku = (
+        f.code
+        + (COLOR_CODE[color] if color is not None and len(f.colors) > 1 else "")
+        + (f"-{size}" if size is not None else "")
+    )
+    en = (
+        f.name_en
+        + (f" {color}" if color is not None and f.colors != ("Multi",) else "")
+        + (f", {size}" if size is not None else "")
+    )
+    ja = (
+        f.name_ja
+        + (
+            f" {COLOR_JA[color]}"
+            if color is not None and f.colors != ("Multi",)
+            else ""
+        )
+        + (f" {size}" if size is not None else "")
+    )
+    return sku, ja, en
+
+
 def expand(f: Family) -> list[dict[str, Any]]:
     """Family → product payloads (without dates), as POST /products wants them."""
     combos = [(c, s) for c in (f.colors or (None,)) for s in (f.sizes or (None,))]
     out = []
     for color, size in combos:
-        sku = (
-            f.code
-            + (COLOR_CODE[color] if color is not None and len(f.colors) > 1 else "")
-            + (f"-{size}" if size is not None else "")
-        )
-        en = (
-            f.name_en
-            + (f" {color}" if color is not None and f.colors != ("Multi",) else "")
-            + (f", {size}" if size is not None else "")
-        )
-        ja = (
-            f.name_ja
-            + (
-                f" {COLOR_JA[color]}"
-                if color is not None and f.colors != ("Multi",)
-                else ""
-            )
-            + (f" {size}" if size is not None else "")
-        )
+        sku, ja, en = _variant(f, color, size)
         out.append(
             {
                 "productNumber": sku,

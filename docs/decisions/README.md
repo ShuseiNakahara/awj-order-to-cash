@@ -10,6 +10,7 @@
 | [0003](0003-use-c4-model-for-architecture-diagrams.md)      | アーキテクチャの図に C4 モデルを使用する                           |
 | [0004](0004-choose-linters-and-formatters.md)               | 言語ごとに linter と formatter を定める                            |
 | [0005](0005-choose-security-scanners.md)                    | 資格情報、コード、依存関係の検査にセキュリティスキャナーを使用する |
+| [0006](0006-limit-cyclomatic-complexity-with-lizard.md)     | lizard で関数の循環的複雑度を制限する                              |
 
 新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
 

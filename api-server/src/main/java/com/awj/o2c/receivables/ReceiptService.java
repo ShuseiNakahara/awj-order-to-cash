@@ -316,126 +316,7 @@ public class ReceiptService {
     }
     List<Long> created = new ArrayList<>();
     for (ApplicationInput a : in.applications()) {
-      if (a.reversesApplicationId() != null) {
-        record Orig(
-            long receiptId,
-            Long invoiceId,
-            String type,
-            BigDecimal amount,
-            boolean reversed,
-            Long reverses) {}
-        Orig o =
-            jdbc.sql(
-                    """
-                    SELECT receipt_id, invoice_id, application_type, applied_amount,
-                           EXISTS (SELECT 1 FROM ar.receipt_application x WHERE x.reverses_application_id = a.receipt_application_id),
-                           reverses_application_id
-                    FROM ar.receipt_application a WHERE receipt_application_id = :id
-                    """)
-                .param("id", a.reversesApplicationId())
-                .query((rs, i) ->
-                    new Orig(
-                        rs.getLong(1),
-                        (Long) rs.getObject(2),
-                        rs.getString(3),
-                        rs.getBigDecimal(4),
-                        rs.getBoolean(5),
-                        (Long) rs.getObject(6)))
-                .optional()
-                .orElseThrow(() ->
-                    ApiException.unprocessable(
-                        "unknown-reference", "Unknown application " + a.reversesApplicationId()));
-        if (o.receiptId() != h.id())
-          throw ApiException.unprocessable("reversal", "Application belongs to another receipt");
-        if (o.reversed() || o.reverses() != null) {
-          throw ApiException.unprocessable(
-              "reversal", "Application is already reversed or is itself a reversal");
-        }
-        created.add(
-            insert(
-                h.id(),
-                o.invoiceId(),
-                o.type(),
-                o.amount().negate(),
-                a.appliedDate(),
-                a.reversesApplicationId(),
-                p));
-        continue;
-      }
-      BigDecimal amount = Money.required("appliedAmount", a.appliedAmount());
-      if (amount.signum() <= 0) throw ApiException.badRequest("appliedAmount must be positive");
-      Long invoiceId = null;
-      if (!a.applicationType().equals("ON_ACCOUNT")) {
-        if (a.invoiceNumber() == null)
-          throw ApiException.badRequest(a.applicationType() + " requires invoiceNumber");
-        record Inv(
-            long id,
-            long customerId,
-            String type,
-            String status,
-            String currency,
-            BigDecimal open,
-            BigDecimal rate) {}
-        Inv inv =
-            jdbc.sql(
-                    """
-                    SELECT i.invoice_id, i.customer_id, i.invoice_type, i.status, i.currency_code,
-                           i.total_due - COALESCE((SELECT sum(applied_amount) FROM ar.receipt_application
-                                                      WHERE invoice_id = i.invoice_id), 0),
-                           i.exchange_rate_to_jpy
-                    FROM billing.invoice_header i WHERE i.invoice_number = :n FOR UPDATE
-                    """)
-                .param("n", a.invoiceNumber())
-                .query((rs, i) ->
-                    new Inv(
-                        rs.getLong(1),
-                        rs.getLong(2),
-                        rs.getString(3),
-                        rs.getString(4),
-                        rs.getString(5).trim(),
-                        rs.getBigDecimal(6),
-                        rs.getBigDecimal(7)))
-                .optional()
-                .orElseThrow(() ->
-                    ApiException.unprocessable(
-                        "unknown-reference", "Unknown invoiceNumber '" + a.invoiceNumber() + "'"));
-        if (inv.customerId() != h.customerId()) {
-          throw ApiException.unprocessable(
-              "customer-mismatch", "Invoice belongs to another customer");
-        }
-        boolean creditMemo = a.applicationType().equals("CREDIT_MEMO");
-        if (!inv.status().equals("ISSUED")
-            || !inv.type().equals(creditMemo ? "CREDIT_MEMO" : "INVOICE")) {
-          throw ApiException.unprocessable(
-              "not-applicable",
-              creditMemo
-                  ? "CREDIT_MEMO applications settle issued credit memos only"
-                  : "Only issued invoices can be settled");
-        }
-        if (!inv.currency().equals(h.currency()))
-          throw ApiException.unprocessable("currency", "Currency mismatch");
-        // a credit memo's open amount is negative; the request states the credit used as a positive
-        // amount
-        BigDecimal open = creditMemo ? inv.open().negate() : inv.open();
-        if (amount.compareTo(open) > 0) {
-          throw ApiException.unprocessable(
-              "over-application",
-              (creditMemo ? "Credit memo " : "Invoice ")
-                  + a.invoiceNumber()
-                  + " has only "
-                  + open.toPlainString()
-                  + " open");
-        }
-        if (creditMemo) amount = amount.negate();
-        if (a.applicationType().equals("WRITE_OFF")
-            && amount.multiply(inv.rate()).compareTo(WRITE_OFF_LIMIT_JPY) > 0
-            && !p.hasAnyRole(Roles.FINANCE, Roles.ADMIN)) {
-          throw ApiException.forbidden(
-              "Write-offs above " + WRITE_OFF_LIMIT_JPY + " JPY require finance.controller");
-        }
-        invoiceId = inv.id();
-      }
-      created.add(insert(h.id(), invoiceId, a.applicationType(), amount, a.appliedDate(), null, p));
+      created.add(a.reversesApplicationId() == null ? settle(h, a, p) : reverse(h, a, p));
     }
     BigDecimal cash =
         jdbc.sql(
@@ -476,6 +357,137 @@ public class ReceiptService {
             "applications",
             newApps));
     return r;
+  }
+
+  private record Original(
+      long receiptId,
+      Long invoiceId,
+      String type,
+      BigDecimal amount,
+      boolean reversed,
+      Long reverses) {}
+
+  /** Cancels an earlier application of the same receipt with one of the opposite amount. */
+  private long reverse(Head h, ApplicationInput a, CurrentPrincipal p) {
+    Original o =
+        jdbc.sql(
+                """
+                SELECT receipt_id, invoice_id, application_type, applied_amount,
+                       EXISTS (SELECT 1 FROM ar.receipt_application x WHERE x.reverses_application_id = a.receipt_application_id),
+                       reverses_application_id
+                FROM ar.receipt_application a WHERE receipt_application_id = :id
+                """)
+            .param("id", a.reversesApplicationId())
+            .query((rs, i) ->
+                new Original(
+                    rs.getLong(1),
+                    (Long) rs.getObject(2),
+                    rs.getString(3),
+                    rs.getBigDecimal(4),
+                    rs.getBoolean(5),
+                    (Long) rs.getObject(6)))
+            .optional()
+            .orElseThrow(() ->
+                ApiException.unprocessable(
+                    "unknown-reference", "Unknown application " + a.reversesApplicationId()));
+    if (o.receiptId() != h.id())
+      throw ApiException.unprocessable("reversal", "Application belongs to another receipt");
+    if (o.reversed() || o.reverses() != null) {
+      throw ApiException.unprocessable(
+          "reversal", "Application is already reversed or is itself a reversal");
+    }
+    return insert(
+        h.id(),
+        o.invoiceId(),
+        o.type(),
+        o.amount().negate(),
+        a.appliedDate(),
+        a.reversesApplicationId(),
+        p);
+  }
+
+  private long settle(Head h, ApplicationInput a, CurrentPrincipal p) {
+    BigDecimal amount = Money.required("appliedAmount", a.appliedAmount());
+    if (amount.signum() <= 0) throw ApiException.badRequest("appliedAmount must be positive");
+    Long invoiceId = null;
+    if (!a.applicationType().equals("ON_ACCOUNT")) {
+      if (a.invoiceNumber() == null)
+        throw ApiException.badRequest(a.applicationType() + " requires invoiceNumber");
+      OpenInvoice inv = lockInvoice(a.invoiceNumber());
+      boolean creditMemo = a.applicationType().equals("CREDIT_MEMO");
+      assertSettles(h, inv, creditMemo);
+      // a credit memo's open amount is negative; the request states the credit used as a positive
+      // amount
+      BigDecimal open = creditMemo ? inv.open().negate() : inv.open();
+      if (amount.compareTo(open) > 0) {
+        throw ApiException.unprocessable(
+            "over-application",
+            (creditMemo ? "Credit memo " : "Invoice ")
+                + a.invoiceNumber()
+                + " has only "
+                + open.toPlainString()
+                + " open");
+      }
+      if (creditMemo) amount = amount.negate();
+      if (a.applicationType().equals("WRITE_OFF")
+          && amount.multiply(inv.rate()).compareTo(WRITE_OFF_LIMIT_JPY) > 0
+          && !p.hasAnyRole(Roles.FINANCE, Roles.ADMIN)) {
+        throw ApiException.forbidden(
+            "Write-offs above " + WRITE_OFF_LIMIT_JPY + " JPY require finance.controller");
+      }
+      invoiceId = inv.id();
+    }
+    return insert(h.id(), invoiceId, a.applicationType(), amount, a.appliedDate(), null, p);
+  }
+
+  private record OpenInvoice(
+      long id,
+      long customerId,
+      String type,
+      String status,
+      String currency,
+      BigDecimal open,
+      BigDecimal rate) {}
+
+  private OpenInvoice lockInvoice(String invoiceNumber) {
+    return jdbc.sql(
+            """
+            SELECT i.invoice_id, i.customer_id, i.invoice_type, i.status, i.currency_code,
+                   i.total_due - COALESCE((SELECT sum(applied_amount) FROM ar.receipt_application
+                                              WHERE invoice_id = i.invoice_id), 0),
+                   i.exchange_rate_to_jpy
+            FROM billing.invoice_header i WHERE i.invoice_number = :n FOR UPDATE
+            """)
+        .param("n", invoiceNumber)
+        .query((rs, i) ->
+            new OpenInvoice(
+                rs.getLong(1),
+                rs.getLong(2),
+                rs.getString(3),
+                rs.getString(4),
+                rs.getString(5).trim(),
+                rs.getBigDecimal(6),
+                rs.getBigDecimal(7)))
+        .optional()
+        .orElseThrow(() ->
+            ApiException.unprocessable(
+                "unknown-reference", "Unknown invoiceNumber '" + invoiceNumber + "'"));
+  }
+
+  private static void assertSettles(Head h, OpenInvoice inv, boolean creditMemo) {
+    if (inv.customerId() != h.customerId()) {
+      throw ApiException.unprocessable("customer-mismatch", "Invoice belongs to another customer");
+    }
+    if (!inv.status().equals("ISSUED")
+        || !inv.type().equals(creditMemo ? "CREDIT_MEMO" : "INVOICE")) {
+      throw ApiException.unprocessable(
+          "not-applicable",
+          creditMemo
+              ? "CREDIT_MEMO applications settle issued credit memos only"
+              : "Only issued invoices can be settled");
+    }
+    if (!inv.currency().equals(h.currency()))
+      throw ApiException.unprocessable("currency", "Currency mismatch");
   }
 
   private long insert(
