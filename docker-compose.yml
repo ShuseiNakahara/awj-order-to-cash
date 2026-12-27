@@ -140,7 +140,7 @@ services:
     ports: ["29092:29092"]
 
   connect:
-    image: quay.io/debezium/connect:3.0
+    image: quay.io/debezium/connect:3.8
     depends_on:
       kafka: { condition: service_started }
       cdc-setup: { condition: service_completed_successfully }
