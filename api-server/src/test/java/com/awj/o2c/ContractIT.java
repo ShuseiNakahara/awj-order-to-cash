@@ -2,14 +2,9 @@ package com.awj.o2c;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SpecVersion;
-import com.networknt.schema.ValidationMessage;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -19,6 +14,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * The OpenAPI document is the contract: 1. every operation in api/openapi.yaml is implemented, and
@@ -30,16 +28,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 @org.junit.jupiter.api.Order(Integer.MAX_VALUE)
 class ContractIT extends IntegrationTestBase {
 
-  static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
-  static final JsonNode SPEC;
-
-  static {
-    try {
-      SPEC = YAML.readTree(REPO.resolve("api/openapi.yaml").toFile());
-    } catch (Exception e) {
-      throw new ExceptionInInitializerError(e);
-    }
-  }
+  static final YAMLMapper YAML = new YAMLMapper();
+  static final JsonNode SPEC = YAML.readTree(REPO.resolve("api/openapi.yaml").toFile());
 
   @Autowired RequestMappingHandlerMapping mapping;
 
@@ -98,7 +88,7 @@ class ContractIT extends IntegrationTestBase {
     get(ADMIN, "/customers/DOES-NOT-EXIST");
 
     List<Template> templates = templates();
-    JsonSchemaFactory factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012);
+    SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
     List<String> failures = new ArrayList<>();
     Set<String> covered = new TreeSet<>();
     for (ContractRecorder.Exchange x : ContractRecorder.EXCHANGES) {
@@ -131,9 +121,8 @@ class ContractIT extends IntegrationTestBase {
       wrapper.put("$schema", "https://json-schema.org/draft/2020-12/schema");
       wrapper.set("components", SPEC.get("components"));
       wrapper.set("allOf", YAML.createArrayNode().add(media.get("schema")));
-      JsonSchema schema = factory.getSchema(wrapper);
-      JsonNode body = YAML.readTree(x.res().body().toString());
-      Set<ValidationMessage> errors = schema.validate(body);
+      Schema schema = registry.getSchema(wrapper);
+      var errors = schema.validate(x.res().body());
       covered.add(x.method() + " " + t.template + " " + x.res().status());
       if (!errors.isEmpty()) {
         failures.add(
@@ -145,7 +134,7 @@ class ContractIT extends IntegrationTestBase {
                 + ": "
                 + errors.stream()
                     .limit(5)
-                    .map(ValidationMessage::getMessage)
+                    .map(e -> e.getMessage())
                     .collect(Collectors.joining("; ")));
       }
     }
@@ -181,7 +170,7 @@ class ContractIT extends IntegrationTestBase {
   }
 
   static JsonNode resolve(JsonNode node) {
-    while (node.has("$ref")) node = SPEC.at(node.get("$ref").asText().substring(1));
+    while (node.has("$ref")) node = SPEC.at(node.get("$ref").asString().substring(1));
     return node;
   }
 }
