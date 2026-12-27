@@ -284,8 +284,8 @@ public class SalesOrderService {
   private record ProductCtx(
       long id, String uom, String taxCategory, LocalDate sellStart, LocalDate sellEnd) {}
 
-  public SalesOrder create(SalesOrderInput in) {
-    CurrentPrincipal p = CurrentPrincipal.get();
+  /** The customer, if it may place orders. */
+  private CustomerCtx orderingCustomer(String accountNumber) {
     CustomerCtx cust =
         jdbc.sql(
                 """
@@ -296,7 +296,7 @@ public class SalesOrderService {
                 JOIN sales.price_list pl ON pl.price_list_id = c.price_list_id
                 WHERE c.account_number = :code
                 """)
-            .param("code", in.accountNumber())
+            .param("code", accountNumber)
             .query((rs, i) ->
                 new CustomerCtx(
                     rs.getLong(1),
@@ -313,8 +313,8 @@ public class SalesOrderService {
             .optional()
             .orElseThrow(() ->
                 ApiException.unprocessable(
-                    "unknown-reference", "Unknown accountNumber '" + in.accountNumber() + "'"));
-    scope.assertVisible(cust.territoryId(), "Customer", in.accountNumber());
+                    "unknown-reference", "Unknown accountNumber '" + accountNumber + "'"));
+    scope.assertVisible(cust.territoryId(), "Customer", accountNumber);
     if (!cust.active())
       throw ApiException.unprocessable("customer-inactive", "Customer is inactive");
     if (cust.creditStatus().equals("BLOCKED")) {
@@ -324,6 +324,11 @@ public class SalesOrderService {
       throw ApiException.unprocessable(
           "configuration", "Customer currency does not match its price list");
     }
+    return cust;
+  }
+
+  public SalesOrder create(SalesOrderInput in) {
+    CustomerCtx cust = orderingCustomer(in.accountNumber());
     long billTo = address(cust.storeId(), in.billToAddressCode(), "Billing");
     long shipTo = address(cust.storeId(), in.shipToAddressCode(), "Shipping");
     Refs.CurrencyRate rate = refs.currencyRate(cust.currency(), in.orderDate());
@@ -360,100 +365,10 @@ public class SalesOrderService {
             .single();
 
     int minor = BusinessCalendar.minorUnit(cust.currency());
-    boolean canOverride =
-        p.hasAnyRole(Roles.SALES_MANAGER, Roles.ADMIN)
-            && SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("SCOPE_orders.price_override"));
     int lineNo = 0;
     for (LineInput li : in.lines()) {
       lineNo++;
-      ProductCtx prod =
-          jdbc.sql(
-                  """
-                  SELECT product_id, unit_measure_code, tax_category_code, sell_start_date, sell_end_date FROM production.product WHERE product_number = :productNumber
-                  """)
-              .param("productNumber", li.productNumber())
-              .query((rs, i) ->
-                  new ProductCtx(
-                      rs.getLong(1),
-                      rs.getString(2),
-                      rs.getString(3),
-                      rs.getObject(4, LocalDate.class),
-                      rs.getObject(5, LocalDate.class)))
-              .optional()
-              .orElseThrow(() ->
-                  ApiException.unprocessable(
-                      "unknown-reference", "Unknown productNumber '" + li.productNumber() + "'"));
-      if (in.orderDate().isBefore(prod.sellStart())
-          || (prod.sellEnd() != null && in.orderDate().isAfter(prod.sellEnd()))) {
-        throw ApiException.unprocessable(
-            "not-sellable", li.productNumber() + " is not sellable on " + in.orderDate());
-      }
-      BigDecimal qty = Money.required("quantity", li.quantity());
-      if (qty.signum() <= 0) throw ApiException.badRequest("quantity must be positive");
-      BigDecimal listPrice =
-          jdbc.sql(
-                  """
-                  SELECT unit_price FROM sales.price_list_item
-                  WHERE price_list_id = :pl AND product_id = :p AND start_date <= :d AND (end_date IS NULL OR end_date >= :d)
-                  """)
-              .param("pl", cust.priceListId())
-              .param("p", prod.id())
-              .param("d", in.orderDate())
-              .query(BigDecimal.class)
-              .optional()
-              .orElseThrow(() ->
-                  ApiException.unprocessable(
-                      "no-price", "No price for " + li.productNumber() + " on " + in.orderDate()));
-      BigDecimal unitPrice = listPrice;
-      boolean negotiated = li.unitPrice() != null || li.unitPriceDiscount() != null;
-      Offer offer = bestOffer(prod.id(), in.orderDate(), qty, negotiated);
-      BigDecimal discount = offer.discountPct();
-      if (negotiated) {
-        if (!canOverride) {
-          throw ApiException.forbidden(
-              "Price override requires sales.manager and scope orders.price_override");
-        }
-        if (li.unitPrice() != null) unitPrice = Money.required("unitPrice", li.unitPrice());
-        if (li.unitPriceDiscount() != null)
-          discount = Money.required("unitPriceDiscount", li.unitPriceDiscount());
-      }
-      String taxCategory = cust.taxTreatment().equals("EXPORT") ? "EXPORT" : prod.taxCategory();
-      BigDecimal taxRate =
-          jdbc.sql(
-                  """
-                  SELECT tax_rate FROM sales.sales_tax_rate
-                  WHERE tax_category_code = :t AND start_date <= :d AND (end_date IS NULL OR end_date >= :d)
-                  """)
-              .param("t", taxCategory)
-              .param("d", in.orderDate())
-              .query(BigDecimal.class)
-              .single();
-      BigDecimal amount =
-          Money.round(qty.multiply(unitPrice).multiply(BigDecimal.ONE.subtract(discount)), minor);
-      jdbc.sql(
-              """
-              INSERT INTO sales.sales_order_detail (sales_order_id, line_number, product_id, special_offer_id, location_id, unit_measure_code,
-                  order_qty, unit_list_price, unit_price, unit_price_discount, line_total, tax_category_code, tax_rate,
-                  due_date)
-              VALUES (:o, :n, :p, :offer, :w, :uom, :q, :lp, :up, :disc, :amt, :tc, :tr, :due)
-              """)
-          .param("o", orderId)
-          .param("n", lineNo)
-          .param("p", prod.id())
-          .param("offer", offer.id())
-          .param(
-              "w", li.locationCode() == null ? defaultLocation : refs.location(li.locationCode()))
-          .param("uom", prod.uom())
-          .param("q", qty)
-          .param("lp", listPrice)
-          .param("up", unitPrice)
-          .param("disc", discount)
-          .param("amt", amount)
-          .param("tc", taxCategory)
-          .param("tr", taxRate)
-          .param("due", li.dueDate() == null ? in.dueDate() : li.dueDate())
-          .update();
+      addLine(orderId, lineNo, in, li, cust, defaultLocation);
     }
     jdbc.sql(
             """
@@ -472,6 +387,114 @@ public class SalesOrderService {
     SalesOrder created = load(salesOrderNumber);
     outbox.publish("SalesOrder", salesOrderNumber, "SalesOrderCreated", in.orderDate(), created);
     return created;
+  }
+
+  private void addLine(
+      long orderId,
+      int lineNo,
+      SalesOrderInput in,
+      LineInput li,
+      CustomerCtx cust,
+      long defaultLocation) {
+    ProductCtx prod = sellableProduct(li.productNumber(), in.orderDate());
+    BigDecimal qty = Money.required("quantity", li.quantity());
+    if (qty.signum() <= 0) throw ApiException.badRequest("quantity must be positive");
+    BigDecimal listPrice =
+        jdbc.sql(
+                """
+                SELECT unit_price FROM sales.price_list_item
+                WHERE price_list_id = :pl AND product_id = :p AND start_date <= :d AND (end_date IS NULL OR end_date >= :d)
+                """)
+            .param("pl", cust.priceListId())
+            .param("p", prod.id())
+            .param("d", in.orderDate())
+            .query(BigDecimal.class)
+            .optional()
+            .orElseThrow(() ->
+                ApiException.unprocessable(
+                    "no-price", "No price for " + li.productNumber() + " on " + in.orderDate()));
+    BigDecimal unitPrice = listPrice;
+    boolean negotiated = li.unitPrice() != null || li.unitPriceDiscount() != null;
+    Offer offer = bestOffer(prod.id(), in.orderDate(), qty, negotiated);
+    BigDecimal discount = offer.discountPct();
+    if (negotiated) {
+      if (!mayOverridePrice()) {
+        throw ApiException.forbidden(
+            "Price override requires sales.manager and scope orders.price_override");
+      }
+      if (li.unitPrice() != null) unitPrice = Money.required("unitPrice", li.unitPrice());
+      if (li.unitPriceDiscount() != null)
+        discount = Money.required("unitPriceDiscount", li.unitPriceDiscount());
+    }
+    String taxCategory = cust.taxTreatment().equals("EXPORT") ? "EXPORT" : prod.taxCategory();
+    BigDecimal taxRate =
+        jdbc.sql(
+                """
+                SELECT tax_rate FROM sales.sales_tax_rate
+                WHERE tax_category_code = :t AND start_date <= :d AND (end_date IS NULL OR end_date >= :d)
+                """)
+            .param("t", taxCategory)
+            .param("d", in.orderDate())
+            .query(BigDecimal.class)
+            .single();
+    BigDecimal amount =
+        Money.round(
+            qty.multiply(unitPrice).multiply(BigDecimal.ONE.subtract(discount)),
+            BusinessCalendar.minorUnit(cust.currency()));
+    jdbc.sql(
+            """
+            INSERT INTO sales.sales_order_detail (sales_order_id, line_number, product_id, special_offer_id, location_id, unit_measure_code,
+                order_qty, unit_list_price, unit_price, unit_price_discount, line_total, tax_category_code, tax_rate,
+                due_date)
+            VALUES (:o, :n, :p, :offer, :w, :uom, :q, :lp, :up, :disc, :amt, :tc, :tr, :due)
+            """)
+        .param("o", orderId)
+        .param("n", lineNo)
+        .param("p", prod.id())
+        .param("offer", offer.id())
+        .param("w", li.locationCode() == null ? defaultLocation : refs.location(li.locationCode()))
+        .param("uom", prod.uom())
+        .param("q", qty)
+        .param("lp", listPrice)
+        .param("up", unitPrice)
+        .param("disc", discount)
+        .param("amt", amount)
+        .param("tc", taxCategory)
+        .param("tr", taxRate)
+        .param("due", li.dueDate() == null ? in.dueDate() : li.dueDate())
+        .update();
+  }
+
+  private ProductCtx sellableProduct(String productNumber, LocalDate orderDate) {
+    ProductCtx prod =
+        jdbc.sql(
+                """
+                SELECT product_id, unit_measure_code, tax_category_code, sell_start_date, sell_end_date FROM production.product WHERE product_number = :productNumber
+                """)
+            .param("productNumber", productNumber)
+            .query((rs, i) ->
+                new ProductCtx(
+                    rs.getLong(1),
+                    rs.getString(2),
+                    rs.getString(3),
+                    rs.getObject(4, LocalDate.class),
+                    rs.getObject(5, LocalDate.class)))
+            .optional()
+            .orElseThrow(() ->
+                ApiException.unprocessable(
+                    "unknown-reference", "Unknown productNumber '" + productNumber + "'"));
+    if (orderDate.isBefore(prod.sellStart())
+        || (prod.sellEnd() != null && orderDate.isAfter(prod.sellEnd()))) {
+      throw ApiException.unprocessable(
+          "not-sellable", productNumber + " is not sellable on " + orderDate);
+    }
+    return prod;
+  }
+
+  private static boolean mayOverridePrice() {
+    return CurrentPrincipal.get().hasAnyRole(Roles.SALES_MANAGER, Roles.ADMIN)
+        && SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+            .anyMatch(a -> a.getAuthority().equals("SCOPE_orders.price_override"));
   }
 
   private record Offer(long id, BigDecimal discountPct) {}

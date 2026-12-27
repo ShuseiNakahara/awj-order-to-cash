@@ -41,6 +41,7 @@ from o2csim.model import (
     FiscalPeriod,
     Invoice,
     OpenItem,
+    PayProfile,
     ProductDoc,
     Receipt,
     SalesOrder,
@@ -267,6 +268,70 @@ def poisson(rng: random.Random, lam: float) -> int:
         k += 1
 
 
+def exact_match(
+    invs: list[OpenItem], cm_total: Decimal, cash: Decimal, tol: Decimal
+) -> tuple[list[OpenItem], Decimal, Decimal] | None:
+    """Invoices that the cash settles, up to a bank fee: (invoices, credit memos used, fee)."""
+    groups = [[i] for i in invs] + [invs[:k] for k in range(2, len(invs) + 1)]
+    for cm_use in [cm_total, D(0)] if cm_total else [D(0)]:
+        for g in groups:
+            diff = sum(D(i["openAmount"]) for i in g) - cm_use - cash
+            if D(0) <= diff <= tol:
+                return g, cm_use, diff
+    return None
+
+
+class Applications:
+    """The lines of one request that applies a receipt."""
+
+    def __init__(self, currency: str, applied: date) -> None:
+        self.currency, self.applied = currency, applied
+        self.lines: list[dict[str, str]] = []
+
+    def add(self, invoice: str | None, amount: Decimal, kind: str = "INVOICE") -> None:
+        if amount <= 0:
+            return
+        line = {} if invoice is None else {"invoiceNumber": invoice}
+        line["applicationType"] = kind
+        line["appliedAmount"] = money(amount, self.currency)
+        line["appliedDate"] = self.applied.isoformat()
+        self.lines.append(line)
+
+    def use_credit_memos(self, cms: list[OpenItem], total: Decimal) -> None:
+        for cm in cms:
+            if total <= 0:
+                break
+            take = min(total, -D(cm["openAmount"]))
+            self.add(cm["invoiceNumber"], take, "CREDIT_MEMO")
+            total -= take
+
+    def settle_exactly(self, invs: list[OpenItem], fee: Decimal) -> None:
+        """Close every invoice; the bank fee comes off the last one."""
+        for i in invs[:-1]:
+            self.add(i["invoiceNumber"], D(i["openAmount"]))
+        last = invs[-1]
+        self.add(last["invoiceNumber"], D(last["openAmount"]) - fee)
+        self.add(last["invoiceNumber"], fee, "BANK_FEE")
+
+    def settle_oldest_first(
+        self, invs: list[OpenItem], pool: Decimal, tol: Decimal, chronic: bool
+    ) -> Decimal:
+        """Spend the pool on the invoices in order and return what is left."""
+        for i in invs:
+            if pool <= 0:
+                break
+            open_amt = D(i["openAmount"])
+            take = min(open_amt, pool)
+            self.add(i["invoiceNumber"], take)
+            pool -= take
+            rest = open_amt - take
+            if 0 < rest <= tol:
+                self.add(i["invoiceNumber"], rest, "BANK_FEE")
+            elif self.currency == "JPY" and 0 < rest <= 10000 and chronic:
+                self.add(i["invoiceNumber"], rest, "WRITE_OFF")
+        return pool
+
+
 class Sim:
     def __init__(self, api: Api, state_path: Path, state: State) -> None:
         self.api = api
@@ -352,35 +417,8 @@ class Sim:
         """One-time go-live: reference checks, period close, catalog, prices, customers."""
         api, rng = self.api, random.Random(f"{self.s['seed']}:setup")
         self.today = start
-        territories = api.get("product", "/sales-territories").items(Territory)
-        missing = {"JP-EAST", "JP-CENTRAL", "JP-WEST", "APAC"} - {
-            t["territoryCode"] for t in territories
-        }
-        if missing:
-            raise SystemExit(
-                f"bootstrap_org.sql has not been loaded (missing territories {missing})"
-            )
-        employees = api.pages("product", "/employees", Employee)
-        for e in employees:
-            territory = e.get("territoryCode")
-            if territory is not None and e["currentFlag"]:
-                self.s["employees"].setdefault(territory, []).append(
-                    e["employeeNumber"]
-                )
-
-        provinces = api.get("product", "/state-provinces").items(StateProvince)
-        self.s["province_territory"] = {
-            p["stateProvinceKey"]: p["territoryCode"] for p in provinces
-        }
-
-        # go-live: periods before the start date are closed
-        for fy in range(start.year - 6, start.year + 1):
-            periods = api.get("finance", "/fiscal-periods", fiscalYear=fy).items(
-                FiscalPeriod
-            )
-            for p in periods:
-                if p["status"] == "OPEN" and date.fromisoformat(p["endDate"]) < start:
-                    self._close_period(p["fiscalYear"], p["fiscalPeriod"])
+        self._load_organisation()
+        self._close_past_periods(start)
 
         self.s["usd"] = round(rng.uniform(140, 155), 2)
         self._put_fx(jpcal.previous_business_day(start, inclusive=False, bank=True))
@@ -414,6 +452,39 @@ class Sim:
             api.calls,
         )
 
+    def _load_organisation(self) -> None:
+        """Check the reference data and remember the sales people and territories."""
+        territories = self.api.get("product", "/sales-territories").items(Territory)
+        missing = {"JP-EAST", "JP-CENTRAL", "JP-WEST", "APAC"} - {
+            t["territoryCode"] for t in territories
+        }
+        if missing:
+            raise SystemExit(
+                f"bootstrap_org.sql has not been loaded (missing territories {missing})"
+            )
+        employees = self.api.pages("product", "/employees", Employee)
+        for e in employees:
+            territory = e.get("territoryCode")
+            if territory is not None and e["currentFlag"]:
+                self.s["employees"].setdefault(territory, []).append(
+                    e["employeeNumber"]
+                )
+
+        provinces = self.api.get("product", "/state-provinces").items(StateProvince)
+        self.s["province_territory"] = {
+            p["stateProvinceKey"]: p["territoryCode"] for p in provinces
+        }
+
+    def _close_past_periods(self, start: date) -> None:
+        """Go-live: periods before the start date are closed."""
+        for fy in range(start.year - 6, start.year + 1):
+            periods = self.api.get("finance", "/fiscal-periods", fiscalYear=fy).items(
+                FiscalPeriod
+            )
+            for p in periods:
+                if p["status"] == "OPEN" and date.fromisoformat(p["endDate"]) < start:
+                    self._close_period(p["fiscalYear"], p["fiscalPeriod"])
+
     # ============================================================ day loop
     def begin_day(self, d: date) -> None:
         if self.s["built_day"] == d.isoformat():
@@ -424,30 +495,35 @@ class Sim:
         if bank:
             self.push(at(d, 8, 30), "fx")
         if bday:
-            # billing runs: for each closing date whose next business day is today
-            for back in range(1, 10):
-                c = d - timedelta(days=back)
-                if jpcal.next_business_day(c, inclusive=False) != d:
-                    break
-                if c.day == 20 or c == jpcal.month_end(c):
-                    self.push(at(d, 9, 0), "billing_run", closing=c.isoformat())
-            if d == jpcal.nth_business_day(d.year, d.month, 3):
-                self.push(at(d, 17, 0), "fiscal_close")
-            self.push(at(d, 10, 0), "credit_desk")
-            if d.month in (1, 4, 7, 10) and d == jpcal.nth_business_day(
-                d.year, d.month, 1
-            ):
-                self.push(at(d, 15, 0), "credit_review")
-            if d.month in (2, 8) and d == jpcal.nth_business_day(d.year, d.month, 1):
-                self.push(at(d, 10, 0), "launch")
-            if d.month == 3 and d == jpcal.nth_business_day(d.year, 3, 1):
-                self.push(at(d, 10, 30), "price_revision")
-            if d.month == 4 and d == jpcal.nth_business_day(d.year, 4, 1):
-                self.push(at(d, 8, 0), "list_price_update")
-                self.push(at(d, 9, 0), "realign")
+            self._schedule_billing_runs(d)
+            self._schedule_desk_work(d)
             self._customer_churn(d)
         self._arrivals(d)
         self.s["built_day"] = d.isoformat()
+
+    def _schedule_billing_runs(self, d: date) -> None:
+        """One run for each closing date whose next business day is today."""
+        for back in range(1, 10):
+            c = d - timedelta(days=back)
+            if jpcal.next_business_day(c, inclusive=False) != d:
+                break
+            if c.day == 20 or c == jpcal.month_end(c):
+                self.push(at(d, 9, 0), "billing_run", closing=c.isoformat())
+
+    def _schedule_desk_work(self, d: date) -> None:
+        """The monthly, quarterly and yearly routines that fall on this business day."""
+        if d == jpcal.nth_business_day(d.year, d.month, 3):
+            self.push(at(d, 17, 0), "fiscal_close")
+        self.push(at(d, 10, 0), "credit_desk")
+        if d.month in (1, 4, 7, 10) and d == jpcal.nth_business_day(d.year, d.month, 1):
+            self.push(at(d, 15, 0), "credit_review")
+        if d.month in (2, 8) and d == jpcal.nth_business_day(d.year, d.month, 1):
+            self.push(at(d, 10, 0), "launch")
+        if d.month == 3 and d == jpcal.nth_business_day(d.year, 3, 1):
+            self.push(at(d, 10, 30), "price_revision")
+        if d.month == 4 and d == jpcal.nth_business_day(d.year, 4, 1):
+            self.push(at(d, 8, 0), "list_price_update")
+            self.push(at(d, 9, 0), "realign")
 
     def end_day(self, d: date) -> None:
         self.s["day"] = d.isoformat()
@@ -549,14 +625,8 @@ class Sim:
         Rates have a floor that does not shrink with scale, so that even a small
         simulation produces dimension history (SCD material) every year.
         """
-        rng, scale = self.rng, self.s["scale"]
-        for seg, conf in SEGMENTS.items():
-            share = 0.06 if seg != "OVERSEAS_DISTRIBUTOR" else 0.1
-            yearly_new = max(
-                conf["n"] * scale * share, 4.0 if seg == "SPECIALTY_DEALER" else 0.5
-            )
-            for _ in range(poisson(rng, yearly_new / 245)):
-                self.push(at(d, 11, rng.randint(0, 59)), "onboard", segment=seg)
+        rng = self.rng
+        self._schedule_onboarding(d)
         live = [
             (code, c)
             for code, c in self.s["customers"].items()
@@ -578,6 +648,16 @@ class Sim:
                 )
             elif c["legal_form"] == "有限会社" and rng.random() < p_rename:
                 self.push(at(d, 10, 15), "rename", customer=code)
+
+    def _schedule_onboarding(self, d: date) -> None:
+        rng, scale = self.rng, self.s["scale"]
+        for seg, conf in SEGMENTS.items():
+            share = 0.06 if seg != "OVERSEAS_DISTRIBUTOR" else 0.1
+            yearly_new = max(
+                conf["n"] * scale * share, 4.0 if seg == "SPECIALTY_DEALER" else 0.5
+            )
+            for _ in range(poisson(rng, yearly_new / 245)):
+                self.push(at(d, 11, rng.randint(0, 59)), "onboard", segment=seg)
 
     # ============================================================ catalog and customers
     def _create_family(
@@ -690,13 +770,7 @@ class Sim:
         conf = SEGMENTS[seg]
         code = f"C{self.s['next_customer']:06d}"
         self.s["next_customer"] += 1
-        for _ in range(20):
-            name, kana, payer = names.company(rng, seg)
-            if name not in self.s["used_names"]:
-                break
-        else:
-            name = f"{name} 第{self.s['next_customer'] % 100}"
-        self.s["used_names"].append(name)
+        name, kana, payer = self._unused_name(seg, rng)
         legal = next((f for f in names.LEGAL_FORMS if f in name), None)
         term = rng.choices(list(conf["terms"]), weights=list(conf["terms"].values()))[0]
         channel = rng.choices(
@@ -733,23 +807,7 @@ class Sim:
             "contacts": [contact],
         }
         self.api.create("sales", "/customers", body, f"customer:{code}")
-        # credit limit: about two to three months of expected purchases; some deliberately tight
-        monthly = (
-            {
-                "SPECIALTY_DEALER": 1.2e6,
-                "MASS_RETAILER": 6e7,
-                "ECOMMERCE": 1.5e7,
-                "CORPORATE": 8e6,
-                "OVERSEAS_DISTRIBUTOR": 3e7,
-            }[seg]
-            * size
-            * rate
-            / conf["rate"]
-        )
-        limit = (
-            int(monthly * rng.choice([1.2, 2.5, 2.5, 3, 3.5]) // 100000 * 100000)
-            or 300000
-        )
+        limit = self._credit_limit(seg, rng, size, rate)
         self.api.patch("credit", f"/customers/{code}", {"creditLimitJpy": str(limit)})
         late = rng.random() < (0.12 if seg == "SPECIALTY_DEALER" else 0.05)
         self.s["customers"][code] = {
@@ -774,24 +832,58 @@ class Sim:
             "ready": (
                 onboarded if initial else onboarded + timedelta(days=rng.randint(7, 30))
             ).isoformat(),
-            "pay": {
-                "late": late,
-                "late_days": rng.randint(5, 40),
-                "chronic": late and rng.random() < 0.4,
-                "fee": seg in ("SPECIALTY_DEALER", "CORPORATE")
-                and rng.random() < 0.45
-                or seg == "OVERSEAS_DISTRIBUTOR"
-                and rng.random() < 0.5,
-                "prev_bday": rng.random() < 0.7,
-                "mismatch": rng.choice([0.0, 0.0, 0.02, 0.05, 0.15]),
-                "electronic": seg in ("MASS_RETAILER", "CORPORATE")
-                and rng.random() < 0.3,
-            },
+            "pay": self._pay_profile(seg, rng, late),
             "sales": {},
             "cms": [],
             "price_off": rng.random() < 0.15,
         }
         return code
+
+    def _unused_name(self, seg: str, rng: random.Random) -> tuple[str, str, str]:
+        """Name, kana and payer name of a company that is not a customer yet."""
+        for _ in range(20):
+            name, kana, payer = names.company(rng, seg)
+            if name not in self.s["used_names"]:
+                break
+        else:
+            name = f"{name} 第{self.s['next_customer'] % 100}"
+        self.s["used_names"].append(name)
+        return name, kana, payer
+
+    @staticmethod
+    def _credit_limit(seg: str, rng: random.Random, size: float, rate: float) -> int:
+        """About two to three months of expected purchases; some deliberately tight."""
+        monthly = (
+            {
+                "SPECIALTY_DEALER": 1.2e6,
+                "MASS_RETAILER": 6e7,
+                "ECOMMERCE": 1.5e7,
+                "CORPORATE": 8e6,
+                "OVERSEAS_DISTRIBUTOR": 3e7,
+            }[seg]
+            * size
+            * rate
+            / SEGMENTS[seg]["rate"]
+        )
+        return (
+            int(monthly * rng.choice([1.2, 2.5, 2.5, 3, 3.5]) // 100000 * 100000)
+            or 300000
+        )
+
+    @staticmethod
+    def _pay_profile(seg: str, rng: random.Random, late: bool) -> PayProfile:
+        return {
+            "late": late,
+            "late_days": rng.randint(5, 40),
+            "chronic": late and rng.random() < 0.4,
+            "fee": seg in ("SPECIALTY_DEALER", "CORPORATE")
+            and rng.random() < 0.45
+            or seg == "OVERSEAS_DISTRIBUTOR"
+            and rng.random() < 0.5,
+            "prev_bday": rng.random() < 0.7,
+            "mismatch": rng.choice([0.0, 0.0, 0.02, 0.05, 0.15]),
+            "electronic": seg in ("MASS_RETAILER", "CORPORATE") and rng.random() < 0.3,
+        }
 
     def _addresses(
         self,
@@ -920,7 +1012,7 @@ class Sim:
     def _basket(self, c: Customer, d: date) -> list[dict[str, str]]:
         rng = self.rng
         seg = c["segment"]
-        (lo, hi), qty = BASKET[seg]
+        lo, hi = BASKET[seg][0]
         pref = CATEGORY_PREF[seg]
         avail = [
             (s, p)
@@ -943,16 +1035,7 @@ class Sim:
             sku, p = rng.choices(avail, weights=weights)[0]
             if sku in chosen:
                 continue
-            qlo, qhi = qty[p["category"]]
-            q = max(
-                1, round(rng.triangular(qlo, qhi, qlo) * min(3.0, c["size"]) ** 0.5)
-            )
-            if (
-                seg in ("MASS_RETAILER", "ECOMMERCE", "OVERSEAS_DISTRIBUTOR")
-                and p["category"] != "BIKES"
-                and q >= 10
-            ):
-                q = q // 5 * 5  # case packs
+            q = self._quantity(c, p["category"])
             line = {"productNumber": sku, "quantity": str(q)}
             if seg == "OVERSEAS_DISTRIBUTOR":
                 line["locationCode"] = "WH-KANTO"  # export via Yokohama
@@ -962,6 +1045,20 @@ class Sim:
                 )  # 営業値引き: replaces any special offer
             chosen[sku] = line
         return list(chosen.values())
+
+    def _quantity(self, c: Customer, category: str) -> int:
+        seg = c["segment"]
+        qlo, qhi = BASKET[seg][1][category]
+        q: int = max(
+            1, round(self.rng.triangular(qlo, qhi, qlo) * min(3.0, c["size"]) ** 0.5)
+        )
+        if (
+            seg in ("MASS_RETAILER", "ECOMMERCE", "OVERSEAS_DISTRIBUTOR")
+            and category != "BIKES"
+            and q >= 10
+        ):
+            q = q // 5 * 5  # case packs
+        return q
 
     def on_order(self, when: str, customer: str, n: int) -> None:
         rng, d, c = self.rng, self.today, self.s["customers"][customer]
@@ -1505,39 +1602,14 @@ class Sim:
         c = self.s["customers"][customer]
         cur = c["currency"]
         amount = sum((D(a) for _, a in plan["items"]), D(0))
-        # 赤伝相殺: deduct credit memos the customer has received, while the payment stays positive
-        keep = []
-        for cm, cm_amt in c["cms"]:
-            if amount + D(cm_amt) > 0:
-                amount += D(cm_amt)
-            else:
-                keep.append([cm, cm_amt])
-        c["cms"] = keep
+        amount = self._deduct_credit_memos(c, amount)
         if c["pay"]["fee"]:
             amount -= (
                 D("20") if cur == "USD" else (D("440") if amount < 30000 else D("660"))
             )
         if amount <= 0:
             return
-        payer = c["payer"]
-        if rng.random() < c["pay"]["mismatch"]:
-            variants = [
-                payer.replace("ｶ)", "")
-                .replace("(ｶ", "")
-                .replace("ﾕ)", "")
-                .replace("(ﾕ", ""),
-                payer + " ｼﾃﾝ",
-                payer[:12],
-                "ﾀﾞｲﾋﾖｳ " + names.to_bank_kana(rng.choice(names.SURNAMES)[1]),
-            ]
-            payer = rng.choice(variants)
-            # a shortened name could match a similarly named customer (信濃スポーツ㈱ / ㈱信濃スポーツ)
-            if any(
-                o is not c
-                and names.payer_stem(o["payer"]) == names.payer_stem(c["payer"])
-                for o in self.s["customers"].values()
-            ):
-                payer = variants[-1]
+        payer = self._transfer_name(c)
         method = (
             "ELECTRONIC_RECORD"
             if c["pay"]["electronic"] and amount > 1_000_000
@@ -1578,6 +1650,42 @@ class Sim:
                 customer=customer,
                 register=not payer.startswith("ﾀﾞｲﾋﾖｳ"),
             )
+
+    @staticmethod
+    def _deduct_credit_memos(c: Customer, amount: Decimal) -> Decimal:
+        """赤伝相殺: deduct credit memos the customer has received, while the payment stays positive."""
+        keep = []
+        for cm, cm_amt in c["cms"]:
+            if amount + D(cm_amt) > 0:
+                amount += D(cm_amt)
+            else:
+                keep.append([cm, cm_amt])
+        c["cms"] = keep
+        return amount
+
+    def _transfer_name(self, c: Customer) -> str:
+        """The payer name on the bank statement, which sometimes differs from the registered one."""
+        rng = self.rng
+        payer = c["payer"]
+        if rng.random() < c["pay"]["mismatch"]:
+            variants = [
+                payer.replace("ｶ)", "")
+                .replace("(ｶ", "")
+                .replace("ﾕ)", "")
+                .replace("(ﾕ", ""),
+                payer + " ｼﾃﾝ",
+                payer[:12],
+                "ﾀﾞｲﾋﾖｳ " + names.to_bank_kana(rng.choice(names.SURNAMES)[1]),
+            ]
+            payer = rng.choice(variants)
+            # a shortened name could match a similarly named customer (信濃スポーツ㈱ / ㈱信濃スポーツ)
+            if any(
+                o is not c
+                and names.payer_stem(o["payer"]) == names.payer_stem(c["payer"])
+                for o in self.s["customers"].values()
+            ):
+                payer = variants[-1]
+        return payer
 
     def on_identify(
         self, when: str, receipt: str, customer: str, register: bool
@@ -1626,81 +1734,25 @@ class Sim:
         )
         cm_total = -sum((D(i["openAmount"]) for i in cms), D(0))
         tol = D("1000") if cur == "JPY" else D("30")
-        apps: list[dict[str, str]] = []
-        app_date = d.isoformat()
+        apps = Applications(cur, d)
 
-        def inv_app(no: str, amt: Decimal, typ: str = "INVOICE") -> None:
-            if amt > 0:
-                apps.append(
-                    {
-                        "invoiceNumber": no,
-                        "applicationType": typ,
-                        "appliedAmount": money(amt, cur),
-                        "appliedDate": app_date,
-                    }
-                )
-
-        def use_cms(total: Decimal) -> None:
-            left = total
-            for cm in cms:
-                if left <= 0:
-                    break
-                take = min(left, -D(cm["openAmount"]))
-                inv_app(cm["invoiceNumber"], take, "CREDIT_MEMO")
-                left -= take
-
-        groups = [[i] for i in invs] + [invs[:k] for k in range(2, len(invs) + 1)]
-        plan: tuple[list[OpenItem], Decimal, Decimal] | None = None
-        for cm_use in [cm_total, D(0)] if cm_total else [D(0)]:
-            for g in groups:
-                diff = sum(D(i["openAmount"]) for i in g) - cm_use - cash
-                if D(0) <= diff <= tol:
-                    plan = (g, cm_use, diff)
-                    break
-            if plan:
-                break
+        plan = exact_match(invs, cm_total, cash, tol)
         if plan:  # 完全一致 (手数料差引を含む)
-            g, cm_use, diff = plan
-            for i in g[:-1]:
-                inv_app(i["invoiceNumber"], D(i["openAmount"]))
-            inv_app(g[-1]["invoiceNumber"], D(g[-1]["openAmount"]) - diff)
-            if diff > 0:
-                inv_app(g[-1]["invoiceNumber"], diff, "BANK_FEE")
-            use_cms(cm_use)
+            group, cm_use, fee = plan
+            apps.settle_exactly(group, fee)
+            apps.use_credit_memos(cms, cm_use)
             self.stats["apply:exact"] += 1
         else:  # 一部入金: oldest first
             cm_use = min(cm_total, sum((D(i["openAmount"]) for i in invs), D(0)))
-            pool = cash + cm_use
-            for i in invs:
-                if pool <= 0:
-                    break
-                open_amt = D(i["openAmount"])
-                take = min(open_amt, pool)
-                inv_app(i["invoiceNumber"], take)
-                pool -= take
-                rest = open_amt - take
-                if 0 < rest <= tol:
-                    inv_app(i["invoiceNumber"], rest, "BANK_FEE")
-                elif (
-                    cur == "JPY"
-                    and 0 < rest <= 10000
-                    and self.s["customers"][customer]["pay"]["chronic"]
-                ):
-                    inv_app(i["invoiceNumber"], rest, "WRITE_OFF")
-            use_cms(cm_use)
-            if pool > 0:
-                apps.append(
-                    {
-                        "applicationType": "ON_ACCOUNT",
-                        "appliedAmount": money(pool, cur),
-                        "appliedDate": app_date,
-                    }
-                )
+            chronic = self.s["customers"][customer]["pay"]["chronic"]
+            left = apps.settle_oldest_first(invs, cash + cm_use, tol, chronic)
+            apps.use_credit_memos(cms, cm_use)
+            apps.add(None, left, "ON_ACCOUNT")
             self.stats["apply:fifo"] += 1
-        if apps:
+        if apps.lines:
             self.api.create(
                 "ar",
                 f"/receipts/{receipt}/applications",
-                {"applications": apps},
+                {"applications": apps.lines},
                 f"apply:{receipt}:{d}",
             )
