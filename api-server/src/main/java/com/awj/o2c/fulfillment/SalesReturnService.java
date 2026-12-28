@@ -17,7 +17,6 @@ import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Limit;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -56,7 +55,7 @@ public class SalesReturnService {
       List<ReturnLine> lines,
       @JsonUnwrapped Audit audit) {}
 
-  private final JdbcClient jdbc;
+  private final Refs refs;
   private final EntityManager em;
   private final SalesReturnRepository returns;
   private final ShipmentRepository shipments;
@@ -67,7 +66,7 @@ public class SalesReturnService {
   private final Outbox outbox;
 
   public SalesReturnService(
-      JdbcClient jdbc,
+      Refs refs,
       EntityManager em,
       SalesReturnRepository returns,
       ShipmentRepository shipments,
@@ -76,7 +75,7 @@ public class SalesReturnService {
       Tx tx,
       DataScope scope,
       Outbox outbox) {
-    this.jdbc = jdbc;
+    this.refs = refs;
     this.em = em;
     this.returns = returns;
     this.shipments = shipments;
@@ -183,7 +182,7 @@ public class SalesReturnService {
       throw ApiException.unprocessable("dates", "requestedDate is before the ship date");
     }
     String number =
-        Refs.nextNumber(jdbc, "RT", in.requestedDate(), "fulfillment.sales_return_number_seq");
+        refs.nextNumber("RT", in.requestedDate(), "fulfillment.sales_return_number_seq");
     SalesReturnHeaderEntity created = new SalesReturnHeaderEntity();
     created.returnNumber = number;
     created.customer = ship.salesOrder.customer();

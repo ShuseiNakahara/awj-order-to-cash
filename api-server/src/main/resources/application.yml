@@ -10,10 +10,12 @@ spring:
       connection-init-sql: SET TIME ZONE 'UTC'
   jpa:
     open-in-view: false # トランザクションの範囲を Tx に限定する
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
       ddl-auto: none # スキーマは Flyway だけが変更する
     properties:
       hibernate:
+        boot.allow_jdbc_metadata_access: false # DB が停止していても API を起動できるようにする
         default_batch_fetch_size: 1000 # 一覧の最大件数。関連を行ごとに問い合わせない
   security:
     oauth2:

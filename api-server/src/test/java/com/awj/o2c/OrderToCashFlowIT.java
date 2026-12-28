@@ -428,6 +428,61 @@ class OrderToCashFlowIT extends IntegrationTestBase {
   }
 
   @Test
+  void secondPeriodicInvoice_carriesForwardTheUnpaidBalance() {
+    String sfx = suffix();
+    String sku = products(sfx).get(1);
+    String cust = customer(sfx, "EOM_NEXT_EOM", "10000000");
+    for (String month : List.of("2027-01", "2027-02")) {
+      Res o =
+          post(
+              SALES,
+              "/sales-orders",
+              map(
+                  "accountNumber",
+                  cust,
+                  "orderChannel",
+                  "WEB",
+                  "orderDate",
+                  month + "-10",
+                  "lines",
+                  List.of(map("productNumber", sku, "quantity", "5"))));
+      assertThat(o.status()).as(o.body().toString()).isEqualTo(201);
+      String number = o.text("salesOrderNumber");
+      action(SALES, "/sales-orders/" + number + ":confirm", o.etag(), null);
+      Res sh =
+          post(
+              WAREHOUSE,
+              "/shipments",
+              map(
+                  "salesOrderNumber",
+                  number,
+                  "locationCode",
+                  "WH-KANTO",
+                  "plannedShipDate",
+                  month + "-11",
+                  "lines",
+                  List.of(map("orderLineNumber", 1, "quantity", "5"))));
+      Res shipped =
+          action(
+              WAREHOUSE,
+              "/shipments/" + sh.text("shipmentNumber") + ":ship",
+              sh.etag(),
+              map("shipDate", month + "-11"));
+      assertThat(shipped.status()).as(shipped.body().toString()).isEqualTo(200);
+      String closingDate = java.time.YearMonth.parse(month).atEndOfMonth().toString();
+      Res run = post(BILLING, "/billing-runs", map("closingDate", closingDate));
+      assertThat(run.status()).as(run.body().toString()).isEqualTo(202);
+    }
+    JsonNode invoices = get(BILLING, "/invoices?accountNumber=" + cust).body().get("items");
+    assertThat(invoices).hasSize(2);
+    JsonNode second = invoices.get(1);
+    assertThat(second.get("billingPeriodStart").asString()).isEqualTo("2027-02-01");
+    assertThat(second.get("previousBilledAmount").asString()).isEqualTo("15163.00");
+    assertThat(second.get("receivedAmount").asString()).isEqualTo("0.00");
+    assertThat(second.get("carriedForwardAmount").asString()).isEqualTo("15163.00");
+  }
+
+  @Test
   void perShipmentCustomer_isInvoicedAtShipment_andReturnCreatesCreditMemo() {
     String sfx = suffix();
     List<String> skus = products(sfx);

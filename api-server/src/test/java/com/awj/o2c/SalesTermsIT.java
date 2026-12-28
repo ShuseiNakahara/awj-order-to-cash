@@ -241,6 +241,36 @@ class SalesTermsIT extends IntegrationTestBase {
     assertThat(patch(SALES, path, before.etag(), map("name", "競合")).status()).isEqualTo(412);
   }
 
+  /** 監査列はトリガーだけが更新する。応答と ETag は、更新後のデータベースの値と一致する。 */
+  @Test
+  void everyPatch_advancesTheVersionByOne_andReturnsTheStoredAuditColumns() throws Exception {
+    setUp();
+    for (String[] t :
+        List.of(
+            new String[] {"/customers/" + customer, "sales.customer", "account_number", customer},
+            new String[] {
+              "/products/" + product, "production.product", "product_number", product
+            })) {
+      Res before = get(ADMIN, t[0]);
+      Res after = patch(ADMIN, t[0], before.etag(), map("name", before.text("name")));
+      assertThat(after.status()).as(after.body().toString()).isEqualTo(200);
+      int version = before.body().get("rowVersion").asInt() + 1;
+      try (var c = DriverManager.getConnection(dbUrl());
+          var rs =
+              c.createStatement()
+                  .executeQuery(
+                      "SELECT row_version, created_by, updated_by FROM %s WHERE %s = '%s'"
+                          .formatted(t[1], t[2], t[3]))) {
+        rs.next();
+        assertThat(rs.getInt(1)).isEqualTo(version);
+        assertThat(after.etag()).isEqualTo("\"" + version + "\"");
+        assertThat(after.body().get("rowVersion").asInt()).isEqualTo(version);
+        assertThat(after.text("createdBy")).isEqualTo(rs.getString(2));
+        assertThat(after.text("updatedBy")).isEqualTo(rs.getString(3)).isEqualTo("it-admin");
+      }
+    }
+  }
+
   @Test
   void stateProvince_movesToAnotherTerritory() {
     String path = "/state-provinces/JP-15";

@@ -260,8 +260,7 @@ public class SalesOrderService {
     o.exchangeRateToJpy = rate.toJpy();
     LocationEntity defaultLocation = defaultLocation(o.shipToAddress);
 
-    o.salesOrderNumber =
-        Refs.nextNumber(jdbc, "SO", in.orderDate(), "sales.sales_order_number_seq");
+    o.salesOrderNumber = refs.nextNumber("SO", in.orderDate(), "sales.sales_order_number_seq");
     o.territory = cust.territory();
     o.salesPerson = cust.store().salesPerson();
     o.priceList = cust.priceList();

@@ -19,15 +19,17 @@ import java.time.LocalDate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
-/** 要求に含まれる業務キーから、参照先のエンティティを取得する (存在しない場合は 422)。 */
+/** 要求に含まれる業務キーから、参照先のエンティティを取得する (存在しない場合は 422)。伝票番号の採番も行う。 */
 @Component
 public class Refs {
   public record CurrencyRate(CurrencyRateEntity entity, BigDecimal toJpy) {}
 
   private final EntityManager em;
+  private final JdbcClient jdbc;
 
-  public Refs(EntityManager em) {
+  public Refs(EntityManager em, JdbcClient jdbc) {
     this.em = em;
+    this.jdbc = jdbc;
   }
 
   private <T> T find(Class<T> type, String hql, String key, String what) {
@@ -38,7 +40,7 @@ public class Refs {
   }
 
   /** 次の伝票番号 (例: SO-202504-000001)。 */
-  public static String nextNumber(JdbcClient jdbc, String prefix, LocalDate date, String sequence) {
+  public String nextNumber(String prefix, LocalDate date, String sequence) {
     long n =
         jdbc.sql("SELECT nextval(CAST(:s AS regclass))")
             .param("s", sequence)

@@ -24,7 +24,6 @@ import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Limit;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -66,7 +65,6 @@ public class ShipmentService {
       List<ShipmentLine> lines,
       @JsonUnwrapped Audit audit) {}
 
-  private final JdbcClient jdbc;
   private final EntityManager em;
   private final ShipmentRepository shipments;
   private final SalesOrderRepository orders;
@@ -80,7 +78,6 @@ public class ShipmentService {
   private final Outbox outbox;
 
   public ShipmentService(
-      JdbcClient jdbc,
       EntityManager em,
       ShipmentRepository shipments,
       SalesOrderRepository orders,
@@ -92,7 +89,6 @@ public class ShipmentService {
       Refs refs,
       DataScope scope,
       Outbox outbox) {
-    this.jdbc = jdbc;
     this.em = em;
     this.shipments = shipments;
     this.orders = orders;
@@ -208,8 +204,7 @@ public class ShipmentService {
     created.location = refs.location(in.locationCode());
     created.shipToAddress = order.shipToAddress();
     created.plannedShipDate = in.plannedShipDate();
-    String number =
-        Refs.nextNumber(jdbc, "SH", in.plannedShipDate(), "fulfillment.shipment_number_seq");
+    String number = refs.nextNumber("SH", in.plannedShipDate(), "fulfillment.shipment_number_seq");
     created.shipmentNumber = number;
     em.persist(created);
     int lineNo = 0;

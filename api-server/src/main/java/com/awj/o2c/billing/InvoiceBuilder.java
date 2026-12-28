@@ -59,8 +59,8 @@ public class InvoiceBuilder {
     Refs.CurrencyRate rate = refs.currencyRate(customer.currencyCode(), invoiceDate);
     InvoiceHeaderEntity invoice = new InvoiceHeaderEntity();
     invoice.invoiceNumber =
-        Refs.nextNumber(
-            jdbc, type.equals("INVOICE") ? "INV" : "CM", invoiceDate, "billing.invoice_number_seq");
+        refs.nextNumber(
+            type.equals("INVOICE") ? "INV" : "CM", invoiceDate, "billing.invoice_number_seq");
     invoice.invoiceType = type;
     invoice.customer = customer;
     invoice.billToAddress =

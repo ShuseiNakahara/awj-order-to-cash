@@ -19,7 +19,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Limit;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -90,7 +89,7 @@ public class ReceiptService {
   private static final Set<String> CASH_TYPES =
       Set.of("INVOICE", "CREDIT_MEMO", "ON_ACCOUNT", "SUSPENSE");
 
-  private final JdbcClient jdbc;
+  private final Refs refs;
   private final EntityManager em;
   private final ReceiptRepository receipts;
   private final InvoiceRepository invoices;
@@ -100,7 +99,7 @@ public class ReceiptService {
   private final CustomerService customers;
 
   public ReceiptService(
-      JdbcClient jdbc,
+      Refs refs,
       EntityManager em,
       ReceiptRepository receipts,
       InvoiceRepository invoices,
@@ -108,7 +107,7 @@ public class ReceiptService {
       DataScope scope,
       Outbox outbox,
       CustomerService customers) {
-    this.jdbc = jdbc;
+    this.refs = refs;
     this.em = em;
     this.receipts = receipts;
     this.invoices = invoices;
@@ -213,7 +212,7 @@ public class ReceiptService {
     if (amount.signum() <= 0) throw ApiException.badRequest("amount must be positive");
     List<CustomerEntity> matches =
         receipts.findPayers(PayerNames.normalize(in.payerName()), in.currencyCode());
-    String number = Refs.nextNumber(jdbc, "RC", in.receiptDate(), "ar.receipt_number_seq");
+    String number = refs.nextNumber("RC", in.receiptDate(), "ar.receipt_number_seq");
     ReceiptEntity created = new ReceiptEntity();
     created.receiptNumber = number;
     created.receiptDate = in.receiptDate();
