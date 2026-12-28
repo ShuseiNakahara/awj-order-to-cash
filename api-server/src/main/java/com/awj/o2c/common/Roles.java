@@ -1,6 +1,6 @@
 package com.awj.o2c.common;
 
-/** レルムロール (infra/keycloak/awj-realm.json と docs/authentication-and-authorization.md を参照)。 */
+/** レルムロール (infra/keycloak/awj-realm.json と docs/auth.md を参照)。 */
 public final class Roles {
   public static final String ADMIN = "o2c.admin";
   public static final String SALES_REP = "sales.rep";

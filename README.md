@@ -14,17 +14,17 @@ AWJ のデータベース、API、認証基盤に加え、取引を継続的に�
 
 全文書の通読は不要です。最初に [ドメインモデル](docs/domain-model.md) を参照してください。受注 1 件を入金まで追跡し、締め請求や消込などの用語を定義しています。他の文書は、この業務フローの理解を前提とします。
 
-| 目的                                         | 推奨順序                                                                                                         |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| テーブルの関係 (ER 図) の確認                | [ドメインモデル](docs/domain-model.md) → [論理データモデル](docs/logical-data-model.md)                          |
-| テーブル定義と AdventureWorks との差分の確認 | ドメインモデル → [データベース設計](docs/database-design.md)                                                     |
-| データモデルの設計、SQL による分析           | ドメインモデル → 論理データモデル → データベース設計 → [データエンジニアリング](docs/data-engineering.md)        |
-| CDC・ストリーミングの検証                    | ドメインモデル → [データ取得経路](docs/data-engineering.md#5-データ取得経路) → 本文書の「実行方法」              |
-| データの生成、量・期間の変更                 | ドメインモデル → [取引シミュレータ](docs/simulator.md)                                                           |
-| API の利用、権限設計の確認                   | ドメインモデル → [認証・認可](docs/authentication-and-authorization.md) → [`api/openapi.yaml`](api/openapi.yaml) |
-| Databricks Lakebase Postgres 等への移行      | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md)                                |
-| 用語の意味と英語の確認                       | [用語集](docs/glossary.md)                                                                                       |
-| 題材と構成の選定理由の確認                   | [コンセプト](docs/concept.md) → [設計上の決定 (ADR)](docs/decisions/README.md)                                   |
+| 目的                                         | 推奨順序                                                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| テーブルの関係 (ER 図) の確認                | [ドメインモデル](docs/domain-model.md) → [論理データモデル](docs/logical-data-model.md)                   |
+| テーブル定義と AdventureWorks との差分の確認 | ドメインモデル → [データベース設計](docs/database-design.md)                                              |
+| データモデルの設計、SQL による分析           | ドメインモデル → 論理データモデル → データベース設計 → [データエンジニアリング](docs/data-engineering.md) |
+| CDC・ストリーミングの検証                    | ドメインモデル → [データ取得経路](docs/data-engineering.md#5-データ取得経路) → 本文書の「実行方法」       |
+| データの生成、量・期間の変更                 | ドメインモデル → [取引シミュレータ](docs/simulator.md)                                                    |
+| API の利用、権限設計の確認                   | ドメインモデル → [認証・認可](docs/auth.md) → [`api/openapi.yaml`](api/openapi.yaml)                      |
+| Databricks Lakebase Postgres 等への移行      | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md)                         |
+| 用語の意味と英語の確認                       | [用語集](docs/glossary.md)                                                                                |
+| 題材と構成の選定理由の確認                   | [コンセプト](docs/concept.md) → [設計上の決定 (ADR)](docs/decisions/README.md)                            |
 
 ## システム構成
 
