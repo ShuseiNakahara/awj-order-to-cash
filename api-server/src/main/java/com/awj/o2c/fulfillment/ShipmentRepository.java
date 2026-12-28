@@ -3,9 +3,11 @@ package com.awj.o2c.fulfillment;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -63,4 +65,20 @@ public interface ShipmentRepository extends Repository<ShipmentHeaderEntity, Lon
       where s.salesOrder.id = :salesOrderId and s.status in ('PLANNED', 'PICKED')
       """)
   void cancelOpen(long salesOrderId);
+
+  @Query(
+      """
+      from ShipmentHeaderEntity s join fetch s.salesOrder o join fetch o.customer join fetch s.location
+      left join fetch s.shipMethod
+      where s.audit.updatedAt >= :since and (s.audit.updatedAt, s.shipmentNumber) > (:afterAt, :afterKey)
+        and (:unrestricted = true or o.territory.id in :territoryIds)
+      order by s.audit.updatedAt, s.shipmentNumber
+      """)
+  List<ShipmentHeaderEntity> findPage(
+      OffsetDateTime since,
+      OffsetDateTime afterAt,
+      String afterKey,
+      boolean unrestricted,
+      Collection<Long> territoryIds,
+      Limit limit);
 }

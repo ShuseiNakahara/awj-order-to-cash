@@ -3,6 +3,7 @@ package com.awj.o2c.billing;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -119,4 +120,21 @@ public interface InvoiceRepository extends Repository<InvoiceHeaderEntity, Long>
       from InvoiceHeaderEntity i where i.id = :invoiceId
       """)
   BigDecimal findOpenAmount(long invoiceId);
+
+  @Query(
+      """
+      from InvoiceHeaderEntity i join fetch i.customer c left join fetch i.billingRun left join fetch i.originalInvoice
+      where i.audit.updatedAt >= :since and (i.audit.updatedAt, i.invoiceNumber) > (:afterAt, :afterKey)
+        and (:unrestricted = true or c.territory.id in :territoryIds)
+        and (:accountNumber is null or c.accountNumber = :accountNumber)
+      order by i.audit.updatedAt, i.invoiceNumber
+      """)
+  List<InvoiceHeaderEntity> findPage(
+      OffsetDateTime since,
+      OffsetDateTime afterAt,
+      String afterKey,
+      boolean unrestricted,
+      Collection<Long> territoryIds,
+      String accountNumber,
+      Limit limit);
 }

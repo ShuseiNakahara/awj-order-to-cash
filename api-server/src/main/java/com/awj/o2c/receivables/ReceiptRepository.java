@@ -3,9 +3,12 @@ package com.awj.o2c.receivables;
 import com.awj.o2c.sales.CustomerEntity;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -42,4 +45,42 @@ public interface ReceiptRepository extends Repository<ReceiptEntity, Long> {
   @Query(
       "select count(a) > 0 from ReceiptApplicationEntity a where a.reversesApplication.id = :applicationId")
   boolean isReversed(long applicationId);
+
+  @Query(
+      """
+      from ReceiptEntity r left join fetch r.customer c
+      where r.audit.updatedAt >= :since and (r.audit.updatedAt, r.receiptNumber) > (:afterAt, :afterKey)
+        and (:unrestricted = true or c.territory.id in :territoryIds)
+      order by r.audit.updatedAt, r.receiptNumber
+      """)
+  List<ReceiptEntity> findPage(
+      OffsetDateTime since,
+      OffsetDateTime afterAt,
+      String afterKey,
+      boolean unrestricted,
+      Collection<Long> territoryIds,
+      Limit limit);
+
+  @Query(
+      """
+      select new com.awj.o2c.receivables.OpenInvoice(
+          i.invoiceNumber, i.invoiceType, c.accountNumber, i.invoiceDate, i.dueDate, i.currencyCode, i.totalDue,
+          i.totalDue - coalesce((select sum(a.appliedAmount) from ReceiptApplicationEntity a
+                                    where a.invoice.id = i.id and a.appliedDate <= :asOf), 0bd))
+      from InvoiceHeaderEntity i join i.customer c
+      where i.status = 'ISSUED' and i.invoiceDate <= :asOf
+        and (:accountNumber is null or c.accountNumber = :accountNumber)
+        and (:after is null or i.invoiceNumber > :after)
+        and (:unrestricted = true or c.territory.id in :territoryIds)
+        and i.totalDue - coalesce((select sum(a.appliedAmount) from ReceiptApplicationEntity a
+                                    where a.invoice.id = i.id and a.appliedDate <= :asOf), 0bd) <> 0
+      order by i.invoiceNumber
+      """)
+  List<OpenInvoice> findOpenInvoices(
+      LocalDate asOf,
+      String accountNumber,
+      String after,
+      boolean unrestricted,
+      Collection<Long> territoryIds,
+      Limit limit);
 }

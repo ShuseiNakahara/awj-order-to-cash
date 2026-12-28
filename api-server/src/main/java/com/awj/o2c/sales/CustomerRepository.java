@@ -2,9 +2,11 @@ package com.awj.o2c.sales;
 
 import com.awj.o2c.receivables.CustomerPayerAliasEntity;
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -52,4 +54,22 @@ public interface CustomerRepository extends Repository<CustomerEntity, Long> {
       where s.id = (select c.store.id from CustomerEntity c where c.accountNumber = :accountNumber)
       """)
   void patchStore(String accountNumber, String name, Long salesPersonId);
+
+  @Query(
+      """
+      from CustomerEntity c join fetch c.store s join fetch c.territory t join fetch c.priceList
+      left join fetch c.parentCustomer left join fetch s.salesPerson sp left join fetch sp.employee
+      where c.audit.updatedAt >= :since and (c.audit.updatedAt, c.accountNumber) > (:afterAt, :afterKey)
+        and (:unrestricted = true or t.id in :territoryIds)
+        and (:territoryCode is null or t.territoryCode = :territoryCode)
+      order by c.audit.updatedAt, c.accountNumber
+      """)
+  List<CustomerEntity> findPage(
+      OffsetDateTime since,
+      OffsetDateTime afterAt,
+      String afterKey,
+      boolean unrestricted,
+      Collection<Long> territoryIds,
+      String territoryCode,
+      Limit limit);
 }

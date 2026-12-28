@@ -2,10 +2,10 @@ package com.awj.o2c.humanresources;
 
 import com.awj.o2c.common.*;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,10 +25,10 @@ public class EmployeeController {
       boolean currentFlag,
       @JsonUnwrapped Audit audit) {}
 
-  private final JdbcClient jdbc;
+  private final EntityManager em;
 
-  public EmployeeController(JdbcClient jdbc) {
-    this.jdbc = jdbc;
+  public EmployeeController(EntityManager em) {
+    this.em = em;
   }
 
   @GetMapping("/employees")
@@ -40,46 +40,28 @@ public class EmployeeController {
     int lim = Cursor.limit(limit);
     Cursor c = Cursor.decode(cursor);
     List<Employee> rows =
-        jdbc.sql(
+        em.createQuery(
                 """
-                SELECT e.employee_number, p.last_name, p.first_name,
-                       (SELECT min(m.email_address) FROM person.email_address m
-                         WHERE m.business_entity_id = e.business_entity_id) AS email_address,
-                       (SELECT d.name FROM human_resources.employee_department_history h
-                          JOIN human_resources.department d ON d.department_id = h.department_id
-                         WHERE h.business_entity_id = e.business_entity_id AND h.start_date <= :today
-                           AND (h.end_date IS NULL OR h.end_date >= :today)
-                         ORDER BY h.start_date DESC LIMIT 1) AS department_name,
-                       e.job_title, m.employee_number AS manager, t.territory_code, e.hire_date, e.current_flag,
-                       e.created_at, e.created_by, e.updated_at, e.updated_by, e.row_version
-                FROM human_resources.employee e
-                JOIN person.person p ON p.business_entity_id = e.business_entity_id
-                LEFT JOIN human_resources.employee m ON m.business_entity_id = e.manager_id
-                LEFT JOIN sales.sales_person sp ON sp.business_entity_id = e.business_entity_id
-                LEFT JOIN sales.sales_territory t ON t.territory_id = sp.territory_id
-                WHERE\
-                """
-                    + Cursor.where("e", "employee_number")
-                    + """
-                    ORDER BY e.updated_at, e.employee_number LIMIT :lim
-                    """)
-            .param("today", BusinessCalendar.today())
-            .params(Cursor.params(updatedSince, c))
-            .param("lim", lim + 1)
-            .query((rs, i) ->
-                new Employee(
-                    rs.getString(1),
-                    rs.getString(2),
-                    rs.getString(3),
-                    rs.getString(4),
-                    rs.getString(5),
-                    rs.getString(6),
-                    rs.getString(7),
-                    rs.getString(8),
-                    rs.getObject(9, LocalDate.class),
-                    rs.getBoolean(10),
-                    Audit.from(rs)))
-            .list();
+                select e.employeeNumber, p.lastName, p.firstName,
+                       (select min(m.emailAddress) from EmailAddressEntity m where m.person.id = e.id),
+                       (select h.department.name from EmployeeDepartmentHistoryEntity h
+                        where h.employee.id = e.id and h.startDate <= :today
+                          and (h.endDate is null or h.endDate >= :today)
+                        order by h.startDate desc limit 1),
+                       e.jobTitle, m.employeeNumber, t.territoryCode, e.hireDate, e.currentFlag, e.audit
+                from EmployeeEntity e join e.person p left join e.manager m
+                left join SalesPersonEntity s on s.id = e.id left join s.territory t
+                where e.audit.updatedAt >= :since
+                  and (e.audit.updatedAt, e.employeeNumber) > (:afterAt, :afterKey)
+                order by e.audit.updatedAt, e.employeeNumber
+                """,
+                Employee.class)
+            .setParameter("today", BusinessCalendar.today())
+            .setParameter("since", Cursor.since(updatedSince))
+            .setParameter("afterAt", c.updatedAt())
+            .setParameter("afterKey", c.key())
+            .setMaxResults(lim + 1)
+            .getResultList();
     return Page.of(rows, lim, e -> e.audit().updatedAt(), Employee::employeeNumber);
   }
 }

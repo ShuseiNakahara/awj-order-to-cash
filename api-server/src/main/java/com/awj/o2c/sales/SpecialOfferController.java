@@ -9,7 +9,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -50,17 +49,6 @@ public class SpecialOfferController {
       List<String> productNumbers,
       @JsonUnwrapped Audit audit) {}
 
-  private static final String SELECT =
-      """
-      SELECT o.special_offer_code, o.description, o.discount_pct, o.type, o.category, o.start_date, o.end_date,
-             o.min_qty, o.max_qty,
-             ARRAY(SELECT p.product_number FROM sales.special_offer_product sp
-                   JOIN production.product p ON p.product_id = sp.product_id
-                   WHERE sp.special_offer_id = o.special_offer_id ORDER BY 1) AS products,
-             o.created_at, o.created_by, o.updated_at, o.updated_by, o.row_version
-      FROM sales.special_offer o
-      """;
-
   private final JdbcClient jdbc;
   private final EntityManager em;
   private final Tx tx;
@@ -84,21 +72,6 @@ public class SpecialOfferController {
     this.specialOffers = specialOffers;
     this.idempotency = idempotency;
     this.outbox = outbox;
-  }
-
-  private static SpecialOffer row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
-    return new SpecialOffer(
-        rs.getString(1),
-        rs.getString(2),
-        Money.str(rs.getBigDecimal(3)),
-        rs.getString(4),
-        rs.getString(5),
-        rs.getObject(6, LocalDate.class),
-        rs.getObject(7, LocalDate.class),
-        rs.getInt(8),
-        (Integer) rs.getObject(9),
-        Arrays.asList((String[]) rs.getArray(10).getArray()),
-        Audit.from(rs));
   }
 
   private static SpecialOffer specialOffer(SpecialOfferEntity o) {
@@ -142,9 +115,9 @@ public class SpecialOfferController {
   public Map<String, Object> list() {
     return Map.of(
         "items",
-        jdbc.sql(SELECT + " ORDER BY o.start_date, o.special_offer_code")
-            .query(SpecialOfferController::row)
-            .list());
+        specialOffers.findAllWithProducts().stream()
+            .map(SpecialOfferController::specialOffer)
+            .toList());
   }
 
   @PostMapping

@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -182,13 +183,6 @@ public class BillingService {
 
   // ----------------------------------------------------------------- 請求書
 
-  private static final String SELECT =
-      """
-      SELECT i.invoice_number
-      FROM billing.invoice_header i
-      JOIN sales.customer c ON c.customer_id = i.customer_id
-      """;
-
   private static Invoice invoice(
       InvoiceHeaderEntity i,
       String issuerRegistrationNumber,
@@ -283,32 +277,17 @@ public class BillingService {
     int limit = Cursor.limit(limitParam);
     Cursor c = Cursor.decode(cursor);
     return tx.read(() -> {
-      List<Long> visible = scope.territories();
-      List<String> keys =
-          jdbc.sql(
-                  SELECT
-                      + "WHERE"
-                      + Cursor.where("i", "invoice_number")
-                      + """
-                      AND (CAST(:cust AS text) IS NULL OR c.account_number = CAST(:cust AS text))
-                      AND\
-                      """
-                      + DataScope.predicate("c.territory_id", visible)
-                      + """
-                      ORDER BY i.updated_at, i.invoice_number LIMIT :lim
-                      """)
-              .params(Cursor.params(since, c))
-              .param("cust", accountNumber)
-              .param("scopeTerritories", DataScope.array(visible))
-              .param("lim", limit + 1)
-              .query(String.class)
-              .list();
-      return Page.of(
-          withDetails(
-              keys.stream().map(k -> invoices.findByInvoiceNumber(k).orElseThrow()).toList()),
-          limit,
-          i -> i.audit().updatedAt(),
-          Invoice::invoiceNumber);
+      DataScope.Territories visible = scope.territories();
+      List<InvoiceHeaderEntity> rows =
+          invoices.findPage(
+              Cursor.since(since),
+              c.updatedAt(),
+              c.key(),
+              visible.unrestricted(),
+              visible.ids(),
+              accountNumber,
+              Limit.of(limit + 1));
+      return Page.of(withDetails(rows), limit, i -> i.audit().updatedAt(), Invoice::invoiceNumber);
     });
   }
 }

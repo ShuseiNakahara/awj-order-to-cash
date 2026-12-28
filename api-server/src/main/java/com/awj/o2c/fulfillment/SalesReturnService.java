@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -54,13 +55,6 @@ public class SalesReturnService {
       String creditMemoNumber,
       List<ReturnLine> lines,
       @JsonUnwrapped Audit audit) {}
-
-  private static final String SELECT =
-      """
-      SELECT r.return_number
-      FROM fulfillment.sales_return_header r
-      JOIN sales.customer c ON c.customer_id = r.customer_id
-      """;
 
   private final JdbcClient jdbc;
   private final EntityManager em;
@@ -161,29 +155,16 @@ public class SalesReturnService {
     int limit = Cursor.limit(limitParam);
     Cursor c = Cursor.decode(cursor);
     return tx.read(() -> {
-      List<Long> visible = scope.territories();
-      List<String> keys =
-          jdbc.sql(
-                  SELECT
-                      + "WHERE"
-                      + Cursor.where("r", "return_number")
-                      + """
-                      AND\
-                      """
-                      + DataScope.predicate("c.territory_id", visible)
-                      + """
-                      ORDER BY r.updated_at, r.return_number LIMIT :lim
-                      """)
-              .params(Cursor.params(since, c))
-              .param("scopeTerritories", DataScope.array(visible))
-              .param("lim", limit + 1)
-              .query(String.class)
-              .list();
-      return Page.of(
-          withLines(keys.stream().map(k -> returns.findByReturnNumber(k).orElseThrow()).toList()),
-          limit,
-          r -> r.audit().updatedAt(),
-          SalesReturn::returnNumber);
+      DataScope.Territories visible = scope.territories();
+      List<SalesReturnHeaderEntity> rows =
+          returns.findPage(
+              Cursor.since(since),
+              c.updatedAt(),
+              c.key(),
+              visible.unrestricted(),
+              visible.ids(),
+              Limit.of(limit + 1));
+      return Page.of(withLines(rows), limit, r -> r.audit().updatedAt(), SalesReturn::returnNumber);
     });
   }
 

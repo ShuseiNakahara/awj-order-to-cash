@@ -11,11 +11,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -84,18 +83,6 @@ public class ProductController {
       LocalDate discontinuedDate,
       @JsonUnwrapped Audit audit) {}
 
-  private static final String SELECT =
-      """
-      SELECT p.product_number, p.jan_code, p.name, p.name_en, c.category_code, s.subcategory_code, m.product_model_code,
-             p.product_line, p.class, p.style, p.color, p.size, p.size_unit_measure_code, p.weight, p.weight_unit_measure_code, p.unit_measure_code, p.tax_category_code, p.list_price, p.standard_cost,
-             p.sell_start_date, p.sell_end_date, p.discontinued_date,
-             p.created_at, p.created_by, p.updated_at, p.updated_by, p.row_version
-      FROM production.product p
-      JOIN production.product_subcategory s ON s.product_subcategory_id = p.product_subcategory_id
-      JOIN production.product_category c ON c.product_category_id = s.product_category_id
-      LEFT JOIN production.product_model m ON m.product_model_id = p.product_model_id
-      """;
-
   private final JdbcClient jdbc;
   private final EntityManager em;
   private final ProductRepository products;
@@ -122,33 +109,6 @@ public class ProductController {
     this.refs = refs;
     this.idempotency = idempotency;
     this.outbox = outbox;
-  }
-
-  private static Product row(ResultSet rs) throws SQLException {
-    return new Product(
-        rs.getString("product_number"),
-        rs.getString("jan_code"),
-        rs.getString("name"),
-        rs.getString("name_en"),
-        rs.getString("category_code"),
-        rs.getString("subcategory_code"),
-        rs.getString("product_model_code"),
-        rs.getString("product_line"),
-        rs.getString("class"),
-        rs.getString("style"),
-        rs.getString("color"),
-        rs.getString("size"),
-        rs.getString("size_unit_measure_code"),
-        Money.str(rs.getBigDecimal("weight")),
-        rs.getString("weight_unit_measure_code"),
-        rs.getString("unit_measure_code"),
-        rs.getString("tax_category_code"),
-        Money.str(rs.getBigDecimal("list_price")),
-        Money.str(rs.getBigDecimal("standard_cost")),
-        rs.getObject("sell_start_date", LocalDate.class),
-        rs.getObject("sell_end_date", LocalDate.class),
-        rs.getObject("discontinued_date", LocalDate.class),
-        Audit.from(rs));
   }
 
   private static Product product(ProductEntity p) {
@@ -194,17 +154,11 @@ public class ProductController {
     int lim = Cursor.limit(limit);
     Cursor c = Cursor.decode(cursor);
     List<Product> rows =
-        jdbc.sql(
-                SELECT
-                    + "WHERE"
-                    + Cursor.where("p", "product_number")
-                    + """
-                    ORDER BY p.updated_at, p.product_number LIMIT :lim
-                    """)
-            .params(Cursor.params(updatedSince, c))
-            .param("lim", lim + 1)
-            .query((rs, i) -> row(rs))
-            .list();
+        products
+            .findPage(Cursor.since(updatedSince), c.updatedAt(), c.key(), Limit.of(lim + 1))
+            .stream()
+            .map(ProductController::product)
+            .toList();
     return Page.of(rows, lim, p -> p.audit().updatedAt(), Product::productNumber);
   }
 

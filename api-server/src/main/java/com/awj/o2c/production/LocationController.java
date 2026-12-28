@@ -1,7 +1,7 @@
 package com.awj.o2c.production;
 
+import jakarta.persistence.EntityManager;
 import java.util.Map;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,10 +15,10 @@ public class LocationController {
 
   public record ShipMethod(String shipMethodCode, String name) {}
 
-  private final JdbcClient jdbc;
+  private final EntityManager em;
 
-  public LocationController(JdbcClient jdbc) {
-    this.jdbc = jdbc;
+  public LocationController(EntityManager em) {
+    this.em = em;
   }
 
   @GetMapping("/locations")
@@ -26,15 +26,13 @@ public class LocationController {
   public Map<String, Object> locations() {
     return Map.of(
         "items",
-        jdbc.sql(
+        em.createQuery(
                 """
-                SELECT l.location_code, l.name, s.country_region_code, s.state_province_code
-                FROM production.location l JOIN person.state_province s ON s.state_province_id = l.state_province_id
-                ORDER BY 1
-                """)
-            .query((rs, i) ->
-                new Location(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)))
-            .list());
+                select l.locationCode, l.name, s.countryRegionCode, s.stateProvinceCode
+                from LocationEntity l join l.stateProvince s order by l.locationCode
+                """,
+                Location.class)
+            .getResultList());
   }
 
   @GetMapping("/ship-methods")
@@ -42,8 +40,9 @@ public class LocationController {
   public Map<String, Object> shipMethods() {
     return Map.of(
         "items",
-        jdbc.sql("SELECT ship_method_code, name FROM purchasing.ship_method ORDER BY 1")
-            .query((rs, i) -> new ShipMethod(rs.getString(1), rs.getString(2)))
-            .list());
+        em.createQuery(
+                "select shipMethodCode, name from ShipMethodEntity order by shipMethodCode",
+                ShipMethod.class)
+            .getResultList());
   }
 }

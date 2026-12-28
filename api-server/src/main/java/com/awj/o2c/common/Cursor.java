@@ -3,11 +3,11 @@ package com.awj.o2c.common;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.Base64;
-import java.util.HashMap;
-import java.util.Map;
 
 /** (updated_at, 業務キー) によるキーセット方式のカーソル。 ページをまたいでも順序が変わらず、増分抽出のウォーターマークとしても使用できる。 */
 public record Cursor(OffsetDateTime updatedAt, String key) {
+  /** どの行よりも前の日時。条件を指定しないことを表す。 */
+  private static final OffsetDateTime BEGINNING = OffsetDateTime.parse("0001-01-01T00:00:00Z");
 
   public String encode() {
     String raw = updatedAt.toString() + "|" + key;
@@ -16,8 +16,9 @@ public record Cursor(OffsetDateTime updatedAt, String key) {
         .encodeToString(raw.getBytes(StandardCharsets.UTF_8));
   }
 
+  /** カーソルを指定しない場合は、先頭の行より前を指すカーソルを返す。 */
   public static Cursor decode(String s) {
-    if (s == null || s.isBlank()) return null;
+    if (s == null || s.isBlank()) return new Cursor(BEGINNING, "");
     try {
       String raw = new String(Base64.getUrlDecoder().decode(s), StandardCharsets.UTF_8);
       int i = raw.indexOf('|');
@@ -27,27 +28,8 @@ public record Cursor(OffsetDateTime updatedAt, String key) {
     }
   }
 
-  /** updatedSince とカーソルによる絞り込み条件。値は {@link #params} でバインドする。 テキストブロックは行末の空白を取り除くため、前後に空白を補っている。 */
-  public static String where(String alias, String key) {
-    String at = alias + ".updated_at";
-    return " (CAST(:since AS timestamptz) IS NULL OR "
-        + at
-        + " >= CAST(:since AS timestamptz))\n"
-        + "AND (CAST(:cAt AS timestamptz) IS NULL OR ("
-        + at
-        + ", "
-        + alias
-        + "."
-        + key
-        + ") > (CAST(:cAt AS timestamptz), CAST(:cKey AS text)))\n";
-  }
-
-  public static Map<String, Object> params(OffsetDateTime since, Cursor c) {
-    Map<String, Object> m = new HashMap<>();
-    m.put("since", since);
-    m.put("cAt", c == null ? null : c.updatedAt());
-    m.put("cKey", c == null ? null : c.key());
-    return m;
+  public static OffsetDateTime since(OffsetDateTime updatedSince) {
+    return updatedSince == null ? BEGINNING : updatedSince;
   }
 
   public static int limit(Integer limit) {

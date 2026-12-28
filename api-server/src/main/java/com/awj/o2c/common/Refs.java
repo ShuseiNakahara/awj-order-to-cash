@@ -126,7 +126,8 @@ public class Refs {
   /** 指定日以前で最新の、対 JPY レート。JPY 自体の場合、entity は null になる。 */
   public CurrencyRate currencyRate(String currency, LocalDate date) {
     if (currency.equals("JPY")) return new CurrencyRate(null, BigDecimal.ONE);
-    return em.createQuery(
+    return em
+        .createQuery(
             """
             from CurrencyRateEntity where fromCurrencyCode = :currency and toCurrencyCode = 'JPY'
               and currencyRateDate <= :date order by currencyRateDate desc
@@ -135,7 +136,8 @@ public class Refs {
         .setParameter("currency", currency)
         .setParameter("date", date)
         .setMaxResults(1)
-        .getResultStream()
+        .getResultList()
+        .stream()
         .map(r -> new CurrencyRate(r, r.averageRate()))
         .findFirst()
         .orElseThrow(

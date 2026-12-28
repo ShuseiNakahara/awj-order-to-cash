@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -69,28 +70,9 @@ public class PriceController {
     int lim = Cursor.limit(limit);
     LocalDate d = asOf == null ? BusinessCalendar.today() : asOf;
     List<Price> rows =
-        jdbc.sql(
-                """
-                SELECT p.product_number, i.start_date, i.end_date, i.unit_price, l.currency_code
-                FROM sales.price_list_item i
-                JOIN production.product p ON p.product_id = i.product_id
-                JOIN sales.price_list l ON l.price_list_id = i.price_list_id
-                WHERE i.price_list_id = :pl AND i.start_date <= :d AND (i.end_date IS NULL OR i.end_date >= :d)
-                  AND (CAST(:after AS text) IS NULL OR p.product_number > CAST(:after AS text))
-                ORDER BY p.product_number LIMIT :lim
-                """)
-            .param("pl", pl)
-            .param("d", d)
-            .param("after", cursor)
-            .param("lim", lim + 1)
-            .query((rs, i) ->
-                new Price(
-                    rs.getString(1),
-                    rs.getObject(2, LocalDate.class),
-                    rs.getObject(3, LocalDate.class),
-                    Money.str(rs.getBigDecimal(4)),
-                    rs.getString(5)))
-            .list();
+        prices.findPage(pl, d, cursor, Limit.of(lim + 1)).stream()
+            .map(PriceController::price)
+            .toList();
     Map<String, Object> page = new java.util.LinkedHashMap<>();
     page.put("items", rows.size() > lim ? List.copyOf(rows.subList(0, lim)) : rows);
     page.put("nextCursor", rows.size() > lim ? rows.get(lim - 1).productNumber() : null);

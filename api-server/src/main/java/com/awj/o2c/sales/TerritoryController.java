@@ -4,11 +4,11 @@ import com.awj.o2c.common.*;
 import com.awj.o2c.person.StateProvinceEntity;
 import com.awj.o2c.person.StateProvinceRepository;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -32,39 +32,19 @@ public class TerritoryController {
 
   public record StateProvincePatch(@NotBlank String territoryCode) {}
 
-  private static final String SELECT =
-      """
-      SELECT s.country_region_code || '-' || s.state_province_code, s.country_region_code, s.state_province_code,
-             s.name, s.name_en, s.area_name, t.territory_code,
-             s.created_at, s.created_by, s.updated_at, s.updated_by, s.row_version
-      FROM person.state_province s JOIN sales.sales_territory t ON t.territory_id = s.territory_id
-      """;
-
-  private final JdbcClient jdbc;
+  private final EntityManager em;
   private final StateProvinceRepository stateProvinces;
   private final Tx tx;
   private final Refs refs;
   private final Outbox outbox;
 
   public TerritoryController(
-      JdbcClient jdbc, StateProvinceRepository stateProvinces, Tx tx, Refs refs, Outbox outbox) {
-    this.jdbc = jdbc;
+      EntityManager em, StateProvinceRepository stateProvinces, Tx tx, Refs refs, Outbox outbox) {
+    this.em = em;
     this.stateProvinces = stateProvinces;
     this.tx = tx;
     this.refs = refs;
     this.outbox = outbox;
-  }
-
-  private static StateProvince row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
-    return new StateProvince(
-        rs.getString(1),
-        rs.getString(2),
-        rs.getString(3),
-        rs.getString(4),
-        rs.getString(5),
-        rs.getString(6),
-        rs.getString(7),
-        Audit.from(rs));
   }
 
   private static StateProvince stateProvince(StateProvinceEntity s) {
@@ -92,20 +72,21 @@ public class TerritoryController {
   public Map<String, Object> territories() {
     return Map.of(
         "items",
-        jdbc.sql(
+        em.createQuery(
                 """
-                SELECT territory_code, name, country_region_code, group_name FROM sales.sales_territory ORDER BY 1
-                """)
-            .query((rs, i) ->
-                new SalesTerritory(
-                    rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)))
-            .list());
+                select territoryCode, name, countryRegionCode, groupName from SalesTerritoryEntity
+                order by territoryCode
+                """,
+                SalesTerritory.class)
+            .getResultList());
   }
 
   @GetMapping("/state-provinces")
   @PreAuthorize("hasAuthority('SCOPE_organization.read')")
   public Map<String, Object> stateProvinces() {
-    return Map.of("items", jdbc.sql(SELECT + " ORDER BY 1").query(TerritoryController::row).list());
+    return Map.of(
+        "items",
+        stateProvinces.findAll().stream().map(TerritoryController::stateProvince).toList());
   }
 
   @GetMapping("/state-provinces/{stateProvinceKey}")

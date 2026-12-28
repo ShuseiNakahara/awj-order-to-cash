@@ -34,4 +34,11 @@ public interface SpecialOfferRepository extends Repository<SpecialOfferEntity, L
       """)
   List<SpecialOfferEntity> findApplicable(
       long productId, LocalDate date, BigDecimal quantity, boolean negotiated, Limit limit);
+
+  @Query(
+      """
+      from SpecialOfferEntity o left join fetch o.products l left join fetch l.product p
+      order by o.startDate, o.specialOfferCode, p.productNumber
+      """)
+  List<SpecialOfferEntity> findAllWithProducts();
 }

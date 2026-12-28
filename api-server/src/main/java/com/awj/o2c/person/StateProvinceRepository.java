@@ -1,5 +1,6 @@
 package com.awj.o2c.person;
 
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -22,4 +23,11 @@ public interface StateProvinceRepository extends Repository<StateProvinceEntity,
       where s.countryRegionCode || '-' || s.stateProvinceCode = :key and s.audit.rowVersion = :version
       """)
   int realign(String key, long territoryId, int version);
+
+  @Query(
+      """
+      from StateProvinceEntity s join fetch s.territory
+      order by s.countryRegionCode || '-' || s.stateProvinceCode
+      """)
+  List<StateProvinceEntity> findAll();
 }

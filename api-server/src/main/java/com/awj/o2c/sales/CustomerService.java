@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -95,13 +96,6 @@ public class CustomerService {
       List<Address> addresses,
       List<Contact> contacts,
       @JsonUnwrapped Audit audit) {}
-
-  private static final String SELECT =
-      """
-      SELECT c.account_number
-      FROM sales.customer c
-      JOIN sales.sales_territory t ON t.territory_id = c.territory_id
-      """;
 
   private final JdbcClient jdbc;
   private final EntityManager em;
@@ -228,29 +222,17 @@ public class CustomerService {
     int limit = Cursor.limit(limitParam);
     Cursor c = Cursor.decode(cursor);
     return tx.read(() -> {
-      List<Long> visible = scope.territories();
-      List<String> keys =
-          jdbc.sql(
-                  SELECT
-                      + "WHERE"
-                      + Cursor.where("c", "account_number")
-                      + """
-                      AND (CAST(:terr AS text) IS NULL OR t.territory_code = CAST(:terr AS text))
-                      AND\
-                      """
-                      + DataScope.predicate("c.territory_id", visible)
-                      + """
-                      ORDER BY c.updated_at, c.account_number LIMIT :lim
-                      """)
-              .params(Cursor.params(since, c))
-              .param("terr", territoryCode)
-              .param("scopeTerritories", DataScope.array(visible))
-              .param("lim", limit + 1)
-              .query(String.class)
-              .list();
-      List<Customer> items =
-          withChildren(
-              keys.stream().map(k -> customers.findByAccountNumber(k).orElseThrow()).toList());
+      DataScope.Territories visible = scope.territories();
+      List<CustomerEntity> rows =
+          customers.findPage(
+              Cursor.since(since),
+              c.updatedAt(),
+              c.key(),
+              visible.unrestricted(),
+              visible.ids(),
+              territoryCode,
+              Limit.of(limit + 1));
+      List<Customer> items = withChildren(rows);
       return Page.of(items, limit, x -> x.audit().updatedAt(), Customer::accountNumber);
     });
   }

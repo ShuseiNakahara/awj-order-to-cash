@@ -3,9 +3,11 @@ package com.awj.o2c.sales;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -50,4 +52,28 @@ public interface SalesOrderRepository extends Repository<SalesOrderHeaderEntity,
       where l.salesOrder.id = :salesOrderId
       """)
   void cancelLines(long salesOrderId);
+
+  @Query(
+      """
+      from SalesOrderHeaderEntity o join fetch o.customer c join fetch o.billToAddress join fetch o.shipToAddress
+      join fetch o.territory t join fetch o.priceList left join fetch o.salesPerson sp left join fetch sp.employee
+      where o.audit.updatedAt >= :since and (o.audit.updatedAt, o.salesOrderNumber) > (:afterAt, :afterKey)
+        and (:unrestricted = true or t.id in :territoryIds)
+        and (:accountNumber is null or c.accountNumber = :accountNumber)
+        and (:status is null or o.status = :status)
+        and (cast(:orderDateFrom as LocalDate) is null or o.orderDate >= :orderDateFrom)
+        and (cast(:orderDateTo as LocalDate) is null or o.orderDate <= :orderDateTo)
+      order by o.audit.updatedAt, o.salesOrderNumber
+      """)
+  List<SalesOrderHeaderEntity> findPage(
+      OffsetDateTime since,
+      OffsetDateTime afterAt,
+      String afterKey,
+      boolean unrestricted,
+      Collection<Long> territoryIds,
+      String accountNumber,
+      String status,
+      LocalDate orderDateFrom,
+      LocalDate orderDateTo,
+      Limit limit);
 }

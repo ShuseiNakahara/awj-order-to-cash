@@ -18,6 +18,7 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -88,12 +89,6 @@ public class ReceiptService {
   /** 入金額を充当する種別。BANK_FEE と WRITE_OFF は、入金を伴わずに請求残を減らす。 */
   private static final Set<String> CASH_TYPES =
       Set.of("INVOICE", "CREDIT_MEMO", "ON_ACCOUNT", "SUSPENSE");
-
-  private static final String SELECT =
-      """
-      SELECT r.receipt_number
-      FROM ar.receipt r LEFT JOIN sales.customer c ON c.customer_id = r.customer_id
-      """;
 
   private final JdbcClient jdbc;
   private final EntityManager em;
@@ -166,9 +161,9 @@ public class ReceiptService {
   }
 
   private void assertVisible(ReceiptEntity r) {
-    List<Long> visible = scope.territories();
-    if (visible != null
-        && (r.customer == null || !visible.contains(r.customer.territory().getId()))) {
+    DataScope.Territories visible = scope.territories();
+    if (!visible.unrestricted()
+        && (r.customer == null || !visible.includes(r.customer.territory().getId()))) {
       throw ApiException.notFound("Receipt", r.receiptNumber);
     }
   }
@@ -197,30 +192,17 @@ public class ReceiptService {
     int limit = Cursor.limit(limitParam);
     Cursor c = Cursor.decode(cursor);
     return tx.read(() -> {
-      List<Long> visible = scope.territories();
-      List<String> keys =
-          jdbc.sql(
-                  SELECT
-                      + "WHERE"
-                      + Cursor.where("r", "receipt_number")
-                      + """
-                      AND\
-                      """
-                      + DataScope.predicate("c.territory_id", visible)
-                      + """
-                      ORDER BY r.updated_at, r.receipt_number LIMIT :lim
-                      """)
-              .params(Cursor.params(since, c))
-              .param("scopeTerritories", DataScope.array(visible))
-              .param("lim", limit + 1)
-              .query(String.class)
-              .list();
+      DataScope.Territories visible = scope.territories();
+      List<ReceiptEntity> rows =
+          receipts.findPage(
+              Cursor.since(since),
+              c.updatedAt(),
+              c.key(),
+              visible.unrestricted(),
+              visible.ids(),
+              Limit.of(limit + 1));
       return Page.of(
-          withApplications(
-              keys.stream().map(k -> receipts.findByReceiptNumber(k).orElseThrow()).toList()),
-          limit,
-          r -> r.audit().updatedAt(),
-          Receipt::receiptNumber);
+          withApplications(rows), limit, r -> r.audit().updatedAt(), Receipt::receiptNumber);
     });
   }
 
@@ -409,45 +391,29 @@ public class ReceiptService {
     int limit = Cursor.limit(limitParam);
     LocalDate asOf = asOfParam == null ? BusinessCalendar.today() : asOfParam;
     return tx.read(() -> {
-      List<Long> visible = scope.territories();
+      DataScope.Territories visible = scope.territories();
       List<OpenItem> rows =
-          jdbc.sql(
-                  """
-                  SELECT * FROM (
-                      SELECT i.invoice_number, i.invoice_type, c.account_number, i.invoice_date, i.due_date, i.currency_code,
-                             i.total_due,
-                             i.total_due - COALESCE((SELECT sum(a.applied_amount) FROM ar.receipt_application a
-                                                        WHERE a.invoice_id = i.invoice_id AND a.applied_date <= :asOf), 0) AS open_amount
-                      FROM billing.invoice_header i JOIN sales.customer c ON c.customer_id = i.customer_id
-                      WHERE i.status = 'ISSUED' AND i.invoice_date <= :asOf
-                        AND (CAST(:cust AS text) IS NULL OR c.account_number = CAST(:cust AS text))
-                        AND (CAST(:after AS text) IS NULL OR i.invoice_number > CAST(:after AS text))
-                        AND\
-                  """
-                      + DataScope.predicate("c.territory_id", visible)
-                      + """
-                      ) x WHERE open_amount <> 0
-                      ORDER BY invoice_number LIMIT :lim
-                      """)
-              .param("asOf", asOf)
-              .param("cust", accountNumber)
-              .param("after", cursor)
-              .param("scopeTerritories", DataScope.array(visible))
-              .param("lim", limit + 1)
-              .query((rs, i) -> {
-                LocalDate due = rs.getObject("due_date", LocalDate.class);
-                return new OpenItem(
-                    rs.getString("invoice_number"),
-                    rs.getString("invoice_type"),
-                    rs.getString("account_number"),
-                    rs.getObject("invoice_date", LocalDate.class),
-                    due,
-                    rs.getString("currency_code").trim(),
-                    Money.str(rs.getBigDecimal("total_due")),
-                    Money.str(rs.getBigDecimal("open_amount")),
-                    (int) Math.max(0, ChronoUnit.DAYS.between(due, asOf)));
-              })
-              .list();
+          receipts
+              .findOpenInvoices(
+                  asOf,
+                  accountNumber,
+                  cursor,
+                  visible.unrestricted(),
+                  visible.ids(),
+                  Limit.of(limit + 1))
+              .stream()
+              .map(i ->
+                  new OpenItem(
+                      i.invoiceNumber(),
+                      i.invoiceType(),
+                      i.accountNumber(),
+                      i.invoiceDate(),
+                      i.dueDate(),
+                      i.currencyCode(),
+                      Money.str(i.totalDue()),
+                      Money.str(i.openAmount()),
+                      (int) Math.max(0, ChronoUnit.DAYS.between(i.dueDate(), asOf))))
+              .toList();
       Map<String, Object> page = new LinkedHashMap<>();
       page.put("items", rows.size() > limit ? List.copyOf(rows.subList(0, limit)) : rows);
       page.put("nextCursor", rows.size() > limit ? rows.get(limit - 1).invoiceNumber() : null);

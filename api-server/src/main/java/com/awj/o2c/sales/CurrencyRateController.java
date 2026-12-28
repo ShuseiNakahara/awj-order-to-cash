@@ -1,12 +1,14 @@
 package com.awj.o2c.sales;
 
 import com.awj.o2c.common.*;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
@@ -29,11 +31,13 @@ public class CurrencyRateController {
   public record CurrencyRates(@NotEmpty List<@Valid CurrencyRate> items) {}
 
   private final JdbcClient jdbc;
+  private final EntityManager em;
   private final Tx tx;
   private final Refs refs;
 
-  public CurrencyRateController(JdbcClient jdbc, Tx tx, Refs refs) {
+  public CurrencyRateController(JdbcClient jdbc, EntityManager em, Tx tx, Refs refs) {
     this.jdbc = jdbc;
+    this.em = em;
     this.tx = tx;
     this.refs = refs;
   }
@@ -44,28 +48,30 @@ public class CurrencyRateController {
       @RequestParam(required = false) String fromCurrencyCode,
       @RequestParam(required = false) LocalDate from,
       @RequestParam(required = false) LocalDate to) {
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
     return Map.of(
         "items",
-        jdbc.sql(
+        em
+            .createQuery(
                 """
-                SELECT currency_rate_date, from_currency_code, to_currency_code, average_rate, end_of_day_rate
-                FROM sales.currency_rate
-                WHERE (CAST(:cur AS text) IS NULL OR from_currency_code = CAST(:cur AS text))
-                  AND currency_rate_date >= COALESCE(CAST(:from AS date), CURRENT_DATE - 31)
-                  AND currency_rate_date <= COALESCE(CAST(:to AS date), CURRENT_DATE + 1)
-                ORDER BY currency_rate_date, from_currency_code LIMIT 5000
-                """)
-            .param("cur", fromCurrencyCode)
-            .param("from", from)
-            .param("to", to)
-            .query((rs, i) ->
+                from CurrencyRateEntity where (:currency is null or fromCurrencyCode = :currency)
+                  and currencyRateDate between :from and :to order by currencyRateDate, fromCurrencyCode
+                """,
+                CurrencyRateEntity.class)
+            .setParameter("currency", fromCurrencyCode)
+            .setParameter("from", from == null ? today.minusDays(31) : from)
+            .setParameter("to", to == null ? today.plusDays(1) : to)
+            .setMaxResults(5000)
+            .getResultList()
+            .stream()
+            .map(r ->
                 new CurrencyRate(
-                    rs.getObject(1, LocalDate.class),
-                    rs.getString(2),
-                    rs.getString(3),
-                    Money.str(rs.getBigDecimal(4)),
-                    Money.str(rs.getBigDecimal(5))))
-            .list());
+                    r.currencyRateDate,
+                    r.fromCurrencyCode,
+                    r.toCurrencyCode,
+                    Money.str(r.averageRate),
+                    Money.str(r.endOfDayRate)))
+            .toList());
   }
 
   @PutMapping

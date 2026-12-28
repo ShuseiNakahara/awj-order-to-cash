@@ -23,6 +23,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -64,13 +65,6 @@ public class ShipmentService {
       String invoiceNumber,
       List<ShipmentLine> lines,
       @JsonUnwrapped Audit audit) {}
-
-  private static final String SELECT =
-      """
-      SELECT s.shipment_number
-      FROM fulfillment.shipment_header s
-      JOIN sales.sales_order_header o ON o.sales_order_id = s.sales_order_id
-      """;
 
   private final JdbcClient jdbc;
   private final EntityManager em;
@@ -181,30 +175,16 @@ public class ShipmentService {
     int limit = Cursor.limit(limitParam);
     Cursor c = Cursor.decode(cursor);
     return tx.read(() -> {
-      List<Long> visible = scope.territories();
-      List<String> keys =
-          jdbc.sql(
-                  SELECT
-                      + "WHERE"
-                      + Cursor.where("s", "shipment_number")
-                      + """
-                      AND\
-                      """
-                      + DataScope.predicate("o.territory_id", visible)
-                      + """
-                      ORDER BY s.updated_at, s.shipment_number LIMIT :lim
-                      """)
-              .params(Cursor.params(since, c))
-              .param("scopeTerritories", DataScope.array(visible))
-              .param("lim", limit + 1)
-              .query(String.class)
-              .list();
-      return Page.of(
-          withLines(
-              keys.stream().map(k -> shipments.findByShipmentNumber(k).orElseThrow()).toList()),
-          limit,
-          s -> s.audit().updatedAt(),
-          Shipment::shipmentNumber);
+      DataScope.Territories visible = scope.territories();
+      List<ShipmentHeaderEntity> rows =
+          shipments.findPage(
+              Cursor.since(since),
+              c.updatedAt(),
+              c.key(),
+              visible.unrestricted(),
+              visible.ids(),
+              Limit.of(limit + 1));
+      return Page.of(withLines(rows), limit, s -> s.audit().updatedAt(), Shipment::shipmentNumber);
     });
   }
 

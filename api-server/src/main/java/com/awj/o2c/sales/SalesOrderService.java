@@ -85,13 +85,6 @@ public class SalesOrderService {
       List<Line> lines,
       @JsonUnwrapped Audit audit) {}
 
-  private static final String SELECT =
-      """
-      SELECT o.sales_order_number
-      FROM sales.sales_order_header o
-      JOIN sales.customer c ON c.customer_id = o.customer_id
-      """;
-
   private final JdbcClient jdbc;
   private final EntityManager em;
   private final SalesOrderRepository orders;
@@ -220,38 +213,21 @@ public class SalesOrderService {
     int limit = Cursor.limit(limitParam);
     Cursor c = Cursor.decode(cursor);
     return tx.read(() -> {
-      List<Long> visible = scope.territories();
-      List<String> keys =
-          jdbc.sql(
-                  SELECT
-                      + "WHERE"
-                      + Cursor.where("o", "sales_order_number")
-                      + """
-                      AND (CAST(:cust AS text) IS NULL OR c.account_number = CAST(:cust AS text))
-                      AND (CAST(:status AS text) IS NULL OR o.status = CAST(:status AS text))
-                      AND (CAST(:from AS date) IS NULL OR o.order_date >= CAST(:from AS date))
-                      AND (CAST(:to AS date) IS NULL OR o.order_date <= CAST(:to AS date))
-                      AND\
-                      """
-                      + DataScope.predicate("o.territory_id", visible)
-                      + """
-                      ORDER BY o.updated_at, o.sales_order_number LIMIT :lim
-                      """)
-              .params(Cursor.params(since, c))
-              .param("cust", accountNumber)
-              .param("status", status)
-              .param("from", from)
-              .param("to", to)
-              .param("scopeTerritories", DataScope.array(visible))
-              .param("lim", limit + 1)
-              .query(String.class)
-              .list();
+      DataScope.Territories visible = scope.territories();
+      List<SalesOrderHeaderEntity> rows =
+          orders.findPage(
+              Cursor.since(since),
+              c.updatedAt(),
+              c.key(),
+              visible.unrestricted(),
+              visible.ids(),
+              accountNumber,
+              status,
+              from,
+              to,
+              Limit.of(limit + 1));
       return Page.of(
-          withLines(
-              keys.stream().map(k -> orders.findBySalesOrderNumber(k).orElseThrow()).toList()),
-          limit,
-          o -> o.audit().updatedAt(),
-          SalesOrder::salesOrderNumber);
+          withLines(rows), limit, o -> o.audit().updatedAt(), SalesOrder::salesOrderNumber);
     });
   }
 

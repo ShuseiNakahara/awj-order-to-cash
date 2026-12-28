@@ -1,10 +1,10 @@
 package com.awj.o2c.finance;
 
 import com.awj.o2c.common.*;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,14 +14,14 @@ public class FiscalPeriodController {
   public record FiscalPeriod(
       int fiscalYear, int fiscalPeriod, LocalDate startDate, LocalDate endDate, String status) {}
 
-  private final JdbcClient jdbc;
+  private final EntityManager em;
   private final FiscalPeriodRepository periods;
   private final Tx tx;
   private final Outbox outbox;
 
   public FiscalPeriodController(
-      JdbcClient jdbc, FiscalPeriodRepository periods, Tx tx, Outbox outbox) {
-    this.jdbc = jdbc;
+      EntityManager em, FiscalPeriodRepository periods, Tx tx, Outbox outbox) {
+    this.em = em;
     this.periods = periods;
     this.tx = tx;
     this.outbox = outbox;
@@ -32,21 +32,14 @@ public class FiscalPeriodController {
   public Map<String, Object> list(@RequestParam(required = false) Integer fiscalYear) {
     return Map.of(
         "items",
-        jdbc.sql(
+        em.createQuery(
                 """
-                SELECT fiscal_year, fiscal_period, start_date, end_date, status FROM finance.fiscal_period
-                WHERE CAST(:fy AS smallint) IS NULL OR fiscal_year = CAST(:fy AS smallint)
-                ORDER BY start_date
-                """)
-            .param("fy", fiscalYear)
-            .query((rs, i) ->
-                new FiscalPeriod(
-                    rs.getInt(1),
-                    rs.getInt(2),
-                    rs.getObject(3, LocalDate.class),
-                    rs.getObject(4, LocalDate.class),
-                    rs.getString(5)))
-            .list());
+                select fiscalYear, fiscalPeriod, startDate, endDate, status from FiscalPeriodEntity
+                where cast(:fiscalYear as Integer) is null or fiscalYear = :fiscalYear order by startDate
+                """,
+                FiscalPeriod.class)
+            .setParameter("fiscalYear", fiscalYear)
+            .getResultList());
   }
 
   /** 月次締め。締めた期間の日付を持つ計上は、次の未締めの期間に移す。 */
