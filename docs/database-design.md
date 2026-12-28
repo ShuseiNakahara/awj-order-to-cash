@@ -241,12 +241,12 @@ erDiagram
 
 ### 商品と価格
 
-| テーブル                   | 追加した列                           | 省略・変更した列                                                                                                                            |
-| -------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `production.product`       | JAN コード、英語名、販売単位、税区分 | 内製区分、完成品区分、安全在庫、発注点、製造日数を省略。製造と在庫の業務で使用する列である                                                  |
-| `production.product_model` | `product_model_code`、英語名         | カタログの説明と製造手順 (`XML` 型) を省略                                                                                                  |
-| `purchasing.ship_method`   | `ship_method_code`                   | 基本料金と重量単価を省略。送料は請求していない                                                                                              |
-| `sales.sales_tax_rate`     | 税区分、有効期間                     | 州ごとの税率から、税区分ごとの税率に変更。日本の消費税率は都道府県で変わらず、品目の区分と日付で決まる (2019年10月1日に 8% から 10% へ改定) |
+| テーブル                   | 追加した列                           | 省略・変更した列                                                                                                                                                                                               |
+| -------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `production.product`       | JAN コード、英語名、販売単位、税区分 | 内製区分、完成品区分、安全在庫、発注点、製造日数を省略。製造と在庫の業務で使用する列である                                                                                                                     |
+| `production.product_model` | `product_model_code`、英語名         | カタログの説明と製造手順 (`XML` 型) を省略                                                                                                                                                                     |
+| `purchasing.ship_method`   | `ship_method_code`                   | 基本料金と重量単価を省略。送料は請求していない                                                                                                                                                                 |
+| `sales.sales_tax_rate`     | 税区分、有効期間                     | 州ごとの税率から、税区分ごとの税率に変更。日本の消費税率は都道府県で変わらず、品目の区分と日付で決まる (2019年10月1日に標準税率を 8% から 10% へ改定、2027年4月1日から2029年3月31日まで軽減税率を 1% へ引下げ) |
 
 ### 得意先と受注
 
@@ -353,19 +353,19 @@ AdventureWorks の受注は、ヘッダに出荷日を 1 つだけ持ちます�
 
 ### 日本の商習慣
 
-| 商習慣                  | 実装                                                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| 仕切価格                | `sales.price_list`、`price_list_item`。得意先の価格表は `customer.price_list_id`                                                            |
-| 締め請求                | `finance.payment_term` の `closing_day` (締日)、`payment_month_offset` (支払月)、`payment_day` (支払日)。実行の記録は `billing.billing_run` |
-| 都度請求                | `payment_term.billing_method = 'PER_SHIPMENT'`                                                                                              |
-| 請求書の「鏡」          | `billing.invoice_header` の `previous_billed_amount`、`received_amount`、`carried_forward_amount`                                           |
-| インボイス制度          | `billing.invoice_tax_summary` の `tax_amt`                                                                                                  |
-| 軽減税率                | `sales.sales_tax_rate`。補給食カテゴリ (`NUTRITION`) の商品は `tax_category_code = 'REDUCED'`                                               |
-| 赤伝                    | `billing.invoice_header` の `invoice_type = 'CREDIT_MEMO'`                                                                                  |
-| 振込名義による名寄せ    | `ar.customer_payer_alias`。未確認入金は `receipt.status = 'UNIDENTIFIED'`                                                                   |
-| 電子記録債権 (でんさい) | `receipt.payment_method = 'ELECTRONIC_RECORD'`                                                                                              |
-| 法人番号                | `sales.store.corporate_number`                                                                                                              |
-| 月次締め                | `finance.fiscal_period.status`                                                                                                              |
+| 商習慣                  | 実装                                                                                                                                                                                                                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 仕切価格                | `sales.price_list`、`price_list_item`。得意先の価格表は `customer.price_list_id`                                                                                                                                                                                                             |
+| 締め請求                | `finance.payment_term` の `closing_day` (締日)、`payment_month_offset` (支払月)、`payment_day` (支払日)。実行の記録は `billing.billing_run`                                                                                                                                                  |
+| 都度請求                | `payment_term.billing_method = 'PER_SHIPMENT'`                                                                                                                                                                                                                                               |
+| 請求書の「鏡」          | `billing.invoice_header` の `previous_billed_amount`、`received_amount`、`carried_forward_amount`                                                                                                                                                                                            |
+| インボイス制度          | `billing.invoice_tax_summary` の `tax_amt`                                                                                                                                                                                                                                                   |
+| 軽減税率                | `sales.sales_tax_rate`。補給食カテゴリ (`NUTRITION`) の商品は `tax_category_code = 'REDUCED'`。請求では `shipment_header.ship_date` の時点の税率を適用し、返品には元の出荷日の税率を適用する。`sales_order_detail.tax_rate` は受注日の税率であり、受注の税額の見積りと受注残の与信に使用する |
+| 赤伝                    | `billing.invoice_header` の `invoice_type = 'CREDIT_MEMO'`                                                                                                                                                                                                                                   |
+| 振込名義による名寄せ    | `ar.customer_payer_alias`。未確認入金は `receipt.status = 'UNIDENTIFIED'`                                                                                                                                                                                                                    |
+| 電子記録債権 (でんさい) | `receipt.payment_method = 'ELECTRONIC_RECORD'`                                                                                                                                                                                                                                               |
+| 法人番号                | `sales.store.corporate_number`                                                                                                                                                                                                                                                               |
+| 月次締め                | `finance.fiscal_period.status`                                                                                                                                                                                                                                                               |
 
 ## 採用しなかった AdventureWorks の 34 テーブル
 

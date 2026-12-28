@@ -730,4 +730,112 @@ class OrderToCashFlowIT extends IntegrationTestBase {
             map("reasonCode", "CREDIT_REJECTED"));
     assertThat(cancelled.text("status")).isEqualTo("CANCELLED");
   }
+
+  private Res confirmedGelOrder(String cust, String gel, String orderDate) {
+    Res o =
+        post(
+            SALES,
+            "/sales-orders",
+            map(
+                "accountNumber",
+                cust,
+                "orderChannel",
+                "WEB",
+                "orderDate",
+                orderDate,
+                "lines",
+                List.of(map("productNumber", gel, "quantity", "10"))));
+    return action(
+        SALES, "/sales-orders/" + o.text("salesOrderNumber") + ":confirm", o.etag(), null);
+  }
+
+  private String ship(String salesOrderNumber, String shipDate, String quantity) {
+    Res sh =
+        post(
+            WAREHOUSE,
+            "/shipments",
+            map(
+                "salesOrderNumber",
+                salesOrderNumber,
+                "locationCode",
+                "WH-KANTO",
+                "plannedShipDate",
+                shipDate,
+                "lines",
+                List.of(map("orderLineNumber", 1, "quantity", quantity))));
+    String number = sh.text("shipmentNumber");
+    Res shipped =
+        action(WAREHOUSE, "/shipments/" + number + ":ship", sh.etag(), map("shipDate", shipDate));
+    assertThat(shipped.status()).as(shipped.body().toString()).isEqualTo(200);
+    return number;
+  }
+
+  private void receiveReturn(String shipmentNumber, String date, String quantity) {
+    Res ret =
+        post(
+            SALES,
+            "/sales-returns",
+            map(
+                "shipmentNumber",
+                shipmentNumber,
+                "reasonCode",
+                "DEFECTIVE",
+                "requestedDate",
+                date,
+                "lines",
+                List.of(map("shipmentLineNumber", 1, "quantity", quantity))));
+    Res received =
+        action(
+            WAREHOUSE,
+            "/sales-returns/" + ret.text("returnNumber") + ":receive",
+            ret.etag(),
+            map("receivedDate", date));
+    assertThat(received.status()).as(received.body().toString()).isEqualTo(200);
+  }
+
+  /** 軽減税率は2027年4月1日に 8% から 1% へ下がる。税率は、受注日でも返品日でもなく出荷日で決まる。 */
+  @Test
+  void reducedRateChange_usesTheShipDateRate_forInvoiceCreditMemoAndExposure() {
+    String sfx = suffix();
+    String gel = products(sfx).get(1);
+    String cust = customer(sfx, "D20_NEXT_D10", "58000");
+
+    Res order = confirmedGelOrder(cust, gel, "2027-03-25");
+    assertThat(order.text("status")).isEqualTo("CONFIRMED");
+    assertThat(order.text("taxAmt")).as("estimate at the order date").isEqualTo("2246.00");
+    String march = ship(order.text("salesOrderNumber"), "2027-03-31", "5");
+    String april = ship(order.text("salesOrderNumber"), "2027-04-01", "5");
+
+    // 出荷済みで未請求の 29,343.6 円 (14,040 × 1.08 + 14,040 × 1.01) と今回の 28,360 円は、限度額に収まる。
+    // 4月の出荷も 8% で計算すると、限度額の 58,000 円を超える
+    assertThat(confirmedGelOrder(cust, gel, "2027-04-02").text("status")).isEqualTo("CONFIRMED");
+
+    receiveReturn(march, "2027-04-10", "2");
+    receiveReturn(april, "2027-04-10", "1");
+
+    Res run = post(BILLING, "/billing-runs", map("closingDate", "2027-04-20"));
+    assertThat(run.status()).as(run.body().toString()).isEqualTo(202);
+    JsonNode docs = get(BILLING, "/invoices?accountNumber=" + cust).body().get("items");
+    assertThat(docs).hasSize(2);
+    for (JsonNode doc : docs) {
+      boolean invoice = doc.get("invoiceType").asString().equals("INVOICE");
+      assertThat(doc.get("taxSummary").toString())
+          .isEqualTo(
+              invoice
+                  ? taxSummary("14040.00", "140.00", "14040.00", "1123.00")
+                  : taxSummary("-2808.00", "-28.00", "-5616.00", "-449.00"));
+      assertThat(doc.get("totalDue").asString()).isEqualTo(invoice ? "29343.00" : "-8901.00");
+    }
+  }
+
+  private static String taxSummary(
+      String taxableAt1, String taxAt1, String taxableAt8, String taxAt8) {
+    String row =
+        "{\"taxCategoryCode\":\"REDUCED\",\"taxRate\":\"%s\",\"taxableAmount\":\"%s\",\"taxAmt\":\"%s\"}";
+    return "["
+        + row.formatted("0.0100", taxableAt1, taxAt1)
+        + ","
+        + row.formatted("0.0800", taxableAt8, taxAt8)
+        + "]";
+  }
 }
