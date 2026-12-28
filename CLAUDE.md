@@ -1,0 +1,22 @@
+# CLAUDE.md
+
+## 規約
+
+- コードのコメントと文書は日本語、エラーメッセージ、ログ、コミットメッセージ、テストメソッド名は英語にする (docs/decisions/0007)。
+- main に直接 push しない。短命のブランチから PR を作る。
+- 設計上の重要な変更は、docs/decisions/ に ADR を追加する。
+- DB 設計は AdventureWorks に従う (docs/decisions/0002)。原典と異なる点と理由は docs/database-design.md に記載する。
+
+## 構造
+
+- シミュレータ (simulator/) は DB に直接書き込まず、API (api-server/) だけを通して取引を生成する。
+- API の更新処理は `Tx.run` で実行し、ドメインイベントは同じトランザクションで `Outbox` に書く。Debezium が Kafka に送る。
+- 認可のスコープは実行時に api/openapi.yaml から読み込む。ロールはハンドラー、行の参照範囲は `DataScope` で検査する。
+
+## 開発
+
+- API は api/openapi.yaml を先に変更し、実装を合わせる。両者の一致は `ContractIT` が検証する。
+- 結合テスト: `cd api-server && mvn test` (1 件だけなら `-Dtest='SalesTermsIT#メソッド名'`)。PostgreSQL が必要。接続先は O2C_TEST_PG で指定する。`o2c_it` データベースは毎回削除される。
+- シミュレータのテスト: `cd simulator && uv run pytest` (1 件だけなら `tests/test_names.py::関数名`)。
+- スキーマのテスト: 空の DB に対して `PGDATABASE=o2c_test ./scripts/test-db.sh`。
+- コミット前に pre-commit のチェックを通す (`pre-commit run --all-files`)。
