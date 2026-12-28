@@ -1,20 +1,23 @@
 package com.awj.o2c.receivables;
 
+import com.awj.o2c.billing.InvoiceHeaderEntity;
+import com.awj.o2c.billing.InvoiceRepository;
 import com.awj.o2c.common.*;
+import com.awj.o2c.sales.CustomerEntity;
 import com.awj.o2c.sales.CustomerService;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -82,119 +85,112 @@ public class ReceiptService {
       String openAmount,
       int daysPastDue) {}
 
-  private record Head(
-      long id,
-      Long customerId,
-      Long territoryId,
-      String status,
-      int rowVersion,
-      BigDecimal amount,
-      String currency,
-      Receipt receipt) {}
+  /** 入金額を充当する種別。BANK_FEE と WRITE_OFF は、入金を伴わずに請求残を減らす。 */
+  private static final Set<String> CASH_TYPES =
+      Set.of("INVOICE", "CREDIT_MEMO", "ON_ACCOUNT", "SUSPENSE");
 
   private static final String SELECT =
       """
-      SELECT r.receipt_id, r.customer_id, c.territory_id, r.receipt_number, r.receipt_date, r.payment_method,
-             r.bank_account_code, r.bank_statement_ref, r.payer_name, c.account_number, r.currency_code, r.amount,
-             r.amount - COALESCE((SELECT sum(a.applied_amount) FROM ar.receipt_application a
-                                  WHERE a.receipt_id = r.receipt_id AND a.application_type IN ('INVOICE', 'CREDIT_MEMO', 'ON_ACCOUNT', 'SUSPENSE')), 0) AS unapplied,
-             r.status, r.created_at, r.created_by, r.updated_at, r.updated_by, r.row_version
+      SELECT r.receipt_number
       FROM ar.receipt r LEFT JOIN sales.customer c ON c.customer_id = r.customer_id
       """;
 
   private final JdbcClient jdbc;
+  private final EntityManager em;
+  private final ReceiptRepository receipts;
+  private final InvoiceRepository invoices;
   private final Tx tx;
   private final DataScope scope;
   private final Outbox outbox;
   private final CustomerService customers;
 
   public ReceiptService(
-      JdbcClient jdbc, Tx tx, DataScope scope, Outbox outbox, CustomerService customers) {
+      JdbcClient jdbc,
+      EntityManager em,
+      ReceiptRepository receipts,
+      InvoiceRepository invoices,
+      Tx tx,
+      DataScope scope,
+      Outbox outbox,
+      CustomerService customers) {
     this.jdbc = jdbc;
+    this.em = em;
+    this.receipts = receipts;
+    this.invoices = invoices;
     this.tx = tx;
     this.scope = scope;
     this.outbox = outbox;
     this.customers = customers;
   }
 
-  private static Head head(ResultSet rs) throws SQLException {
-    return new Head(
-        rs.getLong("receipt_id"),
-        (Long) rs.getObject("customer_id"),
-        (Long) rs.getObject("territory_id"),
-        rs.getString("status"),
-        rs.getInt("row_version"),
-        rs.getBigDecimal("amount"),
-        rs.getString("currency_code").trim(),
-        new Receipt(
-            rs.getString("receipt_number"),
-            rs.getObject("receipt_date", LocalDate.class),
-            rs.getString("payment_method"),
-            rs.getString("bank_account_code"),
-            rs.getString("bank_statement_ref"),
-            rs.getString("payer_name"),
-            rs.getString("account_number"),
-            rs.getString("currency_code").trim(),
-            Money.str(rs.getBigDecimal("amount")),
-            Money.str(rs.getBigDecimal("unapplied")),
-            rs.getString("status"),
-            new ArrayList<>(),
-            Audit.from(rs)));
+  private static Receipt receipt(ReceiptEntity r, List<ReceiptApplicationEntity> applications) {
+    BigDecimal cash =
+        applications.stream()
+            .filter(a -> CASH_TYPES.contains(a.applicationType))
+            .map(a -> a.appliedAmount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    return new Receipt(
+        r.receiptNumber,
+        r.receiptDate,
+        r.paymentMethod,
+        r.bankAccountCode,
+        r.bankStatementRef,
+        r.payerName,
+        r.customer == null ? null : r.customer.accountNumber(),
+        r.currencyCode,
+        Money.str(r.amount),
+        Money.str(r.amount.subtract(cash)),
+        r.status,
+        applications.stream().map(ReceiptService::application).toList(),
+        r.audit());
   }
 
-  private List<Receipt> withApplications(List<Head> heads) {
-    if (heads.isEmpty()) return List.of();
-    Map<Long, Receipt> byId = new LinkedHashMap<>();
-    heads.forEach(h -> byId.put(h.id(), h.receipt()));
-    jdbc.sql(
-            """
-            SELECT a.receipt_id, a.receipt_application_id, i.invoice_number, a.application_type, a.applied_amount,
-                   a.applied_date, a.reverses_application_id, a.created_at, a.created_by
-            FROM ar.receipt_application a LEFT JOIN billing.invoice_header i ON i.invoice_id = a.invoice_id
-            WHERE a.receipt_id = ANY(:ids) ORDER BY 1, 2
-            """)
-        .param("ids", heads.stream().map(Head::id).toArray(Long[]::new))
-        .query(rs -> {
-          byId.get(rs.getLong(1))
-              .applications()
-              .add(
-                  new Application(
-                      rs.getLong(2),
-                      rs.getString(3),
-                      rs.getString(4),
-                      Money.str(rs.getBigDecimal(5)),
-                      rs.getObject(6, LocalDate.class),
-                      (Long) rs.getObject(7),
-                      rs.getObject(8, OffsetDateTime.class),
-                      rs.getString(9)));
-        });
-    return List.copyOf(byId.values());
+  private static Application application(ReceiptApplicationEntity a) {
+    return new Application(
+        a.id,
+        a.invoice == null ? null : a.invoice.invoiceNumber(),
+        a.applicationType,
+        Money.str(a.appliedAmount),
+        a.appliedDate,
+        a.reversesApplication == null ? null : a.reversesApplication.getId(),
+        a.createdAt,
+        a.createdBy);
   }
 
-  private void assertVisible(Head h, String number) {
+  private List<Receipt> withApplications(List<ReceiptEntity> rows) {
+    if (rows.isEmpty()) return List.of();
+    Map<Long, List<ReceiptApplicationEntity>> applications =
+        receipts.findApplications(rows.stream().map(r -> r.id).toList()).stream()
+            .collect(Collectors.groupingBy(a -> a.receipt.getId()));
+    return rows.stream().map(r -> receipt(r, applications.getOrDefault(r.id, List.of()))).toList();
+  }
+
+  private void assertVisible(ReceiptEntity r) {
     List<Long> visible = scope.territories();
-    if (visible != null && (h.territoryId() == null || !visible.contains(h.territoryId()))) {
-      throw ApiException.notFound("Receipt", number);
+    if (visible != null
+        && (r.customer == null || !visible.contains(r.customer.territory().getId()))) {
+      throw ApiException.notFound("Receipt", r.receiptNumber);
     }
   }
 
-  private Head head(String number, boolean lock) {
-    Head h =
-        jdbc.sql(SELECT + " WHERE r.receipt_number = :n" + (lock ? " FOR UPDATE OF r" : ""))
-            .param("n", number)
-            .query((rs, i) -> head(rs))
-            .optional()
-            .orElseThrow(() -> ApiException.notFound("Receipt", number));
-    assertVisible(h, number);
-    return h;
+  private ReceiptEntity lock(String number) {
+    return receipts
+        .findForUpdateByReceiptNumber(number)
+        .orElseThrow(() -> ApiException.notFound("Receipt", number));
   }
 
-  public Receipt load(String number) {
-    return withApplications(List.of(head(number, false))).getFirst();
+  private Receipt load(String number, boolean checkScope) {
+    tx.sync();
+    ReceiptEntity r =
+        receipts
+            .findByReceiptNumber(number)
+            .orElseThrow(() -> ApiException.notFound("Receipt", number));
+    if (checkScope) assertVisible(r);
+    return withApplications(List.of(r)).getFirst();
   }
 
   public Receipt get(String number) {
-    return tx.read(() -> load(number));
+    return tx.read(() -> load(number, true));
   }
 
   public Page<Receipt> list(OffsetDateTime since, String cursor, Integer limitParam) {
@@ -202,7 +198,7 @@ public class ReceiptService {
     Cursor c = Cursor.decode(cursor);
     return tx.read(() -> {
       List<Long> visible = scope.territories();
-      List<Head> rows =
+      List<String> keys =
           jdbc.sql(
                   SELECT
                       + "WHERE"
@@ -217,10 +213,14 @@ public class ReceiptService {
               .params(Cursor.params(since, c))
               .param("scopeTerritories", DataScope.array(visible))
               .param("lim", limit + 1)
-              .query((rs, i) -> head(rs))
+              .query(String.class)
               .list();
       return Page.of(
-          withApplications(rows), limit, r -> r.audit().updatedAt(), Receipt::receiptNumber);
+          withApplications(
+              keys.stream().map(k -> receipts.findByReceiptNumber(k).orElseThrow()).toList()),
+          limit,
+          r -> r.audit().updatedAt(),
+          Receipt::receiptNumber);
     });
   }
 
@@ -229,78 +229,47 @@ public class ReceiptService {
   public Receipt create(ReceiptInput in) {
     BigDecimal amount = Money.required("amount", in.amount());
     if (amount.signum() <= 0) throw ApiException.badRequest("amount must be positive");
-    List<Long> matches =
-        jdbc.sql(
-                """
-                SELECT DISTINCT a.customer_id FROM ar.customer_payer_alias a
-                JOIN sales.customer c ON c.customer_id = a.customer_id
-                WHERE a.payer_name = :p AND c.currency_code = :cur
-                """)
-            .param("p", PayerNames.normalize(in.payerName()))
-            .param("cur", in.currencyCode())
-            .query(Long.class)
-            .list();
-    Long customer = matches.size() == 1 ? matches.getFirst() : null;
+    List<CustomerEntity> matches =
+        receipts.findPayers(PayerNames.normalize(in.payerName()), in.currencyCode());
     String number = Refs.nextNumber(jdbc, "RC", in.receiptDate(), "ar.receipt_number_seq");
-    jdbc.sql(
-            """
-            INSERT INTO ar.receipt (receipt_number, receipt_date, payment_method, bank_account_code, bank_statement_ref,
-                payer_name, customer_id, currency_code, amount, status)
-            VALUES (:n, :d, :m, :bank, :ref, :payer, :c, :cur, :amt, :status)
-            """)
-        .param("n", number)
-        .param("d", in.receiptDate())
-        .param("m", in.paymentMethod())
-        .param("bank", in.bankAccountCode())
-        .param("ref", in.bankStatementRef())
-        .param("payer", in.payerName())
-        .param("c", customer)
-        .param("cur", in.currencyCode())
-        .param("amt", amount)
-        .param("status", customer == null ? "UNIDENTIFIED" : "UNAPPLIED")
-        .update();
-    Receipt r =
-        withApplications(
-                List.of(
-                    jdbc.sql(SELECT + " WHERE r.receipt_number = :n")
-                        .param("n", number)
-                        .query((rs, i) -> head(rs))
-                        .single()))
-            .getFirst();
+    ReceiptEntity created = new ReceiptEntity();
+    created.receiptNumber = number;
+    created.receiptDate = in.receiptDate();
+    created.paymentMethod = in.paymentMethod();
+    created.bankAccountCode = in.bankAccountCode();
+    created.bankStatementRef = in.bankStatementRef();
+    created.payerName = in.payerName();
+    created.customer = matches.size() == 1 ? matches.getFirst() : null;
+    created.currencyCode = in.currencyCode();
+    created.amount = amount;
+    created.status = created.customer == null ? "UNIDENTIFIED" : "UNAPPLIED";
+    em.persist(created);
+    Receipt r = load(number, false);
     outbox.publish("Receipt", number, "ReceiptRegistered", in.receiptDate(), r);
     return r;
   }
 
   public Receipt identify(String number, int expectedVersion, IdentifyInput in) {
     return tx.run(() -> {
-      Head h =
-          jdbc.sql(SELECT + " WHERE r.receipt_number = :n FOR UPDATE OF r")
-              .param("n", number)
-              .query((rs, i) -> head(rs))
-              .optional()
-              .orElseThrow(() -> ApiException.notFound("Receipt", number));
-      ETags.check(expectedVersion, h.rowVersion(), "Receipt");
-      if (!h.status().equals("UNIDENTIFIED"))
+      ReceiptEntity locked = lock(number);
+      ETags.check(expectedVersion, locked.audit().rowVersion(), "Receipt");
+      if (!locked.status.equals("UNIDENTIFIED"))
         throw ApiException.invalidState("Receipt is already identified");
-      long customer =
-          jdbc.sql(
-                  "SELECT customer_id FROM sales.customer WHERE account_number = :c AND currency_code = :cur")
-              .param("c", in.accountNumber())
-              .param("cur", h.currency())
-              .query(Long.class)
-              .optional()
+      locked.customer =
+          receipts
+              .findCustomer(in.accountNumber(), locked.currencyCode)
               .orElseThrow(() ->
                   ApiException.unprocessable(
                       "unknown-reference",
-                      "No customer '" + in.accountNumber() + "' with currency " + h.currency()));
-      jdbc.sql("UPDATE ar.receipt SET customer_id = :c, status = 'UNAPPLIED' WHERE receipt_id = :r")
-          .param("c", customer)
-          .param("r", h.id())
-          .update();
+                      "No customer '"
+                          + in.accountNumber()
+                          + "' with currency "
+                          + locked.currencyCode));
+      locked.status = "UNAPPLIED";
       if (Boolean.TRUE.equals(in.registerPayerAlias())) {
-        customers.addAlias(customer, h.receipt().payerName());
+        customers.addAlias(locked.customer.getId(), locked.payerName);
       }
-      Receipt r = load(number);
+      Receipt r = load(number, true);
       outbox.publish("Receipt", number, "ReceiptIdentified", null, r);
       return r;
     });
@@ -310,36 +279,31 @@ public class ReceiptService {
 
   public Receipt apply(String number, ApplyInput in) {
     CurrentPrincipal p = CurrentPrincipal.get();
-    Head h = head(number, true);
-    if (h.status().equals("UNIDENTIFIED")) {
+    ReceiptEntity locked = lock(number);
+    assertVisible(locked);
+    if (locked.status.equals("UNIDENTIFIED")) {
       throw ApiException.invalidState("Identify the customer before applying the receipt");
     }
     List<Long> created = new ArrayList<>();
     for (ApplicationInput a : in.applications()) {
-      created.add(a.reversesApplicationId() == null ? settle(h, a, p) : reverse(h, a, p));
+      ReceiptApplicationEntity e =
+          a.reversesApplicationId() == null ? settle(locked, a, p) : reverse(locked, a);
+      e.receipt = locked;
+      e.appliedDate = a.appliedDate();
+      e.createdBy = p.name();
+      em.persist(e);
+      created.add(e.id);
     }
-    BigDecimal cash =
-        jdbc.sql(
-                """
-                SELECT COALESCE(sum(applied_amount), 0) FROM ar.receipt_application
-                WHERE receipt_id = :r AND application_type IN ('INVOICE', 'CREDIT_MEMO', 'ON_ACCOUNT', 'SUSPENSE')
-                """)
-            .param("r", h.id())
-            .query(BigDecimal.class)
-            .single();
-    if (cash.compareTo(h.amount()) > 0) {
+    BigDecimal cash = receipts.sumApplied(locked.id, CASH_TYPES);
+    if (cash.compareTo(locked.amount) > 0) {
       throw ApiException.unprocessable(
           "over-application", "Applications exceed the receipt amount");
     }
-    String status =
+    locked.status =
         cash.signum() == 0
             ? "UNAPPLIED"
-            : cash.compareTo(h.amount()) == 0 ? "APPLIED" : "PARTIALLY_APPLIED";
-    jdbc.sql("UPDATE ar.receipt SET status = :s WHERE receipt_id = :r AND status <> :s")
-        .param("s", status)
-        .param("r", h.id())
-        .update();
-    Receipt r = load(number);
+            : cash.compareTo(locked.amount) == 0 ? "APPLIED" : "PARTIALLY_APPLIED";
+    Receipt r = load(number, true);
     List<Application> newApps =
         r.applications().stream().filter(x -> created.contains(x.applicationId())).toList();
     outbox.publish(
@@ -359,65 +323,46 @@ public class ReceiptService {
     return r;
   }
 
-  private record Original(
-      long receiptId,
-      Long invoiceId,
-      String type,
-      BigDecimal amount,
-      boolean reversed,
-      Long reverses) {}
-
   /** 同じ入金の以前の消込を、符号を反転した金額の消込で取り消す。 */
-  private long reverse(Head h, ApplicationInput a, CurrentPrincipal p) {
-    Original o =
-        jdbc.sql(
-                """
-                SELECT receipt_id, invoice_id, application_type, applied_amount,
-                       EXISTS (SELECT 1 FROM ar.receipt_application x WHERE x.reverses_application_id = a.receipt_application_id),
-                       reverses_application_id
-                FROM ar.receipt_application a WHERE receipt_application_id = :id
-                """)
-            .param("id", a.reversesApplicationId())
-            .query((rs, i) ->
-                new Original(
-                    rs.getLong(1),
-                    (Long) rs.getObject(2),
-                    rs.getString(3),
-                    rs.getBigDecimal(4),
-                    rs.getBoolean(5),
-                    (Long) rs.getObject(6)))
-            .optional()
-            .orElseThrow(() ->
-                ApiException.unprocessable(
-                    "unknown-reference", "Unknown application " + a.reversesApplicationId()));
-    if (o.receiptId() != h.id())
+  private ReceiptApplicationEntity reverse(ReceiptEntity receipt, ApplicationInput a) {
+    ReceiptApplicationEntity o = em.find(ReceiptApplicationEntity.class, a.reversesApplicationId());
+    if (o == null)
+      throw ApiException.unprocessable(
+          "unknown-reference", "Unknown application " + a.reversesApplicationId());
+    if (!o.receipt.getId().equals(receipt.id))
       throw ApiException.unprocessable("reversal", "Application belongs to another receipt");
-    if (o.reversed() || o.reverses() != null) {
+    if (o.reversesApplication != null || receipts.isReversed(o.id)) {
       throw ApiException.unprocessable(
           "reversal", "Application is already reversed or is itself a reversal");
     }
-    return insert(
-        h.id(),
-        o.invoiceId(),
-        o.type(),
-        o.amount().negate(),
-        a.appliedDate(),
-        a.reversesApplicationId(),
-        p);
+    ReceiptApplicationEntity e = new ReceiptApplicationEntity();
+    e.invoice = o.invoice;
+    e.applicationType = o.applicationType;
+    e.appliedAmount = o.appliedAmount.negate();
+    e.reversesApplication = o;
+    return e;
   }
 
-  private long settle(Head h, ApplicationInput a, CurrentPrincipal p) {
+  private ReceiptApplicationEntity settle(
+      ReceiptEntity receipt, ApplicationInput a, CurrentPrincipal p) {
     BigDecimal amount = Money.required("appliedAmount", a.appliedAmount());
     if (amount.signum() <= 0) throw ApiException.badRequest("appliedAmount must be positive");
-    Long invoiceId = null;
+    ReceiptApplicationEntity e = new ReceiptApplicationEntity();
+    e.applicationType = a.applicationType();
     if (!Set.of("ON_ACCOUNT", "SUSPENSE").contains(a.applicationType())) {
       if (a.invoiceNumber() == null)
         throw ApiException.badRequest(a.applicationType() + " requires invoiceNumber");
-      OpenInvoice inv = lockInvoice(a.invoiceNumber());
+      InvoiceHeaderEntity inv =
+          invoices
+              .findForUpdateByInvoiceNumber(a.invoiceNumber())
+              .orElseThrow(() ->
+                  ApiException.unprocessable(
+                      "unknown-reference", "Unknown invoiceNumber '" + a.invoiceNumber() + "'"));
       boolean creditMemo = a.applicationType().equals("CREDIT_MEMO");
-      assertSettles(h, inv, creditMemo);
+      assertSettles(receipt, inv, creditMemo);
       // 赤伝の請求残は負の値である。要求では、使用する金額を正の値で指定する
-      BigDecimal open = creditMemo ? inv.open().negate() : inv.open();
+      BigDecimal open = invoices.findOpenAmount(inv.getId());
+      if (creditMemo) open = open.negate();
       if (amount.compareTo(open) > 0) {
         throw ApiException.unprocessable(
             "over-application",
@@ -429,89 +374,32 @@ public class ReceiptService {
       }
       if (creditMemo) amount = amount.negate();
       if (a.applicationType().equals("WRITE_OFF")
-          && amount.multiply(inv.rate()).compareTo(WRITE_OFF_LIMIT_JPY) > 0
+          && amount.multiply(inv.exchangeRateToJpy()).compareTo(WRITE_OFF_LIMIT_JPY) > 0
           && !p.hasAnyRole(Roles.FINANCE, Roles.ADMIN)) {
         throw ApiException.forbidden(
             "Write-offs above " + WRITE_OFF_LIMIT_JPY + " JPY require finance.controller");
       }
-      invoiceId = inv.id();
+      e.invoice = inv;
     }
-    return insert(h.id(), invoiceId, a.applicationType(), amount, a.appliedDate(), null, p);
+    e.appliedAmount = amount;
+    return e;
   }
 
-  private record OpenInvoice(
-      long id,
-      long customerId,
-      String type,
-      String status,
-      String currency,
-      BigDecimal open,
-      BigDecimal rate) {}
-
-  private OpenInvoice lockInvoice(String invoiceNumber) {
-    return jdbc.sql(
-            """
-            SELECT i.invoice_id, i.customer_id, i.invoice_type, i.status, i.currency_code,
-                   i.total_due - COALESCE((SELECT sum(applied_amount) FROM ar.receipt_application
-                                              WHERE invoice_id = i.invoice_id), 0),
-                   i.exchange_rate_to_jpy
-            FROM billing.invoice_header i WHERE i.invoice_number = :n FOR UPDATE
-            """)
-        .param("n", invoiceNumber)
-        .query((rs, i) ->
-            new OpenInvoice(
-                rs.getLong(1),
-                rs.getLong(2),
-                rs.getString(3),
-                rs.getString(4),
-                rs.getString(5).trim(),
-                rs.getBigDecimal(6),
-                rs.getBigDecimal(7)))
-        .optional()
-        .orElseThrow(() ->
-            ApiException.unprocessable(
-                "unknown-reference", "Unknown invoiceNumber '" + invoiceNumber + "'"));
-  }
-
-  private static void assertSettles(Head h, OpenInvoice inv, boolean creditMemo) {
-    if (inv.customerId() != h.customerId()) {
+  private static void assertSettles(
+      ReceiptEntity receipt, InvoiceHeaderEntity inv, boolean creditMemo) {
+    if (!inv.customer().getId().equals(receipt.customer.getId())) {
       throw ApiException.unprocessable("customer-mismatch", "Invoice belongs to another customer");
     }
     if (!inv.status().equals("ISSUED")
-        || !inv.type().equals(creditMemo ? "CREDIT_MEMO" : "INVOICE")) {
+        || !inv.invoiceType().equals(creditMemo ? "CREDIT_MEMO" : "INVOICE")) {
       throw ApiException.unprocessable(
           "not-applicable",
           creditMemo
               ? "CREDIT_MEMO applications settle issued credit memos only"
               : "Only issued invoices can be settled");
     }
-    if (!inv.currency().equals(h.currency()))
+    if (!inv.currencyCode().equals(receipt.currencyCode))
       throw ApiException.unprocessable("currency", "Currency mismatch");
-  }
-
-  private long insert(
-      long receiptId,
-      Long invoiceId,
-      String type,
-      BigDecimal amount,
-      LocalDate date,
-      Long reverses,
-      CurrentPrincipal p) {
-    return jdbc.sql(
-            """
-            INSERT INTO ar.receipt_application (receipt_id, invoice_id, application_type, applied_amount, applied_date,
-                reverses_application_id, created_by)
-            VALUES (:r, :i, :t, :a, :d, :rev, :by) RETURNING receipt_application_id
-            """)
-        .param("r", receiptId)
-        .param("i", invoiceId)
-        .param("t", type)
-        .param("a", amount)
-        .param("d", date)
-        .param("rev", reverses)
-        .param("by", p.name())
-        .query(Long.class)
-        .single();
   }
 
   // -------------------------------------------------------- 未消込の請求書
