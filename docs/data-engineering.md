@@ -245,14 +245,14 @@ JOIN sales.customer c ON c.customer_id = o.customer_id
 JOIN sales.store s ON s.business_entity_id = c.store_id;
 ```
 
-**多対多**: 消込済みの入金について、「`INVOICE` + `CREDIT_MEMO` + `ON_ACCOUNT` = 入金額」の成立を検証します。API は等式が成立した入金のみを `APPLIED` に変更するため、ソースでの結果は 0 行です。下流に複製したテーブルで同一の SQL を実行し、結果が 1 行以上の場合は、消込または入金の欠落が疑われます。
+**多対多**: 消込済みの入金について、「`INVOICE` + `CREDIT_MEMO` + `ON_ACCOUNT` + `SUSPENSE` = 入金額」の成立を検証します。API は等式が成立した入金のみを `APPLIED` に変更するため、ソースでの結果は 0 行です。下流に複製したテーブルで同一の SQL を実行し、結果が 1 行以上の場合は、消込または入金の欠落が疑われます。
 
 ```sql
 SELECT r.receipt_number, r.amount, sum(a.applied_amount) AS applied
 FROM ar.receipt r
 JOIN ar.receipt_application a ON a.receipt_id = r.receipt_id
 WHERE r.status = 'APPLIED'
-  AND a.application_type IN ('INVOICE', 'CREDIT_MEMO', 'ON_ACCOUNT')
+  AND a.application_type IN ('INVOICE', 'CREDIT_MEMO', 'ON_ACCOUNT', 'SUSPENSE')
 GROUP BY r.receipt_number, r.amount
 HAVING sum(a.applied_amount) <> r.amount;
 ```

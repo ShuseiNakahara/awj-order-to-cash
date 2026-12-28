@@ -595,8 +595,61 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     assertThat(netted.text("status")).isEqualTo("APPLIED");
     assertThat(netted.body().get("applications").get(1).get("appliedAmount").asString())
         .isEqualTo("-6065.00");
+    assertThat(netted.text("unappliedAmount")).isEqualTo("0.00");
     assertThat(get(AR, "/receivables/open-items?accountNumber=" + cust).body().get("items"))
         .isEmpty();
+
+    // ---- 仮受金: 目的が不明な入金を記録し、判明した後に 1 回の要求で前受金へ振り替える
+    String unknown =
+        post(
+                AR,
+                "/receipts",
+                map(
+                    "receiptDate",
+                    "2026-10-20",
+                    "paymentMethod",
+                    "BANK_TRANSFER",
+                    "bankAccountCode",
+                    "MAIN-001",
+                    "payerName",
+                    "ｶ) ﾃｽﾄﾘﾝｷﾞﾖｳ" + sfx,
+                    "currencyCode",
+                    "JPY",
+                    "amount",
+                    "5000"))
+            .text("receiptNumber");
+    Map<String, Object> suspense =
+        map("applicationType", "SUSPENSE", "appliedAmount", "5000", "appliedDate", "2026-10-20");
+    Res held =
+        post(AR, "/receipts/" + unknown + "/applications", map("applications", List.of(suspense)));
+    assertThat(held.status()).as(held.body().toString()).isEqualTo(201);
+    assertThat(held.text("status")).isEqualTo("APPLIED");
+    assertThat(held.text("unappliedAmount")).isEqualTo("0.00");
+    long suspenseId = held.body().get("applications").get(0).get("applicationId").asLong();
+    Res moved =
+        post(
+            AR,
+            "/receipts/" + unknown + "/applications",
+            map(
+                "applications",
+                List.of(
+                    map(
+                        "applicationType",
+                        "SUSPENSE",
+                        "appliedDate",
+                        "2026-10-25",
+                        "reversesApplicationId",
+                        suspenseId),
+                    map(
+                        "applicationType",
+                        "ON_ACCOUNT",
+                        "appliedAmount",
+                        "5000",
+                        "appliedDate",
+                        "2026-10-25"))));
+    assertThat(moved.status()).as(moved.body().toString()).isEqualTo(201);
+    assertThat(moved.text("status")).isEqualTo("APPLIED");
+    assertThat(moved.text("unappliedAmount")).isEqualTo("0.00");
   }
 
   @Test
