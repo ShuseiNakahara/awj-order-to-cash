@@ -1,13 +1,14 @@
 package com.awj.o2c.billing;
 
 import com.awj.o2c.common.*;
+import com.awj.o2c.sales.CustomerEntity;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import java.sql.ResultSet;
-import java.sql.SQLException;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -62,14 +63,27 @@ public class BillingService {
       @JsonUnwrapped Audit audit) {}
 
   private final JdbcClient jdbc;
+  private final EntityManager em;
+  private final BillingRunRepository billingRuns;
+  private final InvoiceRepository invoices;
   private final Tx tx;
   private final InvoiceBuilder builder;
   private final DataScope scope;
   private final Outbox outbox;
 
   public BillingService(
-      JdbcClient jdbc, Tx tx, InvoiceBuilder builder, DataScope scope, Outbox outbox) {
+      JdbcClient jdbc,
+      EntityManager em,
+      BillingRunRepository billingRuns,
+      InvoiceRepository invoices,
+      Tx tx,
+      InvoiceBuilder builder,
+      DataScope scope,
+      Outbox outbox) {
     this.jdbc = jdbc;
+    this.em = em;
+    this.billingRuns = billingRuns;
+    this.invoices = invoices;
     this.tx = tx;
     this.builder = builder;
     this.scope = scope;
@@ -84,7 +98,6 @@ public class BillingService {
    */
   public BillingRun run(LocalDate closingDate) {
     jdbc.sql("SELECT pg_advisory_xact_lock(hashtext('billing.billing_run'))").query().singleValue();
-    int lastDay = closingDate.lengthOfMonth();
     String runNumber =
         "BR-"
             + closingDate.format(DateTimeFormatter.BASIC_ISO_DATE)
@@ -94,257 +107,174 @@ public class BillingService {
                 jdbc.sql("SELECT nextval('billing.billing_run_number_seq')")
                     .query(Long.class)
                     .single());
-    long runId =
-        jdbc.sql(
-                """
-                INSERT INTO billing.billing_run (run_number, closing_date, closing_day) VALUES (:n, :d, :day)
-                RETURNING billing_run_id
-                """)
-            .param("n", runNumber)
-            .param("d", closingDate)
-            .param("day", closingDate.getDayOfMonth())
-            .query(Long.class)
-            .single();
-
-    List<Long> customers =
-        jdbc.sql(
-                """
-                SELECT c.customer_id FROM sales.customer c
-                JOIN finance.payment_term t ON t.payment_term_code = c.payment_term_code
-                WHERE t.billing_method = 'PERIODIC' AND least(t.closing_day, :last) = :day
-                ORDER BY c.account_number
-                """)
-            .param("last", lastDay)
-            .param("day", closingDate.getDayOfMonth())
-            .query(Long.class)
-            .list();
+    BillingRunEntity created = new BillingRunEntity();
+    created.runNumber = runNumber;
+    created.closingDate = closingDate;
+    created.closingDay = closingDate.getDayOfMonth();
+    em.persist(created);
 
     int count = 0;
-    for (long customerId : customers) {
-      List<Long> shipmentLines =
-          jdbc.sql(
-                  """
-                  SELECT sl.shipment_detail_id FROM fulfillment.shipment_detail sl
-                  JOIN fulfillment.shipment_header s ON s.shipment_id = sl.shipment_id
-                  JOIN sales.sales_order_header o ON o.sales_order_id = s.sales_order_id
-                  WHERE o.customer_id = :c AND s.status IN ('SHIPPED', 'DELIVERED') AND s.posting_date <= :d
-                    AND NOT EXISTS (SELECT 1 FROM billing.invoice_detail il
-                                    JOIN billing.invoice_header i ON i.invoice_id = il.invoice_id AND i.status <> 'VOID'
-                                    WHERE il.shipment_detail_id = sl.shipment_detail_id)
-                  """)
-              .param("c", customerId)
-              .param("d", closingDate)
-              .query(Long.class)
-              .list();
-      List<Long> returnLines =
-          jdbc.sql(
-                  """
-                  SELECT rl.sales_return_detail_id FROM fulfillment.sales_return_detail rl
-                  JOIN fulfillment.sales_return_header r ON r.sales_return_id = rl.sales_return_id
-                  WHERE r.customer_id = :c AND r.status = 'RECEIVED' AND r.received_date <= :d
-                    AND NOT EXISTS (SELECT 1 FROM billing.invoice_detail il
-                                    JOIN billing.invoice_header i ON i.invoice_id = il.invoice_id AND i.status <> 'VOID'
-                                    WHERE il.sales_return_detail_id = rl.sales_return_detail_id)
-                  """)
-              .param("c", customerId)
-              .param("d", closingDate)
-              .query(Long.class)
-              .list();
-      if (shipmentLines.isEmpty() && returnLines.isEmpty()) continue;
-      LocalDate prevEnd =
-          jdbc.sql(
-                  """
-                  SELECT max(billing_period_end) FROM billing.invoice_header
-                  WHERE customer_id = :c AND billing_run_id IS NOT NULL AND status = 'ISSUED'
-                  """)
-              .param("c", customerId)
-              .query(LocalDate.class)
-              .optional()
-              .orElse(null);
-      LocalDate start =
-          prevEnd != null ? prevEnd.plusDays(1) : closingDate.minusMonths(1).plusDays(1);
-      if (!shipmentLines.isEmpty()) {
-        builder.issue(
-            "INVOICE",
-            customerId,
-            runId,
-            start,
-            closingDate,
-            closingDate,
-            shipmentLines,
-            List.of(),
-            null);
-        count++;
-      }
-      if (!returnLines.isEmpty()) {
-        builder.issue(
-            "CREDIT_MEMO",
-            customerId,
-            runId,
-            start,
-            closingDate,
-            closingDate,
-            List.of(),
-            returnLines,
-            null);
-        count++;
-        jdbc.sql(
-                """
-                UPDATE fulfillment.sales_return_header r SET status = 'CLOSED'
-                WHERE r.status = 'RECEIVED' AND EXISTS (SELECT 1 FROM fulfillment.sales_return_detail rl
-                                                        WHERE rl.sales_return_id = r.sales_return_id
-                                                          AND rl.sales_return_detail_id = ANY(:rl))
-                """)
-            .param("rl", returnLines.toArray(Long[]::new))
-            .update();
-      }
-      builder.closeFullyInvoicedOrders(customerId);
+    for (long customerId :
+        billingRuns.findCustomerIds(closingDate.getDayOfMonth(), closingDate.lengthOfMonth())) {
+      count += bill(customerId, created, closingDate);
+      // 得意先が多い場合に、管理対象のエンティティが増え続けないようにする
+      tx.sync();
     }
-    jdbc.sql(
-            """
-            UPDATE billing.billing_run SET status = 'COMPLETED', invoice_count = :n, completed_at = clock_timestamp()
-            WHERE billing_run_id = :id
-            """)
-        .param("n", count)
-        .param("id", runId)
-        .update();
-    BillingRun run = getRun(runNumber);
+    billingRuns.complete(created.id, count);
+    BillingRun run = loadRun(runNumber);
     outbox.publish("BillingRun", runNumber, "BillingRunCompleted", closingDate, run);
     return run;
   }
 
-  public BillingRun getRun(String runNumber) {
-    return jdbc.sql(
-            """
-            SELECT run_number, closing_date, status, invoice_count, started_at, completed_at
-            FROM billing.billing_run WHERE run_number = :n
-            """)
-        .param("n", runNumber)
-        .query((rs, i) ->
+  /** 1 件の得意先を締め、発行した請求書と赤伝の件数を返す。 */
+  private int bill(long customerId, BillingRunEntity run, LocalDate closingDate) {
+    List<Long> shipmentLines = billingRuns.findUninvoicedShipmentLines(customerId, closingDate);
+    List<Long> returnLines = billingRuns.findUncreditedReturnLines(customerId, closingDate);
+    if (shipmentLines.isEmpty() && returnLines.isEmpty()) return 0;
+    CustomerEntity customer = em.find(CustomerEntity.class, customerId);
+    LocalDate start =
+        billingRuns.findLastPeriodEnd(customerId).orElse(closingDate.minusMonths(1)).plusDays(1);
+    int count = 0;
+    if (!shipmentLines.isEmpty()) {
+      builder.issue(
+          "INVOICE",
+          customer,
+          run,
+          start,
+          closingDate,
+          closingDate,
+          shipmentLines,
+          List.of(),
+          null);
+      count++;
+    }
+    if (!returnLines.isEmpty()) {
+      builder.issue(
+          "CREDIT_MEMO",
+          customer,
+          run,
+          start,
+          closingDate,
+          closingDate,
+          List.of(),
+          returnLines,
+          null);
+      count++;
+      billingRuns.closeReturns(returnLines);
+    }
+    invoices.closeFullyInvoicedOrders(customerId);
+    return count;
+  }
+
+  private BillingRun loadRun(String runNumber) {
+    tx.sync();
+    return billingRuns
+        .findByRunNumber(runNumber)
+        .map(r ->
             new BillingRun(
-                rs.getString(1),
-                rs.getObject(2, LocalDate.class),
-                rs.getString(3),
-                rs.getInt(4),
-                rs.getObject(5, OffsetDateTime.class),
-                rs.getObject(6, OffsetDateTime.class)))
-        .optional()
+                r.runNumber, r.closingDate, r.status, r.invoiceCount, r.startedAt, r.completedAt))
         .orElseThrow(() -> ApiException.notFound("Billing run", runNumber));
+  }
+
+  public BillingRun getRun(String runNumber) {
+    return tx.read(() -> loadRun(runNumber));
   }
 
   // ----------------------------------------------------------------- 請求書
 
-  private record Head(long id, Invoice invoice) {}
-
   private static final String SELECT =
       """
-      SELECT i.invoice_id, i.invoice_number, i.invoice_type, c.account_number, r.run_number, oi.invoice_number AS orig,
-             i.billing_period_start, i.billing_period_end, i.invoice_date, i.due_date, i.currency_code,
-             i.exchange_rate_to_jpy, i.sub_total, i.tax_amt, i.total_due, i.previous_billed_amount,
-             i.received_amount, i.carried_forward_amount, i.status,
-             (SELECT invoice_registration_number FROM finance.company LIMIT 1) AS regno,
-             i.created_at, i.created_by, i.updated_at, i.updated_by, i.row_version
+      SELECT i.invoice_number
       FROM billing.invoice_header i
       JOIN sales.customer c ON c.customer_id = i.customer_id
-      LEFT JOIN billing.billing_run r ON r.billing_run_id = i.billing_run_id
-      LEFT JOIN billing.invoice_header oi ON oi.invoice_id = i.original_invoice_id
       """;
 
-  private static Head head(ResultSet rs) throws SQLException {
-    return new Head(
-        rs.getLong("invoice_id"),
-        new Invoice(
-            rs.getString("invoice_number"),
-            rs.getString("invoice_type"),
-            rs.getString("account_number"),
-            rs.getString("run_number"),
-            rs.getString("orig"),
-            rs.getObject("billing_period_start", LocalDate.class),
-            rs.getObject("billing_period_end", LocalDate.class),
-            rs.getObject("invoice_date", LocalDate.class),
-            rs.getObject("due_date", LocalDate.class),
-            rs.getString("currency_code").trim(),
-            Money.str(rs.getBigDecimal("exchange_rate_to_jpy")),
-            Money.str(rs.getBigDecimal("sub_total")),
-            Money.str(rs.getBigDecimal("tax_amt")),
-            Money.str(rs.getBigDecimal("total_due")),
-            Money.str(rs.getBigDecimal("previous_billed_amount")),
-            Money.str(rs.getBigDecimal("received_amount")),
-            Money.str(rs.getBigDecimal("carried_forward_amount")),
-            rs.getString("status"),
-            rs.getString("regno"),
-            new ArrayList<>(),
-            new ArrayList<>(),
-            Audit.from(rs)));
+  private static Invoice invoice(
+      InvoiceHeaderEntity i,
+      String issuerRegistrationNumber,
+      List<TaxSummary> taxSummary,
+      List<InvoiceLine> lines) {
+    return new Invoice(
+        i.invoiceNumber,
+        i.invoiceType,
+        i.customer.accountNumber(),
+        i.billingRun == null ? null : i.billingRun.runNumber(),
+        i.originalInvoice == null ? null : i.originalInvoice.invoiceNumber(),
+        i.billingPeriodStart,
+        i.billingPeriodEnd,
+        i.invoiceDate,
+        i.dueDate,
+        i.currencyCode,
+        Money.str(i.exchangeRateToJpy),
+        Money.str(i.subTotal),
+        Money.str(i.taxAmt),
+        Money.str(i.totalDue),
+        Money.str(i.previousBilledAmount),
+        Money.str(i.receivedAmount),
+        Money.str(i.carriedForwardAmount),
+        i.status,
+        issuerRegistrationNumber,
+        taxSummary,
+        lines,
+        i.audit());
   }
 
-  private List<Invoice> withDetails(List<Head> heads) {
-    if (heads.isEmpty()) return List.of();
-    Long[] ids = heads.stream().map(Head::id).toArray(Long[]::new);
-    Map<Long, Invoice> byId = new LinkedHashMap<>();
-    heads.forEach(h -> byId.put(h.id(), h.invoice()));
-    jdbc.sql(
-            """
-            SELECT invoice_id, tax_category_code, tax_rate, taxable_amount, tax_amt
-            FROM billing.invoice_tax_summary WHERE invoice_id = ANY(:ids) ORDER BY 1, 2, 3
-            """)
-        .param("ids", ids)
-        .query(rs -> {
-          byId.get(rs.getLong(1))
-              .taxSummary()
-              .add(
-                  new TaxSummary(
-                      rs.getString(2),
-                      Money.str(rs.getBigDecimal(3)),
-                      Money.str(rs.getBigDecimal(4)),
-                      Money.str(rs.getBigDecimal(5))));
-        });
-    jdbc.sql(
-            """
-            SELECT il.invoice_id, il.line_number, il.source_type, s.shipment_number, r.return_number, p.product_number,
-                   il.description, il.quantity, il.unit_price, il.line_total, il.tax_rate
-            FROM billing.invoice_detail il
-            LEFT JOIN fulfillment.shipment_detail sl ON sl.shipment_detail_id = il.shipment_detail_id
-            LEFT JOIN fulfillment.shipment_header s ON s.shipment_id = sl.shipment_id
-            LEFT JOIN fulfillment.sales_return_detail rl ON rl.sales_return_detail_id = il.sales_return_detail_id
-            LEFT JOIN fulfillment.sales_return_header r ON r.sales_return_id = rl.sales_return_id
-            LEFT JOIN production.product p ON p.product_id = il.product_id
-            WHERE il.invoice_id = ANY(:ids) ORDER BY 1, 2
-            """)
-        .param("ids", ids)
-        .query(rs -> {
-          byId.get(rs.getLong(1))
-              .lines()
-              .add(
-                  new InvoiceLine(
-                      rs.getInt(2),
-                      rs.getString(3),
-                      rs.getString(4),
-                      rs.getString(5),
-                      rs.getString(6),
-                      rs.getString(7),
-                      Money.str(rs.getBigDecimal(8)),
-                      Money.str(rs.getBigDecimal(9)),
-                      Money.str(rs.getBigDecimal(10)),
-                      Money.str(rs.getBigDecimal(11))));
-        });
-    return List.copyOf(byId.values());
+  private static TaxSummary taxSummary(InvoiceTaxSummaryEntity t) {
+    return new TaxSummary(
+        t.taxCategoryCode, Money.str(t.taxRate), Money.str(t.taxableAmount), Money.str(t.taxAmt));
+  }
+
+  private static InvoiceLine line(InvoiceDetailEntity d) {
+    return new InvoiceLine(
+        d.lineNumber,
+        d.sourceType,
+        d.shipmentDetail == null ? null : d.shipmentDetail.shipment().shipmentNumber(),
+        d.salesReturnDetail == null ? null : d.salesReturnDetail.salesReturn().returnNumber(),
+        d.product == null ? null : d.product.productNumber(),
+        d.description,
+        Money.str(d.quantity),
+        Money.str(d.unitPrice),
+        Money.str(d.lineTotal),
+        Money.str(d.taxRate));
+  }
+
+  private List<Invoice> withDetails(List<InvoiceHeaderEntity> headers) {
+    if (headers.isEmpty()) return List.of();
+    List<Long> ids = headers.stream().map(i -> i.id).toList();
+    Map<Long, List<TaxSummary>> taxSummaries =
+        invoices.findTaxSummaries(ids).stream()
+            .collect(
+                Collectors.groupingBy(
+                    t -> t.invoice.getId(),
+                    Collectors.mapping(BillingService::taxSummary, Collectors.toList())));
+    Map<Long, List<InvoiceLine>> lines =
+        invoices.findLines(ids).stream()
+            .collect(
+                Collectors.groupingBy(
+                    d -> d.invoice.getId(),
+                    Collectors.mapping(BillingService::line, Collectors.toList())));
+    String registrationNumber =
+        em.createQuery("select c.invoiceRegistrationNumber from CompanyEntity c", String.class)
+            .setMaxResults(1)
+            .getSingleResultOrNull();
+    return headers.stream()
+        .map(i ->
+            invoice(
+                i,
+                registrationNumber,
+                taxSummaries.getOrDefault(i.id, List.of()),
+                lines.getOrDefault(i.id, List.of())))
+        .toList();
   }
 
   public Invoice get(String invoiceNumber) {
     return tx.read(() -> {
-      List<Long> visible = scope.territories();
-      Head h =
-          jdbc.sql(
-                  SELECT
-                      + " WHERE i.invoice_number = :n AND "
-                      + DataScope.predicate("c.territory_id", visible))
-              .param("n", invoiceNumber)
-              .param("scopeTerritories", DataScope.array(visible))
-              .query((rs, i) -> head(rs))
-              .optional()
+      InvoiceHeaderEntity i =
+          invoices
+              .findByInvoiceNumber(invoiceNumber)
               .orElseThrow(() -> ApiException.notFound("Invoice", invoiceNumber));
-      return withDetails(List.of(h)).getFirst();
+      scope.assertVisible(i.customer.territory().getId(), "Invoice", invoiceNumber);
+      return withDetails(List.of(i)).getFirst();
     });
   }
 
@@ -354,7 +284,7 @@ public class BillingService {
     Cursor c = Cursor.decode(cursor);
     return tx.read(() -> {
       List<Long> visible = scope.territories();
-      List<Head> rows =
+      List<String> keys =
           jdbc.sql(
                   SELECT
                       + "WHERE"
@@ -371,9 +301,14 @@ public class BillingService {
               .param("cust", accountNumber)
               .param("scopeTerritories", DataScope.array(visible))
               .param("lim", limit + 1)
-              .query((rs, i) -> head(rs))
+              .query(String.class)
               .list();
-      return Page.of(withDetails(rows), limit, i -> i.audit().updatedAt(), Invoice::invoiceNumber);
+      return Page.of(
+          withDetails(
+              keys.stream().map(k -> invoices.findByInvoiceNumber(k).orElseThrow()).toList()),
+          limit,
+          i -> i.audit().updatedAt(),
+          Invoice::invoiceNumber);
     });
   }
 }

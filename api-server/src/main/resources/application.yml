@@ -45,5 +45,7 @@ management:
         enabled: true
 
 logging:
+  level:
+    org.hibernate.orm.jdbc.error: "off" # 制約違反の行の値をログに出さない。例外は ProblemHandler が記録する
   pattern:
     correlation: "[%X{traceId:-}] "

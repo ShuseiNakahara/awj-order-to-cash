@@ -255,14 +255,14 @@ public class SalesReturnService {
       if (r.customer.paymentTerm().isPerShipment()) {
         invoiceBuilder.issue(
             "CREDIT_MEMO",
-            r.customer.getId(),
+            r.customer,
             null,
             null,
             null,
             in.receivedDate(),
             List.of(),
             returns.findLines(List.of(r.id)).stream().map(l -> l.id).toList(),
-            r.id);
+            r);
         r.status = "CLOSED";
       }
       SalesReturn received = load(number);

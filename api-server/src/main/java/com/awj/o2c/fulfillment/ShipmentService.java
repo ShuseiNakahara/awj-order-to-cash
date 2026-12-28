@@ -321,7 +321,7 @@ public class ShipmentService {
       if (customer.paymentTerm().isPerShipment()) {
         invoiceBuilder.issue(
             "INVOICE",
-            customer.getId(),
+            customer,
             null,
             null,
             null,
@@ -329,7 +329,7 @@ public class ShipmentService {
             lines.stream().map(l -> l.id).toList(),
             List.of(),
             null);
-        invoiceBuilder.closeFullyInvoicedOrders(customer.getId());
+        invoices.closeFullyInvoicedOrders(customer.getId());
       }
       Shipment shipped = load(number);
       outbox.publish("Shipment", number, "ShipmentShipped", in.shipDate(), shipped);
