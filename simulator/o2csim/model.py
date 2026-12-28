@@ -1,14 +1,14 @@
-"""Shapes of the JSON the simulator reads: API responses and its own state file.
+"""シミュレータが読み取る JSON の構造: API のレスポンスと、シミュレータ自身の状態ファイル。
 
-API types list only the fields the simulator uses; the contract is api/openapi.yaml.
-Nothing validates the responses at run time: the API's contract tests do that.
+API の型には、シミュレータが使用する項目だけを定義する。契約は api/openapi.yaml である。
+実行時にはレスポンスを検証しない。検証は API の契約テストで行う。
 """
 
 from __future__ import annotations
 
 from typing import Any, NotRequired, TypedDict
 
-# ------------------------------------------------------------ API responses
+# --------------------------------------------------------- API のレスポンス
 
 
 class TokenResponse(TypedDict):
@@ -116,7 +116,7 @@ class OpenItem(TypedDict):
     openAmount: str
 
 
-# ------------------------------------------------------------ simulation state
+# ------------------------------------------------------ シミュレーションの状態
 
 
 class PayProfile(TypedDict):
@@ -149,7 +149,7 @@ class Customer(TypedDict):
     ready: str
     pay: PayProfile
     sales: dict[str, int]
-    cms: list[list[str]]  # [credit memo number, amount]
+    cms: list[list[str]]  # [赤伝番号, 金額]
     price_off: bool
 
 
@@ -163,7 +163,7 @@ class Product(TypedDict):
 
 
 class Payment(TypedDict):
-    items: list[list[str]]  # [invoice number, amount]
+    items: list[list[str]]  # [請求書番号, 金額]
 
 
 class State(TypedDict):
@@ -179,8 +179,8 @@ class State(TypedDict):
     families: dict[str, list[str]]
     employees: dict[str, list[str]]
     province_territory: dict[str, str]
-    queue: list[list[Any]]  # [when, sequence, kind, payload], a heap
-    holds: list[list[str]]  # [order, customer, held since]
+    queue: list[list[Any]]  # [日時, 連番, 種類, データ] のヒープ
+    holds: list[list[str]]  # [受注, 得意先, 保留の開始日時]
     payments: dict[str, Payment]
     usd: float
     next_customer: int

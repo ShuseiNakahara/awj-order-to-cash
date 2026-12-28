@@ -1,5 +1,5 @@
 #!/bin/sh
-# First start: go-live set-up at SIM_START, backfill to yesterday, then follow the clock.
+# 初回の起動時は SIM_START 時点で初期設定を行い、昨日までを一括生成してから、実時間に追従する。
 set -eu
 STATE=/state/o2csim-state.json
 if [ ! -f "$STATE" ]; then

@@ -17,10 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-/**
- * Volume discounts and campaigns. Orders pick the best offer themselves, see {@link
- * SalesOrderService}.
- */
+/** 数量値引きとキャンペーン。最も有利な特売は受注の側で選択する ({@link SalesOrderService} を参照)。 */
 @RestController
 @RequestMapping("/special-offers")
 public class SpecialOfferController {
@@ -98,7 +95,7 @@ public class SpecialOfferController {
 
   private void link(String offerCode, List<String> productNumbers) {
     for (String number : productNumbers) {
-      // no row: already linked, or unknown product
+      // 行がない場合は、登録済みか、存在しない商品である
       int added =
           jdbc.sql(
                   """

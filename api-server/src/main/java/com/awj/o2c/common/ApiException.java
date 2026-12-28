@@ -2,7 +2,7 @@ package com.awj.o2c.common;
 
 import org.springframework.http.HttpStatus;
 
-/** Business error rendered as RFC 9457 problem+json by {@link ProblemHandler}. */
+/** 業務エラー。{@link ProblemHandler} が RFC 9457 の problem+json に変換する。 */
 public class ApiException extends RuntimeException {
   private final HttpStatus status;
   private final String type;

@@ -19,10 +19,14 @@ import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
- * The OpenAPI document is the contract: 1. every operation in api/openapi.yaml is implemented, and
- * nothing else is exposed; 2. every response recorded by the integration tests validates against
- * the schema the contract declares for that operation and status. Runs last (class name ordering is
- * not guaranteed, so it also drives a short flow of its own to have something to validate).
+ * OpenAPI 文書を契約として、次の 2 点を検証する。
+ *
+ * <ol>
+ *   <li>api/openapi.yaml のすべての操作が実装され、それ以外の操作は公開されていない。
+ *   <li>統合テストで記録したすべてのレスポンスが、契約で操作とステータスごとに宣言したスキーマに適合する。
+ * </ol>
+ *
+ * <p>最後に実行する。クラス名の順序は保証されないため、検証の対象ができるように短い取引も自ら実行する。
  */
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 @org.junit.jupiter.api.Order(Integer.MAX_VALUE)
@@ -68,7 +72,7 @@ class ContractIT extends IntegrationTestBase {
   @Test
   @Order(2)
   void recordedResponses_matchTheContract() throws Exception {
-    // make sure there is traffic even if this class runs first
+    // このクラスが最初に実行される場合にも、通信の記録を用意する
     get(ADMIN, "/sales-territories");
     get(ADMIN, "/employees");
     get(ADMIN, "/locations");
@@ -98,7 +102,7 @@ class ContractIT extends IntegrationTestBase {
               .filter(tp -> tp.method.equals(x.method()) && tp.regex.matcher(path).matches())
               .findFirst()
               .orElse(null);
-      if (t == null) continue; // e.g. deliberately invalid requests
+      if (t == null) continue; // 意図的に不正にした要求など
       if (x.res().status() >= 500)
         failures.add(x.method() + " " + path + " -> " + x.res().status());
       JsonNode responses =
@@ -111,7 +115,7 @@ class ContractIT extends IntegrationTestBase {
       }
       response = resolve(response);
       JsonNode content = response.get("content");
-      if (content == null) continue; // no body declared (204)
+      if (content == null) continue; // 本文が宣言されていない (204)
       JsonNode media =
           content.has("application/json")
               ? content.get("application/json")

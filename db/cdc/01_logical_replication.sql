@@ -1,11 +1,11 @@
 -- =============================================================================
--- CDC setup for self-managed PostgreSQL (docker-compose / RDS / Cloud SQL ...).
--- Kept OUT of db/migration on purpose: managed platforms (Databricks Lakebase,
--- Snowflake Postgres, Aurora ...) differ in who may create publications and
--- replication roles. Run as a privileged user after migrations.
+-- 自己管理の PostgreSQL (docker-compose / RDS / Cloud SQL など) 向けの CDC の設定。
+-- マネージドプラットフォーム (Databricks Lakebase、Snowflake Postgres、Aurora など) では、
+-- パブリケーションとレプリケーションロールを作成できる利用者が異なる。
+-- そのため、意図的に db/migration に含めていない。マイグレーションの後に、特権ユーザーで実行する。
 --
--- Prerequisite (server): wal_level = logical
--- Password is supplied by psql variable, never committed:
+-- 前提条件 (サーバー): wal_level = logical
+-- パスワードは psql の変数で渡し、コミットしない:
 --   psql -v cdc_password="$CDC_PASSWORD" -f db/cdc/01_logical_replication.sql
 -- =============================================================================
 
@@ -22,10 +22,10 @@ person, human_resources, production, purchasing, sales, finance, fulfillment, bi
 GRANT SELECT ON ALL TABLES IN SCHEMA
 person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_cdc;
 
--- Before-images for everything except the documents: lets the stream consumer
--- see exactly which attributes changed (useful for SCD2 change detection) at
--- the cost of WAL volume. These tables are small, so FULL is affordable.
--- Documents keep the default (primary key) replica identity.
+-- 伝票以外のテーブルでは、変更前の行全体を出力する。ストリームの利用者は、変更された属性を
+-- 正確に特定できる (SCD2 の変更検出に使用できる)。その分 WAL の量は増えるが、
+-- 対象のテーブルは小さいため、FULL でも問題にならない。
+-- 伝票のレプリカアイデンティティは、既定値 (主キー) のままにする。
 DO $$
 DECLARE r record;
 BEGIN
@@ -37,14 +37,14 @@ BEGIN
     END LOOP;
 END $$;
 
--- Row-level CDC of all business tables. Tables created by later migrations in
--- these schemas are included automatically (PG15+ FOR TABLES IN SCHEMA).
+-- すべての業務テーブルの行単位の CDC。以降のマイグレーションでこれらのスキーマに作成した
+-- テーブルも、自動的に対象になる (PG15 以降の FOR TABLES IN SCHEMA)。
 DROP PUBLICATION IF EXISTS o2c_pub;
 CREATE PUBLICATION o2c_pub
 FOR TABLES IN SCHEMA person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar
 WITH (publish = 'insert, update, delete, truncate');
 
--- Domain events via the transactional outbox (inserts only).
+-- outbox によるドメインイベント (追加だけを対象とする)。
 DROP PUBLICATION IF EXISTS o2c_outbox_pub;
 CREATE PUBLICATION o2c_outbox_pub
 FOR TABLE integration.outbox_event

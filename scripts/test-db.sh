@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
-# Applies migrations, CDC setup, roles, the organisation bootstrap and (unless
-# WITH_SAMPLE=0) the dev sample plus the SQL smoke test to an EMPTY database
-# given by standard libpq env vars (PGHOST, PGPORT, PGUSER, PGDATABASE).
+# マイグレーション、CDC の設定、ロール、組織の初期データを「空の」データベースに適用する。
+# WITH_SAMPLE=0 を指定しない限り、開発用サンプルの登録と SQL スモークテストも実行する。
+# 接続先は libpq の標準の環境変数 (PGHOST, PGPORT, PGUSER, PGDATABASE) で指定する。
 #   PGDATABASE=o2c_test ./scripts/test-db.sh
-#   PGDATABASE=o2c_sim WITH_SAMPLE=0 ./scripts/test-db.sh   # for the simulator
+#   PGDATABASE=o2c_sim WITH_SAMPLE=0 ./scripts/test-db.sh   # シミュレータ用
 set -eu
 cd "$(dirname "$0")/.."
 for f in db/migration/V*.sql; do

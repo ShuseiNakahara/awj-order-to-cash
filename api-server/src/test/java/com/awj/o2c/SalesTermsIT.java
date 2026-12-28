@@ -10,7 +10,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
-/** Prices, offers and histories: which value applies on which day. */
+/** 価格、特売、履歴について、どの日にどの値が適用されるかを検証する。 */
 class SalesTermsIT extends IntegrationTestBase {
 
   final String sfx = UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
@@ -113,7 +113,7 @@ class SalesTermsIT extends IntegrationTestBase {
     assertThat(r.status()).as(r.body().toString()).isEqualTo(201);
   }
 
-  /** "offer code/discount/unit price" of a one-line order. */
+  /** 明細が 1 行の受注の「特売コード/割引率/単価」。 */
   String terms(String orderDate, String qty, Object... override) {
     List<Object> line = new ArrayList<>(List.of("productNumber", product, "quantity", qty));
     line.addAll(List.of(override));

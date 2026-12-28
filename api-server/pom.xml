@@ -43,14 +43,14 @@
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
     </dependency>
-    <!-- the driver's annotations: without them javac warns, and -Werror fails the build -->
+    <!-- ドライバーが使用するアノテーション。ないと javac が警告を出し、-Werror によりビルドが失敗する -->
     <dependency>
       <groupId>org.checkerframework</groupId>
       <artifactId>checker-qual</artifactId>
       <version>4.5.0</version>
     </dependency>
 
-    <!-- tests: real PostgreSQL (O2C_TEST_DB_URL), real HTTP, real signed JWTs -->
+    <!-- テスト: 実際の PostgreSQL (O2C_TEST_DB_URL)、HTTP 通信、署名済み JWT を使用する -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
@@ -66,7 +66,7 @@
       <artifactId>flyway-database-postgresql</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- contract test: validate responses against api/openapi.yaml (JSON Schema 2020-12) -->
+    <!-- 契約テスト: レスポンスを api/openapi.yaml (JSON Schema 2020-12) に照らして検証する -->
     <dependency>
       <groupId>com.networknt</groupId>
       <artifactId>json-schema-validator</artifactId>
@@ -85,7 +85,7 @@
       <resource>
         <directory>src/main/resources</directory>
       </resource>
-      <!-- the OpenAPI contract ships inside the jar: scopes are enforced from it -->
+      <!-- OpenAPI の契約を jar に含める。スコープはこの契約に基づいて検査する -->
       <resource>
         <targetPath>contract</targetPath>
         <directory>../api</directory>
@@ -99,7 +99,7 @@
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
       </plugin>
-      <!-- Error Prone runs inside the compiler; -Werror turns its warnings into build failures -->
+      <!-- Error Prone はコンパイラの中で動作する。-Werror により、警告をビルドの失敗として扱う -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
@@ -131,7 +131,7 @@
           </annotationProcessorPaths>
         </configuration>
       </plugin>
-      <!-- mvn spotless:apply formats, mvn spotless:check verifies -->
+      <!-- mvn spotless:apply で整形し、mvn spotless:check で検証する -->
       <plugin>
         <groupId>com.diffplug.spotless</groupId>
         <artifactId>spotless-maven-plugin</artifactId>

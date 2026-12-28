@@ -6,7 +6,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Where goods ship from and how: small lists, loaded with the organisation. */
+/** 商品の出荷元と運送方法。件数の少ない一覧であり、組織のデータと一緒に登録する。 */
 @RestController
 public class LocationController {
 

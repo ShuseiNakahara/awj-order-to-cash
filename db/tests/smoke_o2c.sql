@@ -1,7 +1,7 @@
 -- =============================================================================
--- Smoke test: one order through the whole Order-to-Cash flow, plus negative
--- tests for the constraints the database enforces on its own.
--- Requires: migrations + db/seed/bootstrap_org.sql + db/seed/dev_sample.sql. Rolls back; re-runnable.
+-- スモークテスト: 1 件の受注を受注から入金まで処理し、データベース自体が検査する制約の
+-- 異常系も確認する。最後にロールバックするため、繰り返し実行できる。
+-- 前提条件: マイグレーション、db/seed/bootstrap_org.sql、db/seed/dev_sample.sql
 --   psql -v ON_ERROR_STOP=1 -f db/tests/smoke_o2c.sql
 -- =============================================================================
 BEGIN;
@@ -32,7 +32,7 @@ BEGIN
     SELECT ship_method_id INTO v_ship FROM purchasing.ship_method WHERE ship_method_code = 'CARRIER_A';
     SELECT location_id INTO v_wh FROM production.location WHERE location_code = 'WH-KANTO';
 
-    ---------------------------------------------------------------- order
+    ----------------------------------------------------------------- 受注
     INSERT INTO sales.sales_order_header (sales_order_number, customer_id, bill_to_address_id, ship_to_address_id, territory_id,
         sales_person_id, price_list_id, payment_term_code, currency_code, exchange_rate_to_jpy, order_channel,
         purchase_order_number, order_date, due_date)
@@ -66,7 +66,7 @@ BEGIN
 
     UPDATE sales.sales_order_header SET status = 'CONFIRMED' WHERE sales_order_id = v_so;
 
-    ------------------------------------------------- shipment 1 (partial)
+    -------------------------------------------------------- 出荷 1 (分納)
     INSERT INTO fulfillment.shipment_header (shipment_number, sales_order_id, location_id, ship_to_address_id, ship_method_id,
         status, planned_ship_date, ship_date, posting_date, picked_at, shipped_at)
     VALUES ('SH-' || nextval('fulfillment.shipment_number_seq'), v_so, v_wh, v_addr, v_ship,
@@ -81,7 +81,7 @@ BEGIN
     UPDATE sales.sales_order_detail SET shipped_qty = 10, line_status = 'SHIPPED'           WHERE sales_order_detail_id = v_l_gel;
     UPDATE sales.sales_order_header SET status = 'PARTIALLY_SHIPPED' WHERE sales_order_id = v_so;
 
-    ------------------------------------------------------- shipment 2
+    ----------------------------------------------------------- 出荷 2
     INSERT INTO fulfillment.shipment_header (shipment_number, sales_order_id, location_id, ship_to_address_id, ship_method_id,
         status, planned_ship_date, ship_date, posting_date, picked_at, shipped_at)
     VALUES ('SH-' || nextval('fulfillment.shipment_number_seq'), v_so, v_wh, v_addr, v_ship,
@@ -92,7 +92,7 @@ BEGIN
     UPDATE sales.sales_order_detail SET shipped_qty = 2, line_status = 'SHIPPED' WHERE sales_order_detail_id = v_l_bike;
     UPDATE sales.sales_order_header SET status = 'SHIPPED' WHERE sales_order_id = v_so;
 
-    --------------------------------------- periodic invoice (月末締め)
+    --------------------------------------- 締め請求の請求書 (月末締め)
     INSERT INTO billing.invoice_header (invoice_number, invoice_type, customer_id, bill_to_address_id, billing_period_start,
         billing_period_end, invoice_date, due_date, currency_code, exchange_rate_to_jpy, sub_total, tax_amt, total_due)
     VALUES ('INV-' || nextval('billing.invoice_number_seq'), 'INVOICE', v_cust.customer_id, v_addr,
@@ -109,7 +109,7 @@ BEGIN
     JOIN production.product p ON p.product_id = shl.product_id
     WHERE sh.sales_order_id = v_so;
 
-    -- one rounding per tax rate (インボイス制度)
+    -- 税率ごとに 1 回だけ丸める (インボイス制度)
     INSERT INTO billing.invoice_tax_summary (invoice_id, tax_category_code, tax_rate, taxable_amount, tax_amt)
     SELECT v_inv, tax_category_code, tax_rate, sum(line_total), floor(sum(line_total) * tax_rate)
     FROM billing.invoice_detail WHERE invoice_id = v_inv GROUP BY tax_category_code, tax_rate;
@@ -124,7 +124,7 @@ BEGIN
 
     UPDATE sales.sales_order_header SET status = 'CLOSED' WHERE sales_order_id = v_so;
 
-    ------------------------- receipt with bank fee deducted (振込手数料先方負担)
+    --------------------------------------- 振込手数料を差し引いた入金 (先方負担)
     INSERT INTO ar.receipt (receipt_number, receipt_date, payment_method, bank_account_code, payer_name,
         customer_id, currency_code, amount, status)
     VALUES ('RC-' || nextval('ar.receipt_number_seq'), '2027-01-29', 'BANK_TRANSFER', 'MAIN-001', 'ｶ)ｻﾝﾌﾟﾙｻｲｸﾙﾄｳｷﾖｳ',
@@ -138,7 +138,7 @@ BEGIN
     SELECT open_amount INTO v_open FROM ar.v_invoice_open_item WHERE invoice_id = v_inv;
     ASSERT v_open = 0, format('open amount expected 0, got %s', v_open);
 
-    ---------------------------------------------- status history complete
+    ----------------------------------------------- ステータス履歴の完全性
     SELECT string_agg(to_status, '>' ORDER BY sales_order_status_history_id) INTO v_hist
     FROM sales.sales_order_status_history WHERE sales_order_id = v_so;
     ASSERT v_hist = 'DRAFT>CONFIRMED>PARTIALLY_SHIPPED>SHIPPED>CLOSED', 'status history: ' || v_hist;
@@ -146,7 +146,7 @@ BEGIN
            'principal recorded on history';
     ASSERT (SELECT row_version FROM sales.sales_order_header WHERE sales_order_id = v_so) = 6, 'row_version increments';
 
-    ------------------------------------------------------ negative tests
+    ------------------------------------------------------ 異常系のテスト
     v_failed := false;
     BEGIN
         UPDATE sales.sales_order_header SET status = 'CONFIRMED' WHERE sales_order_id = v_so;   -- CLOSED -> CONFIRMED
@@ -163,12 +163,12 @@ BEGIN
 
     v_failed := false;
     BEGIN
-        UPDATE sales.sales_order_detail SET cancelled_qty = 1 WHERE sales_order_detail_id = v_l_bike;  -- 2 shipped + 1 > 2
+        UPDATE sales.sales_order_detail SET cancelled_qty = 1 WHERE sales_order_detail_id = v_l_bike;  -- 出荷済み 2 + 取消 1 > 2
     EXCEPTION WHEN check_violation THEN v_failed := true;
     END;
     ASSERT v_failed, 'shipped + cancelled must not exceed ordered';
 
-    -- reversal of an application is allowed (append-only correction)
+    -- 消込の取り消しは許可される (追加だけによる訂正)
     SELECT receipt_application_id INTO v_app FROM ar.receipt_application WHERE receipt_id = v_rcpt AND application_type = 'BANK_FEE';
     INSERT INTO ar.receipt_application (receipt_id, invoice_id, application_type, applied_amount, applied_date,
         reverses_application_id, created_by)
@@ -176,7 +176,7 @@ BEGIN
     SELECT open_amount INTO v_open FROM ar.v_invoice_open_item WHERE invoice_id = v_inv;
     ASSERT v_open = 660, 'reversal reopens the bank fee';
 
-    -- outbox event in the same transaction
+    -- 同じトランザクションの outbox イベント
     INSERT INTO integration.outbox_event (aggregate_type, aggregate_id, event_type, business_date, principal, payload)
     SELECT 'SalesOrder', sales_order_number, 'SalesOrderClosed', '2026-12-31', 'smoke-test',
            jsonb_build_object('salesOrderNumber', sales_order_number, 'totalDue', total_due)

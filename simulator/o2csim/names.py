@@ -1,9 +1,8 @@
-"""Fictional Japanese business names, bank payer names (振込名義) and check digits.
+"""架空の日本企業の名称、振込名義、チェックディジット。
 
-Every name is generated from generic parts; any resemblance to a real
-company is accidental. Codes such as corporate numbers and JAN codes carry
-valid check digits so that data-quality checks downstream have something real
-to verify, but they are not registered to anyone.
+名称はすべて一般的な語の組み合わせで生成しており、実在の企業と似ていても偶然である。
+法人番号や JAN コードなどには、下流のデータ品質検査で実際に検証できるように、
+正しいチェックディジットを付ける。ただし、これらの番号は誰にも登録されていない。
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ import random
 import re
 import unicodedata
 
-# (code, prefecture, capital/major city). Territories come from the API.
+# (コード、都道府県、県庁所在地または主要都市)。テリトリーは API から取得する。
 PREFECTURES = [
     ("01", "北海道", "札幌市中央区"),
     ("02", "青森県", "青森市"),
@@ -62,7 +61,7 @@ PREFECTURES = [
     ("46", "鹿児島県", "鹿児島市"),
     ("47", "沖縄県", "那覇市"),
 ]
-# Rough share of bicycle retail by prefecture group: population-weighted, Kanto/Kansai heavy.
+# 都道府県グループごとの自転車小売のおおよその割合。人口に比例させ、関東と関西を大きくする。
 PREFECTURE_WEIGHT = {
     "11": 6,
     "12": 5,
@@ -187,7 +186,7 @@ CORP_SUFFIX = [
     ("郵便配送", "ユウビンハイソウ"),
     ("リース", "リース"),
 ]
-# (name, country, state, city): only states present in person.state_province
+# (名称、国、州、都市)。person.state_province に存在する州だけを使用する
 OVERSEAS = [
     ("Pacific Cycle Distribution Inc.", "US", "CA", "Oakland"),
     ("Cascade Velo Imports LLC", "US", "WA", "Tacoma"),
@@ -199,13 +198,13 @@ OVERSEAS = [
     ("Evergreen Wheel Distributors LLC", "US", "WA", "Spokane"),
 ]
 
-LEGAL_FORMS = {  # name prefix/suffix, payer-name abbreviation as banks print it
+LEGAL_FORMS = {  # 名称の前または後に付く法人格と、銀行が印字する振込名義での略記
     "株式会社": "ｶ",
     "有限会社": "ﾕ",
     "合同会社": "ﾄﾞ",
 }
 
-# --------------------------------------------------------------- kana handling
+# ------------------------------------------------------------------ カナの処理
 
 
 def _build_halfwidth_map() -> dict[str, str]:
@@ -217,7 +216,7 @@ def _build_halfwidth_map() -> dict[str, str]:
             if len(full) == 1 and full not in out:
                 out[full] = b + mark
     out["ー"] = "ｰ"
-    out["・"] = "."  # banks use a full stop for the middle dot
+    out["・"] = "."  # 銀行は中黒の代わりにピリオドを使用する
     out["\u3000"] = " "
     return out
 
@@ -227,7 +226,7 @@ _SMALL_TO_LARGE = str.maketrans("ァィゥェォッャュョヮヵヶ", "アイ�
 
 
 def to_bank_kana(text: str) -> str:
-    """Katakana → half-width upper-case kana as printed on Zengin bank statements."""
+    """カタカナを、全銀形式の入出金明細に印字される半角カナ (大文字) に変換する。"""
     text = "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in text)
     text = text.translate(_SMALL_TO_LARGE)
     return "".join(_HW.get(c, c.upper() if c.isascii() else c) for c in text)
@@ -243,15 +242,15 @@ def payer_name(legal_form: str | None, prefix: bool, kana: str) -> str:
 
 
 def payer_stem(payer: str) -> str:
-    """What is left of a 振込名義 without the legal form, as far as truncated names (12 characters) keep it."""
+    """振込名義から法人格を除いた部分。12 文字で切り詰められた名義では、残っている範囲だけを返す。"""
     return re.sub(r"^[^()]*\)|\([^()]*$", "", payer)[:10]
 
 
-# --------------------------------------------------------------- check digits
+# --------------------------------------------------------- チェックディジット
 
 
 def corporate_number(rng: random.Random) -> str:
-    """法人番号: 12 digits plus a leading check digit (国税庁 specification)."""
+    """法人番号: 先頭のチェックディジットと 12 桁の数字 (国税庁の仕様)。"""
     base = "".join(rng.choice("0123456789") for _ in range(12))
     total = sum(int(p) * (1 if i % 2 == 0 else 2) for i, p in enumerate(reversed(base)))
     return str(9 - total % 9) + base
@@ -263,11 +262,11 @@ def jan_code(company_prefix: str, item: int) -> str:
     return body + str((10 - total % 10) % 10)
 
 
-# --------------------------------------------------------------- generators
+# --------------------------------------------------------------------- 生成
 
 
 def company(rng: random.Random, segment: str) -> tuple[str, str, str]:
-    """Returns (name, name_kana in half-width, payer name)."""
+    """(名称、半角カナの名称、振込名義) を返す。"""
     if segment == "OVERSEAS_DISTRIBUTOR":
         name = rng.choice(OVERSEAS)[0]
         return name, "", name.upper().replace(",", "").replace(".", "")

@@ -1,18 +1,17 @@
 -- =============================================================================
--- V1: Foundation
---   * Schemas. The first five are those of AdventureWorks (Person,
---     HumanResources, Production, Purchasing, Sales); the others hold the
---     processes AdventureWorks does not model.
---   * Common trigger functions (audit columns / optimistic locking)
+-- V1: 基盤
+--   * スキーマ。最初の 5 つは AdventureWorks のスキーマ (Person、HumanResources、
+--     Production、Purchasing、Sales) であり、残りは AdventureWorks にない業務を扱う。
+--   * 共通のトリガー関数 (監査列と楽観ロック)
 --
--- Every deviation from AdventureWorks and its reason: docs/database-design.md.
+-- AdventureWorks との相違点とその理由は、すべて docs/database-design.md に記載している。
 --
--- Portability rules (see docs/platform-compatibility.md):
---   * PostgreSQL 16 core only. No extensions are required.
---   * No ENUM types: status columns are text + CHECK, so that CDC connectors
---     and lakehouse sinks see plain strings, and values can be added without
---     ALTER TYPE.
---   * PL/pgSQL only for small, deterministic triggers.
+-- 移植性の規則 (docs/platform-compatibility.md を参照):
+--   * PostgreSQL 16 の標準機能だけを使用し、拡張機能を必要としない。
+--   * ENUM 型を使用しない。ステータスの列は text と CHECK で定義する。
+--     CDC コネクタとレイクハウスの書き込み先で通常の文字列として扱え、
+--     ALTER TYPE を使用せずに値を追加できる。
+--   * PL/pgSQL は、小さく決定的なトリガーにだけ使用する。
 -- =============================================================================
 
 CREATE SCHEMA person;
@@ -26,38 +25,36 @@ CREATE SCHEMA billing;
 CREATE SCHEMA ar;
 CREATE SCHEMA integration;
 
-COMMENT ON SCHEMA person IS
-'AdventureWorks Person: people, stores as business entities, '
-'addresses, contacts, countries and provinces.';
-COMMENT ON SCHEMA human_resources IS 'AdventureWorks HumanResources: employees and departments.';
-COMMENT ON SCHEMA production IS 'AdventureWorks Production: products, cost and list price history, stock locations.';
-COMMENT ON SCHEMA purchasing IS 'AdventureWorks Purchasing: ship methods.';
+COMMENT ON SCHEMA person IS 'AdventureWorks の Person: 人、ビジネスエンティティとしての店舗、住所、連絡先、国、都道府県・州。';
+COMMENT ON SCHEMA human_resources IS 'AdventureWorks の HumanResources: 従業員と部門。';
+COMMENT ON SCHEMA production IS 'AdventureWorks の Production: 商品、原価と定価の履歴、物流センター。';
+COMMENT ON SCHEMA purchasing IS 'AdventureWorks の Purchasing: 運送方法。';
 COMMENT ON SCHEMA sales IS
-'AdventureWorks Sales: customers, territories, currencies, special offers, sales orders (受注); '
-'plus dealer price lists (仕切価格) and consumption tax.';
-COMMENT ON SCHEMA finance IS 'Company, fiscal periods and payment terms (締日・支払条件).';
-COMMENT ON SCHEMA fulfillment IS 'Shipments (出荷) and returns (返品). Revenue is recognised at shipment.';
-COMMENT ON SCHEMA billing IS 'Invoices (請求) incl. periodic closing invoices (締め請求) and credit memos (赤伝).';
-COMMENT ON SCHEMA ar IS 'Accounts receivable: receipts (入金) and cash application (消込).';
-COMMENT ON SCHEMA integration IS 'Transactional outbox for event streaming, and API idempotency keys.';
+'AdventureWorks の Sales: 得意先、テリトリー、通貨、特売、受注。'
+'仕切価格の価格表と消費税を追加している。';
+COMMENT ON SCHEMA finance IS '自社、会計期間、支払条件 (締日と支払日)。';
+COMMENT ON SCHEMA fulfillment IS '出荷と返品。売上は出荷時に計上する。';
+COMMENT ON SCHEMA billing IS '請求書。締め請求の請求書と赤伝を含む。';
+COMMENT ON SCHEMA ar IS '売掛金: 入金と消込。';
+COMMENT ON SCHEMA integration IS 'イベント配信用の outbox と、API の冪等キー。';
 
 -- -----------------------------------------------------------------------------
--- Audit columns (every mutable business table; AdventureWorks has only ModifiedDate):
---   created_at  timestamptz  processing time of insert (server clock, UTC)
---   created_by  text         principal (OIDC "sub" or service client id)
---   updated_at  timestamptz  processing time of last update  -> CDC / incremental watermark
+-- 監査列 (更新されるすべての業務テーブルに付ける。AdventureWorks にあるのは ModifiedDate だけである):
+--   created_at  timestamptz  追加の処理時刻 (サーバーの時計、UTC)
+--   created_by  text         実行者 (OIDC の "sub" またはサービスのクライアント ID)
+--   updated_at  timestamptz  最後の更新の処理時刻 -> CDC と増分抽出のウォーターマーク
 --   updated_by  text
---   row_version integer      optimistic lock counter, exposed as HTTP ETag
+--   row_version integer      楽観ロックの版数。HTTP の ETag として公開する
 --
--- Shared functions live in public, the counterpart of AdventureWorks' dbo.
+-- 共通関数は、AdventureWorks の dbo に相当する public に配置する。
 -- -----------------------------------------------------------------------------
 CREATE FUNCTION public.tg_touch_row()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    -- current_setting returns '' (not NULL) once the GUC has been SET LOCAL
-    -- earlier on the same pooled session, hence NULLIF.
+    -- プールされた同じセッションで以前に SET LOCAL を実行していると、
+    -- current_setting は NULL ではなく '' を返すため、NULLIF を使用する。
     v_principal text := NULLIF(current_setting('app.principal', true), '');
 BEGIN
     IF TG_OP = 'INSERT' THEN
@@ -81,7 +78,7 @@ COMMENT ON FUNCTION public.tg_touch_row() IS
 'Maintains created_*/updated_*/row_version. The API sets the transaction-local GUC app.principal '
 '(SET LOCAL app.principal = <sub>) so that the acting user is recorded on every row and thus in every CDC event.';
 
--- Adds the audit columns and their trigger to a table.
+-- テーブルに監査列とそのトリガーを追加する。
 CREATE FUNCTION public.add_audit(p_table regclass)
 RETURNS void
 LANGUAGE plpgsql

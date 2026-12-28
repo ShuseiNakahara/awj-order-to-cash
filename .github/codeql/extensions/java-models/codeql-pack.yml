@@ -1,4 +1,4 @@
-# Loaded by CodeQL default setup from .github/codeql/extensions
+# CodeQL の default setup が .github/codeql/extensions から読み込む
 name: awj/java-models
 version: 0.0.1
 library: true

@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/products")
 public class ProductController {
 
-  /** Created on first use; colours and sizes of one model share it. */
+  /** 最初に使用したときに作成する。同じモデルの色違いとサイズ違いで共有する。 */
   public record ProductModel(
       @NotBlank String productModelCode, @NotBlank String name, @NotBlank String nameEn) {}
 
@@ -304,10 +304,7 @@ public class ProductController {
         .single();
   }
 
-  /**
-   * Starts a new open-ended period and ends the previous one the day before. Table and column are
-   * constants of this class.
-   */
+  /** 終了日のない新しい期間を開始し、直前の期間をその前日で終了する。テーブル名と列名は、このクラスの定数である。 */
   private void recordHistory(
       String table, String column, long productId, LocalDate from, BigDecimal value) {
     boolean later =

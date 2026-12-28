@@ -1,6 +1,6 @@
 -- =============================================================================
--- Small hand-written sample (3 customers, 6 products) used by the SQL smoke
--- test. Requires bootstrap_org.sql. Not needed when running the simulator.
+-- SQL スモークテストで使用する、手書きの小さなサンプル (得意先 3 社、商品 6 件)。
+-- bootstrap_org.sql が必要である。シミュレータを実行する場合は不要である。
 -- =============================================================================
 BEGIN;
 SELECT set_config('app.principal', 'seed', TRUE);
@@ -159,7 +159,7 @@ SELECT
 FROM sales.special_offer AS o CROSS JOIN production.product AS p
 WHERE o.special_offer_code = 'NO_DISCOUNT';
 
--- 仕切率: dealers 65%, mass retailers 60% of list price; FY2026 price revision on 2026-04-01.
+-- 仕切率: 専門店は定価の 65%、量販店は 60%。2026年4月1日に2026年度の価格改定を行う。
 INSERT INTO sales.price_list_item (price_list_id, product_id, start_date, end_date, unit_price)
 SELECT
     pl.price_list_id,
@@ -174,7 +174,7 @@ CROSS JOIN
         AS d (start_date, end_date, factor)
 WHERE pl.price_list_code IN ('PL-JP-DEALER', 'PL-JP-MASS');
 
--- business entity -> store -> customer -> payer alias; then addresses (one row per purpose)
+-- ビジネスエンティティ -> 店舗 -> 得意先 -> 振込名義。続いて住所 (用途ごとに 1 行)
 DO $$
 DECLARE
     r      record;

@@ -1,10 +1,9 @@
 -- =============================================================================
--- V3: AdventureWorks Production and Purchasing (what order-to-cash uses)
+-- V3: AdventureWorks の Production と Purchasing (受注から入金までに使用する範囲)
 --
---   * product.list_price / standard_cost are the current values and are
---     overwritten; the *_history tables keep every value with its period, so
---     that "as-of" joins can be practised.
---   * Amounts are in the functional currency (JPY).
+--   * product.list_price と standard_cost は現在の値であり、上書きする。
+--     *_history テーブルにはすべての値を期間とともに保持し、as-of 結合を練習できるようにする。
+--   * 金額は機能通貨 (JPY) で表す。
 -- =============================================================================
 SELECT set_config('app.principal', 'migration', TRUE);
 
@@ -39,7 +38,7 @@ CREATE TABLE production.product_subcategory (
 );
 SELECT public.add_audit('production.product_subcategory');
 
-CREATE TABLE production.product_model (                  -- e.g. Road-150; colours and sizes are products
+CREATE TABLE production.product_model (                  -- 例: Road-150。色違いとサイズ違いは商品として扱う
     product_model_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     product_model_code text NOT NULL UNIQUE,
     name text NOT NULL,
@@ -60,15 +59,15 @@ CREATE TABLE production.product (
     size_unit_measure_code text REFERENCES production.unit_measure,
     weight_unit_measure_code text REFERENCES production.unit_measure,
     weight numeric(8, 3) CHECK (weight > 0),
-    unit_measure_code text NOT NULL REFERENCES production.unit_measure,  -- sales unit
-    tax_category_code text NOT NULL,                        -- FK added in V4
+    unit_measure_code text NOT NULL REFERENCES production.unit_measure,  -- 販売単位
+    tax_category_code text NOT NULL,                        -- 外部キーは V4 で追加する
     product_line char(1) CHECK (product_line IN ('R', 'M', 'T', 'S')),  -- Road, Mountain, Touring, Standard
     class char(1) CHECK (class IN ('H', 'M', 'L')),              -- High, Medium, Low
     style char(1) CHECK (style IN ('W', 'M', 'U')),              -- Womens, Mens, Universal
     product_subcategory_id bigint NOT NULL REFERENCES production.product_subcategory,
     product_model_id bigint REFERENCES production.product_model,
     sell_start_date date NOT NULL,
-    sell_end_date date,                                 -- last day on sale
+    sell_end_date date,                                 -- 販売の最終日
     discontinued_date date,
     CONSTRAINT ck_product_sell_end CHECK (sell_end_date IS NULL OR sell_end_date >= sell_start_date),
     CONSTRAINT ck_product_weight_unit CHECK (weight IS NULL OR weight_unit_measure_code IS NOT NULL)
@@ -102,7 +101,7 @@ CREATE TABLE purchasing.ship_method (
 );
 SELECT public.add_audit('purchasing.ship_method');
 
--- ============================================================== fixed values
+-- ==================================================================== 固定値
 INSERT INTO production.unit_measure (unit_measure_code, name) VALUES
     ('EA', '個'), ('SET', 'セット'), ('BOX', '箱'), ('PR', '足/組'), ('CM', 'センチメートル'), ('KG', 'キログラム');
 

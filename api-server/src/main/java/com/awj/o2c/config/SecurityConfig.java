@@ -24,10 +24,15 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 /**
- * Stateless OAuth2 resource server. Issuer, audience (o2c-api) and expiry are validated by Spring
- * Security from application.yml. Authorities: SCOPE_<scope> from the "scope" claim (what the client
- * was delegated) ROLE_<role> from realm_access.roles (what the user may do) Endpoints require both
- * (see @PreAuthorize on controllers).
+ * ステートレスな OAuth2 リソースサーバー。 発行者、audience (o2c-api)、有効期限は、application.yml の設定に基づいて Spring Security
+ * が検証する。
+ *
+ * <p>権限は次の 2 種類であり、エンドポイントは両方を要求する (コントローラーの @PreAuthorize を参照)。
+ *
+ * <ul>
+ *   <li>SCOPE_&lt;scope&gt;: "scope" クレームに基づく (クライアントに委譲された操作)
+ *   <li>ROLE_&lt;role&gt;: realm_access.roles に基づく (利用者に許可された操作)
+ * </ul>
  */
 @Configuration
 @EnableMethodSecurity
@@ -50,12 +55,12 @@ public class SecurityConfig {
             o.jwt(j -> j.jwtAuthenticationConverter(jwtConverter()))
                 .accessDeniedHandler(SecurityConfig::problemForbidden))
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-        .csrf(c -> c.disable()) // no cookies, bearer tokens only
+        .csrf(c -> c.disable()) // Cookie を使用せず、Bearer トークンだけを使用する
         .headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives("default-src 'none'")));
     return http.build();
   }
 
-  /** 403 from the filter chain (missing scope) as problem+json, like errors from handlers. */
+  /** フィルターチェーンが返す 403 (スコープの不足) を、ハンドラーのエラーと同じ problem+json にする。 */
   static void problemForbidden(
       HttpServletRequest req, HttpServletResponse res, AccessDeniedException e)
       throws java.io.IOException {

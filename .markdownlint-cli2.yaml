@@ -1,3 +1,3 @@
 config:
-  # one paragraph per line
+  # 1 段落を 1 行で記述する
   MD013: false

@@ -6,9 +6,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Runs work in a transaction and binds the caller to the database session (SET LOCAL
- * app.principal), so triggers stamp created_by / updated_by and the status history with the real
- * actor. Transaction-local: safe with pooling.
+ * 処理をトランザクション内で実行し、呼び出し元をデータベースのセッションに設定する (SET LOCAL app.principal)。 これにより、トリガーが created_by /
+ * updated_by とステータス履歴に実際の操作者を記録する。 設定はトランザクション内に限られるため、コネクションプールでも安全に使用できる。
  */
 @Component
 public class Tx {

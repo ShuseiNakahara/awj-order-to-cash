@@ -14,10 +14,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Idempotency-Key handling for creating POSTs. The key row is inserted in the same transaction as
- * the business change: a concurrent duplicate blocks on the primary key until the first commits,
- * then replays its response. If the business change fails, the key row rolls back too and the
- * client may retry.
+ * リソースを作成する POST の Idempotency-Key を処理する。 キーの行は、業務データの変更と同じトランザクションで追加する。
+ * 同じキーの要求が並行して届くと、先の要求がコミットするまで主キーで待機し、その応答を再送する。 業務データの変更が失敗するとキーの行もロールバックされるため、クライアントは再試行できる。
  */
 @Component
 public class Idempotency {

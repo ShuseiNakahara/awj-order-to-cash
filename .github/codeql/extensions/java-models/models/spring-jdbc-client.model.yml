@@ -1,5 +1,6 @@
-# CodeQL knows JdbcTemplate but not JdbcClient, the only JDBC API this project uses.
-# Columns: package, type, subtypes, name, signature, ext, input, kind, provenance
+# CodeQL は JdbcTemplate に対応しているが、このプロジェクトが使用する唯一の JDBC API である
+# JdbcClient には対応していない。
+# 列: package, type, subtypes, name, signature, ext, input, kind, provenance
 extensions:
   - addsTo:
       pack: codeql/java-all

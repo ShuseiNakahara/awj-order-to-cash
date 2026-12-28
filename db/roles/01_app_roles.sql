@@ -1,6 +1,6 @@
 -- =============================================================================
--- Application and read-only roles (least privilege). Run after migrations as
--- the schema owner. Passwords come from psql variables:
+-- アプリケーション用と読み取り専用のロール (最小権限)。マイグレーションの後に、
+-- スキーマの所有者として実行する。パスワードは psql の変数で渡す:
 --   psql -v app_password=... -v readonly_password=... -f db/roles/01_app_roles.sql
 -- =============================================================================
 DO $$
@@ -19,15 +19,15 @@ GRANT USAGE ON SCHEMA
 person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration
 TO o2c_app, o2c_readonly;
 
--- API: DML only, no DDL, no TRUNCATE.
+-- API: DML だけを許可し、DDL と TRUNCATE は許可しない。
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA
 person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA
 person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_app;
 
--- Append-only tables: defence in depth on top of the triggers.
+-- 追加専用のテーブル: トリガーに加えて、権限でも変更を防ぐ。
 REVOKE UPDATE, DELETE ON ar.receipt_application, sales.sales_order_status_history FROM o2c_app;
--- Business documents are never physically deleted (draft order lines excepted).
+-- 業務の伝票は物理削除しない (下書きの受注の明細を除く)。
 REVOKE DELETE ON sales.sales_order_header, fulfillment.shipment_header, fulfillment.shipment_detail,
 fulfillment.sales_return_header, fulfillment.sales_return_detail,
 billing.invoice_header, billing.invoice_detail, billing.invoice_tax_summary,

@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
-/** Writes a domain event into integration.outbox_event in the caller's transaction. */
+/** 呼び出し元のトランザクションで、ドメインイベントを integration.outbox_event に書き込む。 */
 @Component
 public class Outbox {
   private final JdbcClient jdbc;

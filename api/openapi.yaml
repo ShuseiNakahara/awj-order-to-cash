@@ -3,25 +3,22 @@ info:
   title: Adventure Works Japan — Order-to-Cash API
   version: 0.1.0
   description: |
-    API-first contract of the O2C core system. Every capability exists here
-    before any GUI or CLI. Implementations (Spring Boot / FastAPI ...) are
-    generated from or verified against this file.
+    O2C 基幹システムの API ファーストの契約。すべての機能は、GUI や CLI より先にここで定義する。
+    実装 (Spring Boot / FastAPI など) は、このファイルから生成するか、このファイルに照らして検証する。
 
-    ## Conventions
-    * Resources are addressed by **business keys** (`salesOrderNumber`, `accountNumber`, `productNumber`),
-      never by surrogate ids.
-    * `POST` that creates a resource requires `Idempotency-Key` (UUID). Replays
-      within 24h return the original response.
-    * Updates require `If-Match: "<rowVersion>"` (optimistic locking). The
-      current version is returned in `ETag`.
-    * Errors are `application/problem+json` (RFC 9457).
-    * Lists use cursor pagination. `updatedSince` + `cursor` form an incremental
-      extraction contract for API-based ingestion tools: results are ordered by
-      (`updatedAt`, key) and the cursor is stable across pages.
-    * Business dates (`orderDate`, `shipDate` ...) are `date` in Asia/Tokyo;
-      system timestamps are RFC 3339 UTC.
-    * Status transitions are explicit action endpoints (`:confirm`, `:cancel`),
-      not PATCHes of `status`, so that each one is authorised and audited.
+    ## 規約
+    * リソースは **業務キー** (`salesOrderNumber`、`accountNumber`、`productNumber`) で指定し、
+      サロゲートキーは使用しない。
+    * リソースを作成する `POST` には `Idempotency-Key` (UUID) が必要である。
+      24 時間以内に再送すると、最初の応答を返す。
+    * 更新には `If-Match: "<rowVersion>"` が必要である (楽観ロック)。現在の版数は `ETag` で返す。
+    * エラーは `application/problem+json` (RFC 9457) で返す。
+    * 一覧はカーソルでページを分割する。`updatedSince` と `cursor` により、API から取り込むツールが
+      増分抽出を行える。結果は (`updatedAt`, キー) の順に並び、カーソルはページをまたいでも安定している。
+    * 業務日付 (`orderDate`、`shipDate` など) は Asia/Tokyo の `date`、
+      システムの日時は RFC 3339 の UTC である。
+    * 状態遷移は、`status` の PATCH ではなく専用の操作 (`:confirm`、`:cancel`) で行う。
+      これにより、遷移ごとに認可と監査を行える。
   license:
     name: MIT
     identifier: MIT
@@ -32,31 +29,31 @@ security:
 
 tags:
   - name: Customers
-    description: Customers, their credit limits and payment terms
+    description: 得意先と、その与信限度額および支払条件
   - name: Products
-    description: Products, prices, special offers, locations and ship methods
+    description: 商品、価格、特売、物流センター、運送方法
   - name: Organization
-    description: Sales territories, states and provinces, and employees
+    description: 販売テリトリー、都道府県・州、従業員
   - name: Finance
-    description: Currency rates
+    description: 為替レート
   - name: Sales orders
-    description: Sales orders, from entry to confirmation or cancellation
+    description: 受注の登録から確定または取消まで
   - name: Fulfillment
-    description: Shipments and sales returns
+    description: 出荷と返品
   - name: Billing
-    description: Billing runs and invoices
+    description: 請求処理と請求書
   - name: Receivables
-    description: Receipts, their application to invoices, and open items
+    description: 入金、請求書への消込、未消込の請求書
   - name: Operations
-    description: Fiscal periods and month-end closing
+    description: 会計期間と月次締め
 
 paths:
-  # --------------------------------------------- customers and organization
+  # ----------------------------------------------------------- 得意先と組織
   /customers:
     get:
       tags: [Customers]
       operationId: listCustomers
-      summary: List customers
+      summary: 得意先の一覧を取得する
       security: [{ oidc: [customers.read] }]
       parameters:
         - $ref: "#/components/parameters/UpdatedSince"
@@ -65,7 +62,7 @@ paths:
         - { name: territoryCode, in: query, schema: { type: string } }
       responses:
         "200":
-          description: Page of customers
+          description: 得意先の一覧の 1 ページ
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CustomerPage" }
@@ -73,7 +70,7 @@ paths:
     post:
       tags: [Customers]
       operationId: createCustomer
-      summary: Create a customer
+      summary: 得意先を作成する
       security: [{ oidc: [customers.write] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -83,7 +80,7 @@ paths:
             schema: { $ref: "#/components/schemas/CustomerInput" }
       responses:
         "201":
-          description: Created
+          description: 作成した得意先
           headers:
             ETag: { $ref: "#/components/headers/ETag" }
             Location: { schema: { type: string } }
@@ -97,11 +94,11 @@ paths:
     get:
       tags: [Customers]
       operationId: getCustomer
-      summary: Get a customer
+      summary: 得意先を取得する
       security: [{ oidc: [customers.read] }]
       responses:
         "200":
-          description: Customer
+          description: 得意先
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -110,11 +107,10 @@ paths:
     patch:
       tags: [Customers]
       operationId: updateCustomer
-      summary: Update a customer
+      summary: 得意先を更新する
       description: |
-        Overwrites attributes in place (Type 1 in the source). Every change advances the
-        version, wherever the attribute is stored. Changing `creditLimitJpy` or
-        `creditStatus` additionally requires role `credit.controller`.
+        属性を上書きする (データソース側では SCD タイプ 1)。属性の保存先にかかわらず、変更のたびに
+        版数が増える。`creditLimitJpy` または `creditStatus` の変更には、ロール `credit.controller` も必要である。
       security: [{ oidc: [customers.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
@@ -124,7 +120,7 @@ paths:
             schema: { $ref: "#/components/schemas/CustomerPatch" }
       responses:
         "200":
-          description: Updated
+          description: 更新後の得意先
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -135,11 +131,11 @@ paths:
     get:
       tags: [Organization]
       operationId: listSalesTerritories
-      summary: List sales territories
+      summary: 販売テリトリーの一覧を取得する
       security: [{ oidc: [organization.read] }]
       responses:
         "200":
-          description: All territories (small list, no paging)
+          description: すべてのテリトリー (件数が少ないため、ページに分割しない)
           content:
             application/json:
               schema:
@@ -155,11 +151,11 @@ paths:
     get:
       tags: [Organization]
       operationId: listStateProvinces
-      summary: List states and provinces
+      summary: 都道府県・州の一覧を取得する
       security: [{ oidc: [organization.read] }]
       responses:
         "200":
-          description: All states and provinces with their current sales territory (small list, no paging)
+          description: すべての都道府県・州と、現在の販売テリトリー (件数が少ないため、ページに分割しない)
           content:
             application/json:
               schema:
@@ -176,16 +172,16 @@ paths:
       - name: stateProvinceKey
         in: path
         required: true
-        description: "Country region code and state code, e.g. `JP-13`"
+        description: "国コードと都道府県・州コード (例: `JP-13`)"
         schema: { type: string }
     get:
       tags: [Organization]
       operationId: getStateProvince
-      summary: Get a state or province
+      summary: 都道府県・州を取得する
       security: [{ oidc: [organization.read] }]
       responses:
         "200":
-          description: State or province
+          description: 都道府県・州
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -194,11 +190,10 @@ paths:
     patch:
       tags: [Organization]
       operationId: realignStateProvince
-      summary: Move a state or province to another territory
+      summary: 都道府県・州を別のテリトリーに移す
       description: |
-        Moves a state or province to another sales territory. Customers are moved
-        with `PATCH /customers/{accountNumber}`; existing orders keep the territory
-        they were placed in.
+        都道府県・州を別の販売テリトリーに移す。得意先は `PATCH /customers/{accountNumber}` で移す。
+        既存の受注は、受注時点のテリトリーのまま変わらない。
       security: [{ oidc: [organization.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
@@ -212,7 +207,7 @@ paths:
                 territoryCode: { type: string }
       responses:
         "200":
-          description: Updated
+          description: 更新後の都道府県・州
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -223,7 +218,7 @@ paths:
     get:
       tags: [Organization]
       operationId: listEmployees
-      summary: List employees
+      summary: 従業員の一覧を取得する
       security: [{ oidc: [organization.read] }]
       parameters:
         - $ref: "#/components/parameters/UpdatedSince"
@@ -231,7 +226,7 @@ paths:
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Page of employees
+          description: 従業員の一覧の 1 ページ
           content:
             application/json:
               schema:
@@ -244,16 +239,16 @@ paths:
                   nextCursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Problem" }
 
-  # --------------------------------------------------------------- products
+  # ------------------------------------------------------------------- 商品
   /locations:
     get:
       tags: [Products]
       operationId: listLocations
-      summary: List locations
+      summary: 物流センターの一覧を取得する
       security: [{ oidc: [products.read] }]
       responses:
         "200":
-          description: All stock locations (物流センター)
+          description: すべての物流センター
           content:
             application/json:
               schema:
@@ -269,11 +264,11 @@ paths:
     get:
       tags: [Products]
       operationId: listShipMethods
-      summary: List ship methods
+      summary: 運送方法の一覧を取得する
       security: [{ oidc: [products.read] }]
       responses:
         "200":
-          description: All ship methods (運送方法)
+          description: すべての運送方法
           content:
             application/json:
               schema:
@@ -289,7 +284,7 @@ paths:
     get:
       tags: [Products]
       operationId: listProducts
-      summary: List products
+      summary: 商品の一覧を取得する
       security: [{ oidc: [products.read] }]
       parameters:
         - $ref: "#/components/parameters/UpdatedSince"
@@ -297,7 +292,7 @@ paths:
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Page of products
+          description: 商品の一覧の 1 ページ
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ProductPage" }
@@ -305,7 +300,7 @@ paths:
     post:
       tags: [Products]
       operationId: createProduct
-      summary: Create a product
+      summary: 商品を作成する
       security: [{ oidc: [products.write] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -315,7 +310,7 @@ paths:
             schema: { $ref: "#/components/schemas/ProductInput" }
       responses:
         "201":
-          description: Created
+          description: 作成した商品
           headers:
             ETag: { $ref: "#/components/headers/ETag" }
             Location: { schema: { type: string } }
@@ -333,11 +328,11 @@ paths:
     get:
       tags: [Products]
       operationId: getProduct
-      summary: Get a product
+      summary: 商品を取得する
       security: [{ oidc: [products.read] }]
       responses:
         "200":
-          description: Product
+          description: 商品
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -346,10 +341,10 @@ paths:
     patch:
       tags: [Products]
       operationId: updateProduct
-      summary: Update a product
+      summary: 商品を更新する
       description: |
-        Overwrites attributes. A new `standardCost` or `listPrice` requires
-        `effectiveDate` and is also recorded in the cost or list price history.
+        属性を上書きする。`standardCost` または `listPrice` を変更する場合は `effectiveDate` が必要であり、
+        変更は原価または定価の履歴にも記録される。
       security: [{ oidc: [products.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
@@ -359,7 +354,7 @@ paths:
             schema: { $ref: "#/components/schemas/ProductPatch" }
       responses:
         "200":
-          description: Updated
+          description: 更新後の商品
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -370,7 +365,7 @@ paths:
     get:
       tags: [Products]
       operationId: listPrices
-      summary: List the prices of a price list
+      summary: 価格表の価格の一覧を取得する
       security: [{ oidc: [products.read] }]
       parameters:
         - name: priceListCode
@@ -379,13 +374,13 @@ paths:
           schema: { type: string }
         - name: asOf
           in: query
-          description: Price effective on this business date
+          description: この業務日付に有効な価格を返す
           schema: { type: string, format: date }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Effective prices
+          description: 有効な価格
           content:
             application/json:
               schema:
@@ -400,11 +395,10 @@ paths:
     post:
       tags: [Products]
       operationId: revisePrices
-      summary: Revise the prices of a price list
+      summary: 価格表の価格を改定する
       description: |
-        価格改定. For each product the current price ends the day before
-        `startDate` and a new open-ended price starts. Re-posting the same
-        `startDate` overwrites that price.
+        価格改定。商品ごとに、現在の価格を `startDate` の前日で終了し、終了日のない新しい価格を開始する。
+        同じ `startDate` で再送すると、その価格を上書きする。
       security: [{ oidc: [products.write] }]
       parameters:
         - name: priceListCode
@@ -419,7 +413,7 @@ paths:
             schema: { $ref: "#/components/schemas/PriceRevisionInput" }
       responses:
         "201":
-          description: Revised
+          description: 改定後の価格
           content:
             application/json:
               schema:
@@ -435,11 +429,11 @@ paths:
     get:
       tags: [Products]
       operationId: listSpecialOffers
-      summary: List special offers
+      summary: 特売の一覧を取得する
       security: [{ oidc: [products.read] }]
       responses:
         "200":
-          description: All special offers with their products (small list, no paging)
+          description: すべての特売と対象の商品 (件数が少ないため、ページに分割しない)
           content:
             application/json:
               schema:
@@ -453,10 +447,10 @@ paths:
     post:
       tags: [Products]
       operationId: createSpecialOffer
-      summary: Create a special offer
+      summary: 特売を作成する
       description: |
-        特売・数量値引. New order lines get the largest discount among the offers
-        that cover the product on `orderDate` for the ordered quantity.
+        特売・数量値引き。新しい受注明細には、`orderDate` と注文数量において商品が対象となる特売のうち、
+        割引率が最大のものを適用する。
       security: [{ oidc: [products.write] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -466,7 +460,7 @@ paths:
             schema: { $ref: "#/components/schemas/SpecialOfferInput" }
       responses:
         "201":
-          description: Created
+          description: 作成した特売
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SpecialOffer" }
@@ -476,8 +470,8 @@ paths:
     post:
       tags: [Products]
       operationId: addSpecialOfferProducts
-      summary: Add products to a special offer
-      description: Adds products to an offer. Products already in it are ignored.
+      summary: 特売に商品を追加する
+      description: 特売に商品を追加する。すでに対象になっている商品は無視する。
       security: [{ oidc: [products.write] }]
       parameters:
         - name: specialOfferCode
@@ -497,18 +491,18 @@ paths:
                   { type: array, minItems: 1, items: { type: string } }
       responses:
         "201":
-          description: The offer with all its products
+          description: 特売と、対象のすべての商品
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SpecialOffer" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ---------------------------------------------------------------- finance
+  # ------------------------------------------------------------------- 財務
   /currency-rates:
     get:
       tags: [Finance]
       operationId: listCurrencyRates
-      summary: List currency rates
+      summary: 為替レートの一覧を取得する
       security: [{ oidc: [currency-rates.read] }]
       parameters:
         - { name: fromCurrencyCode, in: query, schema: { type: string } }
@@ -516,7 +510,7 @@ paths:
         - { name: to, in: query, schema: { type: string, format: date } }
       responses:
         "200":
-          description: Daily rates to JPY
+          description: 日次の対 JPY レート
           content:
             application/json:
               schema:
@@ -530,8 +524,8 @@ paths:
     put:
       tags: [Finance]
       operationId: upsertCurrencyRates
-      summary: Create or update currency rates
-      description: Upserts daily rates (idempotent by nature).
+      summary: 為替レートを作成または更新する
+      description: 日次レートを作成または更新する (同じ要求を繰り返しても結果は変わらない)。
       security: [{ oidc: [currency-rates.write] }]
       requestBody:
         required: true
@@ -546,16 +540,16 @@ paths:
                   minItems: 1
                   items: { $ref: "#/components/schemas/CurrencyRate" }
       responses:
-        "204": { description: Upserted }
+        "204": { description: 作成または更新した }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ----------------------------------------------------------- sales orders
+  # ------------------------------------------------------------------- 受注
   /sales-orders:
     get:
       tags: [Sales orders]
       operationId: listSalesOrders
-      summary: List sales orders
-      description: Sales reps only see orders of the territories assigned to them.
+      summary: 受注の一覧を取得する
+      description: ロール `sales.rep` の利用者には、担当テリトリーの受注だけを返す。
       security: [{ oidc: [orders.read] }]
       parameters:
         - $ref: "#/components/parameters/UpdatedSince"
@@ -573,7 +567,7 @@ paths:
           schema: { type: string, format: date }
       responses:
         "200":
-          description: Page of orders
+          description: 受注の一覧の 1 ページ
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SalesOrderPage" }
@@ -581,11 +575,11 @@ paths:
     post:
       tags: [Sales orders]
       operationId: createSalesOrder
-      summary: Create a sales order
+      summary: 受注を作成する
       description: |
-        Creates a DRAFT order. Prices are resolved from the customer's price list
-        as of `orderDate`, and the best special offer is applied. `unitPrice` or
-        `unitPriceDiscount` replaces both (requires `orders.price_override`).
+        DRAFT の受注を作成する。価格は、`orderDate` 時点の得意先の価格表から決定し、最も有利な特売を適用する。
+        `unitPrice` または `unitPriceDiscount` を指定すると、両方の代わりに使用する
+        (`orders.price_override` が必要)。
       security: [{ oidc: [orders.write] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -595,7 +589,7 @@ paths:
             schema: { $ref: "#/components/schemas/SalesOrderInput" }
       responses:
         "201":
-          description: Created
+          description: 作成した受注
           headers:
             ETag: { $ref: "#/components/headers/ETag" }
             Location: { schema: { type: string } }
@@ -609,11 +603,11 @@ paths:
     get:
       tags: [Sales orders]
       operationId: getSalesOrder
-      summary: Get a sales order
+      summary: 受注を取得する
       security: [{ oidc: [orders.read] }]
       responses:
         "200":
-          description: Order with lines
+          description: 受注と明細
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -625,10 +619,10 @@ paths:
     post:
       tags: [Sales orders]
       operationId: confirmSalesOrder
-      summary: Confirm a sales order
+      summary: 受注を確定する
       description: |
-        DRAFT -> CONFIRMED, or DRAFT -> CREDIT_HOLD when open receivables +
-        open orders + this order exceed the customer's credit limit.
+        DRAFT -> CONFIRMED。ただし、売掛金の残高、未完了の受注、この受注の合計が得意先の与信限度額を
+        超過する場合は、DRAFT -> CREDIT_HOLD とする。
       security: [{ oidc: [orders.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       responses:
@@ -640,8 +634,8 @@ paths:
     post:
       tags: [Sales orders]
       operationId: releaseCreditHold
-      summary: Release a sales order from credit hold
-      description: CREDIT_HOLD -> CONFIRMED. Requires role `credit.controller`.
+      summary: 受注の与信保留を解除する
+      description: CREDIT_HOLD -> CONFIRMED。ロール `credit.controller` が必要である。
       security: [{ oidc: [credit.approve] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       responses:
@@ -653,7 +647,7 @@ paths:
     post:
       tags: [Sales orders]
       operationId: cancelSalesOrder
-      summary: Cancel a sales order
+      summary: 受注を取り消す
       security: [{ oidc: [orders.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
@@ -670,12 +664,12 @@ paths:
         "200": { $ref: "#/components/responses/SalesOrder" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ------------------------------------------------------------ fulfillment
+  # ------------------------------------------------------------- 出荷と返品
   /shipments:
     get:
       tags: [Fulfillment]
       operationId: listShipments
-      summary: List shipments
+      summary: 出荷の一覧を取得する
       security: [{ oidc: [shipments.read] }]
       parameters:
         - $ref: "#/components/parameters/UpdatedSince"
@@ -683,7 +677,7 @@ paths:
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Page of shipments
+          description: 出荷の一覧の 1 ページ
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ShipmentPage" }
@@ -691,8 +685,8 @@ paths:
     post:
       tags: [Fulfillment]
       operationId: createShipment
-      summary: Plan a shipment
-      description: Plans a (possibly partial) shipment for a CONFIRMED or PARTIALLY_SHIPPED order.
+      summary: 出荷を計画する
+      description: CONFIRMED または PARTIALLY_SHIPPED の受注について、出荷を計画する。分納もできる。
       security: [{ oidc: [shipments.write] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -702,7 +696,7 @@ paths:
             schema: { $ref: "#/components/schemas/ShipmentInput" }
       responses:
         "201":
-          description: Created
+          description: 作成した出荷
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Shipment" }
@@ -717,11 +711,10 @@ paths:
     post:
       tags: [Fulfillment]
       operationId: shipShipment
-      summary: Ship a shipment
+      summary: 出荷を実行する
       description: |
-        Goods issue. Sets `shipDate` (revenue recognition date). If the fiscal
-        period of `shipDate` is CLOSED, `postingDate` becomes the first day of
-        the next open period.
+        商品を出庫する。`shipDate` (売上の計上日) を設定する。`shipDate` の会計期間が CLOSED の場合、
+        `postingDate` は次の未締めの期間の初日になる。
       security: [{ oidc: [shipments.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
@@ -736,18 +729,18 @@ paths:
                 pickedAt:
                   type: string
                   format: date-time
-                  description: Event time reported by the WMS; defaults to now
+                  description: WMS が報告した発生日時。既定値は現在の日時
                 shippedAt:
                   type: string
                   format: date-time
-                  description: Event time reported by the WMS; defaults to now
+                  description: WMS が報告した発生日時。既定値は現在の日時
                 shipMethodCode:
                   type: string
-                  description: See `/ship-methods`; defaults to `CARRIER_A`
+                  description: "`/ship-methods` を参照。既定値は `CARRIER_A`"
                 trackingNumber: { type: string }
       responses:
         "200":
-          description: Shipped
+          description: 出荷済みの出荷
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Shipment" }
@@ -757,7 +750,7 @@ paths:
     get:
       tags: [Fulfillment]
       operationId: getShipment
-      summary: Get a shipment
+      summary: 出荷を取得する
       security: [{ oidc: [shipments.read] }]
       parameters:
         - name: shipmentNumber
@@ -766,7 +759,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Shipment
+          description: 出荷
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -782,8 +775,8 @@ paths:
     post:
       tags: [Fulfillment]
       operationId: deliverShipment
-      summary: Record the delivery of a shipment
-      description: Proof of delivery reported by the carrier.
+      summary: 出荷の配達完了を記録する
+      description: 運送会社が報告した配達の証明。
       security: [{ oidc: [shipments.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
@@ -795,10 +788,10 @@ paths:
                 deliveredAt:
                   type: string
                   format: date-time
-                  description: Event time; defaults to now
+                  description: 発生日時。既定値は現在の日時
       responses:
         "200":
-          description: Delivered
+          description: 配達済みの出荷
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Shipment" }
@@ -813,13 +806,13 @@ paths:
     post:
       tags: [Fulfillment]
       operationId: cancelShipment
-      summary: Cancel a shipment
-      description: Only PLANNED or PICKED shipments can be cancelled.
+      summary: 出荷を取り消す
+      description: 取り消せるのは、PLANNED または PICKED の出荷だけである。
       security: [{ oidc: [shipments.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       responses:
         "200":
-          description: Cancelled
+          description: 取り消した出荷
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Shipment" }
@@ -829,7 +822,7 @@ paths:
     get:
       tags: [Fulfillment]
       operationId: listSalesReturns
-      summary: List sales returns
+      summary: 返品の一覧を取得する
       security: [{ oidc: [shipments.read] }]
       parameters:
         - $ref: "#/components/parameters/UpdatedSince"
@@ -837,7 +830,7 @@ paths:
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Page of returns
+          description: 返品の一覧の 1 ページ
           content:
             application/json:
               schema:
@@ -852,8 +845,8 @@ paths:
     post:
       tags: [Fulfillment]
       operationId: createSalesReturn
-      summary: Request a sales return
-      description: 返品依頼 (RMA), raised by sales on behalf of the customer.
+      summary: 返品を依頼する
+      description: 返品依頼 (RMA)。営業担当者が得意先に代わって登録する。
       security: [{ oidc: [orders.write] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -863,7 +856,7 @@ paths:
             schema: { $ref: "#/components/schemas/SalesReturnInput" }
       responses:
         "201":
-          description: Created
+          description: 作成した返品
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SalesReturn" }
@@ -873,7 +866,7 @@ paths:
     get:
       tags: [Fulfillment]
       operationId: getSalesReturn
-      summary: Get a sales return
+      summary: 返品を取得する
       security: [{ oidc: [shipments.read] }]
       parameters:
         - name: returnNumber
@@ -882,7 +875,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Return
+          description: 返品
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -898,10 +891,10 @@ paths:
     post:
       tags: [Fulfillment]
       operationId: receiveSalesReturn
-      summary: Receive a sales return
+      summary: 返品を受領する
       description: |
-        Goods received back at the warehouse. Customers billed per shipment get a
-        credit memo immediately; periodic customers get it in the next billing run.
+        返品された商品を倉庫で受領する。都度請求の得意先には赤伝をすぐに発行し、
+        締め請求の得意先には次の請求処理で発行する。
       security: [{ oidc: [shipments.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
@@ -917,7 +910,7 @@ paths:
                   { type: string, enum: [RESTOCK, SCRAP, RETURN_TO_VENDOR] }
       responses:
         "200":
-          description: Received
+          description: 受領済みの返品
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SalesReturn" }
@@ -932,27 +925,26 @@ paths:
     post:
       tags: [Fulfillment]
       operationId: rejectSalesReturn
-      summary: Reject a sales return
+      summary: 返品を拒否する
       security: [{ oidc: [shipments.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       responses:
         "200":
-          description: Rejected
+          description: 拒否した返品
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SalesReturn" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ---------------------------------------------------------------- billing
+  # ------------------------------------------------------------------- 請求
   /billing-runs:
     post:
       tags: [Billing]
       operationId: startBillingRun
-      summary: Start a billing run
+      summary: 請求処理を開始する
       description: |
-        締め処理. Creates one periodic invoice per customer whose payment term
-        has the given closing day, from all un-invoiced shipped lines and
-        received returns up to `closingDate`. Asynchronous.
+        締め処理。指定した締日の支払条件を持つ得意先ごとに、`closingDate` までの未請求の出荷明細と
+        受領済みの返品から、締め請求の請求書を 1 件作成する。非同期で実行する。
       security: [{ oidc: [billing.run] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -966,7 +958,7 @@ paths:
                 closingDate: { type: string, format: date }
       responses:
         "202":
-          description: Accepted
+          description: 受け付けた請求処理
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BillingRun" }
@@ -976,7 +968,7 @@ paths:
     get:
       tags: [Billing]
       operationId: getBillingRun
-      summary: Get a billing run
+      summary: 請求処理を取得する
       security: [{ oidc: [billing.read] }]
       parameters:
         - name: runNumber
@@ -985,7 +977,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Run status
+          description: 請求処理の状態
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BillingRun" }
@@ -995,7 +987,7 @@ paths:
     get:
       tags: [Billing]
       operationId: listInvoices
-      summary: List invoices
+      summary: 請求書の一覧を取得する
       security: [{ oidc: [billing.read] }]
       parameters:
         - $ref: "#/components/parameters/UpdatedSince"
@@ -1004,7 +996,7 @@ paths:
         - { name: accountNumber, in: query, schema: { type: string } }
       responses:
         "200":
-          description: Page of invoices
+          description: 請求書の一覧の 1 ページ
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InvoicePage" }
@@ -1014,7 +1006,7 @@ paths:
     get:
       tags: [Billing]
       operationId: getInvoice
-      summary: Get an invoice
+      summary: 請求書を取得する
       security: [{ oidc: [billing.read] }]
       parameters:
         - name: invoiceNumber
@@ -1023,22 +1015,22 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Invoice with lines and tax summary
+          description: 請求書と、その明細および税率別の集計
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Invoice" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ------------------------------------------------------------ receivables
+  # ------------------------------------------------------------------- 債権
   /receipts:
     post:
       tags: [Receivables]
       operationId: createReceipt
-      summary: Record a receipt
+      summary: 入金を登録する
       description: |
-        Registers an incoming payment (usually from a bank statement import).
-        The customer is identified from `payerName` via payer aliases; if no
-        alias matches, the receipt stays UNIDENTIFIED.
+        入金を登録する (通常は銀行の入出金明細の取り込みによる)。
+        `payerName` を登録済みの振込名義と照合して、得意先を特定する。
+        一致する名義がない場合、入金は UNIDENTIFIED のままになる。
       security: [{ oidc: [receivables.write] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -1048,7 +1040,7 @@ paths:
             schema: { $ref: "#/components/schemas/ReceiptInput" }
       responses:
         "201":
-          description: Created
+          description: 作成した入金
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Receipt" }
@@ -1056,7 +1048,7 @@ paths:
     get:
       tags: [Receivables]
       operationId: listReceipts
-      summary: List receipts
+      summary: 入金の一覧を取得する
       security: [{ oidc: [receivables.read] }]
       parameters:
         - $ref: "#/components/parameters/UpdatedSince"
@@ -1064,7 +1056,7 @@ paths:
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Page of receipts
+          description: 入金の一覧の 1 ページ
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ReceiptPage" }
@@ -1074,7 +1066,7 @@ paths:
     get:
       tags: [Receivables]
       operationId: getReceipt
-      summary: Get a receipt
+      summary: 入金を取得する
       security: [{ oidc: [receivables.read] }]
       parameters:
         - name: receiptNumber
@@ -1083,7 +1075,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Receipt with applications
+          description: 入金と消込
           headers: { ETag: { $ref: "#/components/headers/ETag" } }
           content:
             application/json:
@@ -1099,8 +1091,8 @@ paths:
     post:
       tags: [Receivables]
       operationId: identifyReceipt
-      summary: Assign an unidentified receipt to a customer
-      description: Assigns an UNIDENTIFIED receipt to a customer, optionally learning the payer name as a new alias.
+      summary: 未確認入金を得意先に割り当てる
+      description: UNIDENTIFIED の入金を得意先に割り当てる。振込名義を新しい別名として登録することもできる。
       security: [{ oidc: [receivables.write] }]
       parameters: [{ $ref: "#/components/parameters/IfMatch" }]
       requestBody:
@@ -1115,7 +1107,7 @@ paths:
                 registerPayerAlias: { type: boolean, default: false }
       responses:
         "200":
-          description: Identified
+          description: 得意先を特定した入金
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Receipt" }
@@ -1130,8 +1122,8 @@ paths:
     post:
       tags: [Receivables]
       operationId: applyReceipt
-      summary: Apply a receipt to invoices
-      description: 消込. Append-only; to undo, post an application with `reversesApplicationId`.
+      summary: 入金を請求書に消し込む
+      description: 消込。追加専用である。取り消す場合は、`reversesApplicationId` を指定した消込を登録する。
       security: [{ oidc: [receivables.write] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:
@@ -1148,7 +1140,7 @@ paths:
                   items: { $ref: "#/components/schemas/ApplicationInput" }
       responses:
         "201":
-          description: Applied
+          description: 消込後の入金
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Receipt" }
@@ -1158,7 +1150,7 @@ paths:
     get:
       tags: [Receivables]
       operationId: listOpenItems
-      summary: List open items
+      summary: 未消込の請求書の一覧を取得する
       security: [{ oidc: [receivables.read] }]
       parameters:
         - { name: accountNumber, in: query, schema: { type: string } }
@@ -1167,7 +1159,7 @@ paths:
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
-          description: Open invoices (AR aging input)
+          description: 未消込の請求書 (売掛金の年齢分析に使用する)
           content:
             application/json:
               schema:
@@ -1180,18 +1172,18 @@ paths:
                   nextCursor: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Problem" }
 
-  # -------------------------------------------------------------- operations
+  # -------------------------------------------------------------------- 運用
   /fiscal-periods:
     get:
       tags: [Operations]
       operationId: listFiscalPeriods
-      summary: List fiscal periods
+      summary: 会計期間の一覧を取得する
       security: [{ oidc: [finance.read] }]
       parameters:
         - { name: fiscalYear, in: query, schema: { type: integer } }
       responses:
         "200":
-          description: Fiscal periods
+          description: 会計期間
           content:
             application/json:
               schema:
@@ -1207,8 +1199,8 @@ paths:
     post:
       tags: [Operations]
       operationId: closeFiscalPeriod
-      summary: Close a fiscal period
-      description: 月次締め. Later postings dated in this period go to the next open period.
+      summary: 会計期間を締める
+      description: 月次締め。以降、この期間の日付を持つ計上は、次の未締めの期間に移す。
       security: [{ oidc: [finance.close] }]
       parameters:
         - name: fiscalYear
@@ -1220,7 +1212,7 @@ paths:
           required: true
           schema: { type: integer, minimum: 1, maximum: 12 }
       responses:
-        "204": { description: Closed }
+        "204": { description: 締めた }
         default: { $ref: "#/components/responses/Problem" }
 
 components:
@@ -1229,13 +1221,13 @@ components:
       type: openIdConnect
       openIdConnectUrl: http://localhost:8180/realms/awj/.well-known/openid-configuration
       description: |
-        Keycloak realm `awj`. Humans use Authorization Code + PKCE; the
-        transaction simulator uses Client Credentials. Scopes gate endpoints;
-        realm roles and the employee's territory assignment gate data.
+        Keycloak のレルム `awj`。人は Authorization Code + PKCE を、取引シミュレータは
+        Client Credentials を使用する。エンドポイントの利用はスコープで、データの参照範囲は
+        レルムロールと従業員の担当テリトリーで制限する。
 
   headers:
     ETag:
-      description: Quoted row version, e.g. "7"
+      description: '引用符で囲んだ行の版数 (例: "7")'
       schema: { type: string }
 
   parameters:
@@ -1252,7 +1244,7 @@ components:
     UpdatedSince:
       name: updatedSince
       in: query
-      description: Return rows with updatedAt >= this instant (incremental extraction watermark).
+      description: updatedAt がこの日時以降の行を返す (増分抽出のウォーターマーク)。
       schema: { type: string, format: date-time }
     Cursor:
       name: cursor
@@ -1275,12 +1267,12 @@ components:
 
   responses:
     Problem:
-      description: Error (RFC 9457)
+      description: エラー (RFC 9457)
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     SalesOrder:
-      description: Sales order
+      description: 受注
       headers: { ETag: { $ref: "#/components/headers/ETag" } }
       content:
         application/json:
@@ -1317,7 +1309,7 @@ components:
     Money:
       type: string
       pattern: '^-?[0-9]+(\.[0-9]{1,4})?$'
-      description: Decimal as string to avoid binary floating point loss.
+      description: 2 進浮動小数点数の誤差を避けるため、10 進数を文字列で表す。
 
     CustomerSegment:
       type: string
@@ -1361,7 +1353,7 @@ components:
         addresses:
           type: array
           minItems: 1
-          description: At least one `Billing` and one `Shipping` address; one address may be both.
+          description: "`Billing` と `Shipping` の住所がそれぞれ 1 件以上必要である。1 件の住所が両方を兼ねてもよい。"
           items: { $ref: "#/components/schemas/CustomerAddress" }
         contacts:
           type: [array, "null"]
@@ -1402,7 +1394,7 @@ components:
         - city
         - addressLine1
       properties:
-        addressCode: { type: string, description: Unique across all customers }
+        addressCode: { type: string, description: すべての得意先を通じて一意 }
         addressTypes:
           type: array
           minItems: 1
@@ -1417,7 +1409,7 @@ components:
 
     CustomerContact:
       type: object
-      description: PII
+      description: 個人情報 (PII)
       required: [contactType, lastName, firstName]
       properties:
         contactType:
@@ -1473,7 +1465,7 @@ components:
             sellEndDate:
               type: [string, "null"]
               format: date
-              description: Last day on sale
+              description: 販売の最終日
             discontinuedDate: { type: [string, "null"], format: date }
           required:
             - productNumber
@@ -1507,7 +1499,7 @@ components:
         subcategoryCode: { type: string }
         productModel:
           type: [object, "null"]
-          description: Created on first use. Colours and sizes of one model share it.
+          description: 最初に使用したときに作成する。同じモデルの色違いとサイズ違いで共有する。
           required: [productModelCode, name, nameEn]
           properties:
             productModelCode: { type: string }
@@ -1529,7 +1521,7 @@ components:
         size: { type: [string, "null"] }
         sizeUnitMeasureCode: { type: [string, "null"] }
         weightUnitMeasureCode:
-          { type: [string, "null"], description: Required with weight }
+          { type: [string, "null"], description: weight を指定する場合は必須 }
         weight:
           { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
         unitMeasureCode: { type: string }
@@ -1549,11 +1541,11 @@ components:
         effectiveDate:
           type: [string, "null"]
           format: date
-          description: Required with listPrice or standardCost
+          description: listPrice または standardCost を指定する場合は必須
         sellEndDate:
           type: [string, "null"]
           format: date
-          description: Last day on sale
+          description: 販売の最終日
         discontinuedDate: { type: [string, "null"], format: date }
 
     ProductPage:
@@ -1571,7 +1563,7 @@ components:
         endDate:
           type: [string, "null"]
           format: date
-          description: Last day this price is valid
+          description: この価格が有効な最終日
         unitPrice: { $ref: "#/components/schemas/Money" }
         currencyCode: { type: string }
       required: [productNumber, startDate, unitPrice, currencyCode]
@@ -1606,13 +1598,16 @@ components:
         specialOfferCode: { type: string }
         description: { type: string }
         discountPct:
-          { type: string, description: "Fraction, e.g. `0.05` for 5%" }
+          {
+            type: string,
+            description: "割引率を小数で指定する (例: 5% は `0.05`)",
+          }
         type:
           type: string
-          description: "e.g. Volume Discount, Discontinued Product, New Product"
-        category: { type: string, description: e.g. Reseller }
+          description: "例: Volume Discount, Discontinued Product, New Product"
+        category: { type: string, description: "例: Reseller" }
         startDate: { type: string, format: date }
-        endDate: { type: string, format: date, description: Last day }
+        endDate: { type: string, format: date, description: 最終日 }
         minQty: { type: [integer, "null"], minimum: 0 }
         maxQty: { type: [integer, "null"], minimum: 0 }
         productNumbers: { type: array, items: { type: string } }
@@ -1636,7 +1631,7 @@ components:
         toCurrencyCode: { type: string, enum: [JPY] }
         averageRate:
           type: string
-          description: "TTM (仲値); orders and invoices are converted at this rate"
+          description: TTM (仲値)。受注と請求書は、このレートで換算する
         endOfDayRate: { type: string }
 
     SalesTerritory:
@@ -1646,7 +1641,7 @@ components:
         name: { type: string }
         countryRegionCode:
           type: [string, "null"]
-          description: null when the territory spans several countries
+          description: テリトリーが複数の国にまたがる場合は null
         groupName: { type: string }
       required: [territoryCode, name, groupName]
 
@@ -1678,17 +1673,16 @@ components:
             employeeNumber: { type: string }
             lastName: { type: string }
             firstName: { type: string }
-            emailAddress: { type: [string, "null"], description: PII }
-            departmentName:
-              { type: [string, "null"], description: Current department }
+            emailAddress:
+              { type: [string, "null"], description: 個人情報 (PII) }
+            departmentName: { type: [string, "null"], description: 現在の部門 }
             jobTitle: { type: string }
             managerEmployeeNumber: { type: [string, "null"] }
             territoryCode:
               type: [string, "null"]
-              description: Current sales territory; sales persons only
+              description: 現在の販売テリトリー。営業担当者にだけ設定する
             hireDate: { type: string, format: date }
-            currentFlag:
-              { type: boolean, description: false after leaving the company }
+            currentFlag: { type: boolean, description: 退職後は false }
           required:
             - employeeNumber
             - lastName
@@ -1811,11 +1805,11 @@ components:
         orderDate:
           type: string
           format: date
-          description: Business date; may be in the past (backfill)
+          description: 業務日付。過去の日付も指定できる (バックフィル)
         dueDate:
           type: [string, "null"]
           format: date
-          description: "納期: when the customer wants the goods"
+          description: 納期。得意先が商品の受取を希望する日
         comment: { type: [string, "null"] }
         lines:
           type: array
@@ -1846,7 +1840,7 @@ components:
         unitPrice: { $ref: "#/components/schemas/Money" }
         specialOfferCode:
           type: string
-          description: NO_DISCOUNT when no offer applies or the price was negotiated
+          description: 該当する特売がない場合、または交渉で価格を決めた場合は NO_DISCOUNT
         unitPriceDiscount: { type: string }
         lineTotal: { $ref: "#/components/schemas/Money" }
         taxCategoryCode: { type: string }
@@ -1974,7 +1968,7 @@ components:
             deliveredAt: { type: [string, "null"], format: date-time }
             invoiceNumber:
               type: [string, "null"]
-              description: Set for customers billed per shipment
+              description: 都度請求の得意先の場合に設定する
           required:
             - shipmentNumber
             - salesOrderNumber
@@ -2103,7 +2097,7 @@ components:
           enum: [BANK_TRANSFER, ELECTRONIC_RECORD, CHECK, OFFSET]
         bankAccountCode: { type: string }
         bankStatementRef: { type: [string, "null"] }
-        payerName: { type: string, description: 振込名義 (half-width kana) }
+        payerName: { type: string, description: 振込名義 (半角カナ) }
         currencyCode: { type: string }
         amount: { $ref: "#/components/schemas/Money" }
 
@@ -2116,7 +2110,7 @@ components:
           type: string
           enum: [INVOICE, CREDIT_MEMO, BANK_FEE, WRITE_OFF, ON_ACCOUNT]
           description: >-
-            CREDIT_MEMO nets an issued credit memo (赤伝) against this payment: give the credit used as a positive appliedAmount; it is recorded with the credit memo's (negative) sign.
+            CREDIT_MEMO は、発行済みの赤伝をこの支払と相殺する。使用する金額は、正の appliedAmount で指定する。記録するときは、赤伝の符号 (負) を付ける。
         appliedAmount: { $ref: "#/components/schemas/Money" }
         appliedDate: { type: string, format: date }
         reversesApplicationId: { type: [integer, "null"] }
@@ -2158,7 +2152,8 @@ components:
                   - createdBy
             bankAccountCode: { type: string }
             bankStatementRef: { type: [string, "null"] }
-            unappliedAmount: { type: string, description: Cash not yet applied }
+            unappliedAmount:
+              { type: string, description: まだ消し込んでいない入金額 }
           required:
             - receiptNumber
             - receiptDate

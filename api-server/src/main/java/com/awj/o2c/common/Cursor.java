@@ -6,10 +6,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * Keyset cursor over (updated_at, business key). Stable across pages and usable as an
- * incremental-extraction watermark.
- */
+/** (updated_at, 業務キー) によるキーセット方式のカーソル。 ページをまたいでも順序が変わらず、増分抽出のウォーターマークとしても使用できる。 */
 public record Cursor(OffsetDateTime updatedAt, String key) {
 
   public String encode() {
@@ -30,10 +27,7 @@ public record Cursor(OffsetDateTime updatedAt, String key) {
     }
   }
 
-  /**
-   * Filter for updatedSince and the cursor; bind with {@link #params}. Padded: text blocks strip
-   * trailing blanks.
-   */
+  /** updatedSince とカーソルによる絞り込み条件。値は {@link #params} でバインドする。 テキストブロックは行末の空白を取り除くため、前後に空白を補っている。 */
   public static String where(String alias, String key) {
     String at = alias + ".updated_at";
     return " (CAST(:since AS timestamptz) IS NULL OR "

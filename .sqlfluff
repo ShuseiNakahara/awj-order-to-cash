@@ -2,12 +2,12 @@
 dialect = postgres
 templater = placeholder
 max_line_length = 120
-# RF04: names such as "name" follow AdventureWorks (ADR-0002)
+# RF04: name などの名前は AdventureWorks に従う (ADR-0002)
 exclude_rules = RF04
-# the default skips files over 20 kB without failing
+# 既定では、20 kB を超えるファイルを失敗とせずに読み飛ばす
 large_file_skip_byte_limit = 0
 
-# psql variables such as :'app_password' (values only stand in for them while linting)
+# :'app_password' などの psql 変数 (値は、検査の間だけ代わりに使用する)
 [sqlfluff:templater:placeholder]
 param_regex = :'(?P<param_name>\w+)'
 cdc_password = 'x'

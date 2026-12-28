@@ -3,7 +3,7 @@ package com.awj.o2c.common;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
-/** Decimal values travel as strings on the API to avoid binary floating point. */
+/** 2 進浮動小数点数の誤差を避けるため、API では 10 進数の値を文字列で受け渡す。 */
 public final class Money {
   private Money() {}
 
@@ -26,15 +26,12 @@ public final class Money {
     return v == null ? null : v.toPlainString();
   }
 
-  /** Rounds a transaction amount to the currency's minor unit (JPY: 0, USD: 2). */
+  /** 取引金額を、通貨の最小単位に丸める (JPY: 0 桁、USD: 2 桁)。 */
   public static BigDecimal round(BigDecimal v, int minorUnit) {
     return v.setScale(minorUnit, RoundingMode.HALF_UP);
   }
 
-  /**
-   * Consumption tax: computed once per tax rate per document and truncated (切り捨て) toward zero, as
-   * most Japanese companies configure it.
-   */
+  /** 消費税。1 枚の伝票につき税率ごとに 1 回だけ計算し、0 に向かって切り捨てる。 日本企業で多く採用されている設定である。 */
   public static BigDecimal tax(BigDecimal taxable, BigDecimal rate, int minorUnit) {
     return taxable.multiply(rate).setScale(minorUnit, RoundingMode.DOWN);
   }

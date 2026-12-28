@@ -1,7 +1,7 @@
-# Local stack: PostgreSQL (logical WAL) + Flyway + Keycloak + O2C API + Kafka + Debezium,
-# and the transaction simulator under the "sim" profile.
+# ローカル環境: PostgreSQL (論理 WAL)、Flyway、Keycloak、O2C API、Kafka、Debezium。
+# 取引シミュレータは "sim" プロファイルで起動する。
 #
-#   cp .env.example .env    # then set real secrets
+#   cp .env.example .env    # コピー後にシークレットを設定する
 #   docker compose up -d
 #   ./infra/debezium/register.sh
 #   docker compose --profile sim up -d simulator
@@ -45,7 +45,7 @@ services:
 
   cdc-setup:
     image: postgres:16
-    # not in parallel with db-bootstrap: concurrent GRANTs fail with "tuple concurrently updated"
+    # db-bootstrap と並行して実行しない。GRANT が競合すると "tuple concurrently updated" で失敗する
     depends_on: { db-bootstrap: { condition: service_completed_successfully } }
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD}
@@ -67,7 +67,7 @@ services:
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set in .env}
       READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:?set in .env}
     volumes: ["./db/roles:/roles:ro", "./db/seed:/seed:ro"]
-    # roles every time (idempotent); the organisation bootstrap only into an empty database
+    # ロールは毎回設定する (冪等)。組織の初期データは、空のデータベースにだけ登録する
     entrypoint:
       - "sh"
       - "-c"
@@ -77,7 +77,7 @@ services:
     image: quay.io/keycloak/keycloak:26.8
     command: ["start-dev", "--import-realm", "--http-port=8180"]
     environment:
-      # tokens always carry iss=http://localhost:8180/realms/awj, whichever network they were requested from
+      # どのネットワークから要求しても、トークンの iss は http://localhost:8180/realms/awj になる
       KC_HOSTNAME: http://localhost:8180
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
@@ -102,7 +102,7 @@ services:
       O2C_DB_USER: o2c_app
       O2C_DB_PASSWORD: ${APP_DB_PASSWORD}
       O2C_OIDC_ISSUER: http://localhost:8180/realms/awj
-      # keys are fetched inside the network; the issuer claim is still checked against O2C_OIDC_ISSUER
+      # 公開鍵は内部ネットワークから取得する。iss クレームは O2C_OIDC_ISSUER と照合する
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8180/realms/awj/protocol/openid-connect/certs
     ports: ["8080:8080", "8081:8081"]
 

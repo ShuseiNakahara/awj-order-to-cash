@@ -4,7 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 
-/** Audit columns, flattened into every resource representation. */
+/** 監査列。すべてのリソースの表現に、入れ子にせず展開する。 */
 public record Audit(
     OffsetDateTime createdAt,
     String createdBy,

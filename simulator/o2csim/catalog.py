@@ -1,8 +1,7 @@
-"""Product catalog in the style of AdventureWorks (MIT; see NOTICE.md).
+"""AdventureWorks にならった商品カタログ (MIT。NOTICE.md を参照)。
 
-A family is a product model; its colours × sizes are expanded into products. Prices are in
-JPY. Nutrition products carry the reduced tax rate (軽減税率 8%), which
-exercises per-rate tax summaries on invoices.
+ファミリーは商品モデルを表し、色とサイズの組み合わせごとに商品へ展開する。価格の単位は JPY である。
+栄養補助食品には軽減税率 (8%) を適用し、請求書の税率別集計が必要な取引を発生させる。
 """
 
 from __future__ import annotations
@@ -37,20 +36,20 @@ JA = {"Road": "ロード", "Mountain": "マウンテン", "Touring": "ツーリ�
 
 @dataclass(frozen=True)
 class Family:
-    code: str  # SKU stem, e.g. BK-R150
-    name_en: str  # e.g. Road-150
+    code: str  # SKU の先頭部分 (例: BK-R150)
+    name_en: str  # 例: Road-150
     name_ja: str
     subcategory: str
     product_line: (
         str | None
-    )  # AdventureWorks codes: R(oad), M(ountain), T(ouring), S(tandard)
+    )  # AdventureWorks のコード: R(oad), M(ountain), T(ouring), S(tandard)
     list_price: int
     colors: tuple[str, ...] = ()
     sizes: tuple[str, ...] = ()
     uom: str = "EA"
     tax: str = "STANDARD"
     weight_kg: float | None = None
-    demand: float = 1.0  # relative unit demand per SKU
+    demand: float = 1.0  # SKU ごとの相対的な需要
     cls: str | None = None  # H(igh), M(edium), L(ow)
     style: str | None = None  # W(omens), M(ens), U(niversal)
 
@@ -552,7 +551,7 @@ BASE_FAMILIES += [
     ),
 ]
 
-# Models introduced by the product launches the simulator runs twice a year.
+# シミュレータが年 2 回行う新商品の発売で追加するモデル。
 LAUNCH_POOL: list[Family] = [
     _bike("Road", 850, 138000, ["Black", "Blue"], ["48", "52", "56"], 0.9),
     _bike("Mountain", 600, 118000, ["Black", "Grey"], ["40", "44", "48"], 0.8),
@@ -608,7 +607,7 @@ LAUNCH_POOL: list[Family] = [
     ),
 ]
 
-# Which families each launch retires (sell end), by family code.
+# 発売ごとに販売を終了するファミリー (ファミリーのコードで指定)。
 RETIRE_ORDER = [
     "BK-R750",
     "BK-M500",
@@ -622,7 +621,7 @@ RETIRE_ORDER = [
 
 
 def _variant(f: Family, color: str | None, size: str | None) -> tuple[str, str, str]:
-    """Product number, Japanese name and English name of one color and size."""
+    """1 つの色とサイズの、商品番号、日本語名、英語名。"""
     sku = (
         f.code
         + (COLOR_CODE[color] if color is not None and len(f.colors) > 1 else "")
@@ -646,7 +645,7 @@ def _variant(f: Family, color: str | None, size: str | None) -> tuple[str, str, 
 
 
 def expand(f: Family) -> list[dict[str, Any]]:
-    """Family → product payloads (without dates), as POST /products wants them."""
+    """ファミリーを、POST /products に渡す商品のデータ (日付を除く) に展開する。"""
     combos = [(c, s) for c in (f.colors or (None,)) for s in (f.sizes or (None,))]
     out = []
     for color, size in combos:
@@ -686,7 +685,7 @@ def standard_cost(rng: random.Random, list_price: int) -> int:
     return int(list_price * rng.uniform(0.42, 0.58) // 10 * 10)
 
 
-# Price list factors against list price (掛率). PL-US-DIST is converted to USD.
+# 定価に対する価格表の掛率。PL-US-DIST は USD に換算する。
 PRICE_LIST_FACTOR = {
     "PL-JP-DEALER": 0.68,
     "PL-JP-MASS": 0.60,

@@ -76,12 +76,11 @@ public class BillingService {
     this.outbox = outbox;
   }
 
-  // ------------------------------------------------------------ billing run
+  // --------------------------------------------------------- 請求処理の実行
 
   /**
-   * 締め処理 for every customer whose payment term closes on {@code closingDate} (closing day 31 =
-   * month end). Runs synchronously in one transaction in this version; the API still answers 202 so
-   * clients are ready for async runs.
+   * 支払条件の締日が {@code closingDate} にあたる、すべての得意先の締め処理 (締日 31 は月末を表す)。 この版では 1 つのトランザクションで同期的に実行する。
+   * 非同期での実行に変わってもクライアントが対応できるように、API は 202 を返す。
    */
   public BillingRun run(LocalDate closingDate) {
     jdbc.sql("SELECT pg_advisory_xact_lock(hashtext('billing.billing_run'))").query().singleValue();
@@ -233,7 +232,7 @@ public class BillingService {
         .orElseThrow(() -> ApiException.notFound("Billing run", runNumber));
   }
 
-  // --------------------------------------------------------------- invoices
+  // ----------------------------------------------------------------- 請求書
 
   private record Head(long id, Invoice invoice) {}
 

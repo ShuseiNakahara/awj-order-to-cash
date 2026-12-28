@@ -1,10 +1,9 @@
-"""Japanese business calendar (approximation good enough for simulation).
+"""日本の営業日カレンダー (シミュレーションに十分な精度の近似)。
 
-National holidays follow the Act on National Holidays as amended in 2018
-(Emperor's Birthday on 2/23, Sports Day in October). Equinox days use the
-standard astronomical approximation, valid for 1980-2099. Company holidays
-(年末年始 12/29-1/3, お盆 8/13-8/16) are added on top: the company is closed
-but customers ordering online and EDI senders are not.
+国民の祝日は、2018年に改正された祝日法に従う (天皇誕生日は2月23日、スポーツの日は10月)。
+春分の日と秋分の日は、1980〜2099年に有効な標準の天文計算の近似式で求める。
+このほかに会社の休日 (年末年始 12月29日〜1月3日、お盆 8月13日〜16日) を加える。
+会社は休業するが、オンラインで注文する得意先と EDI の送信元は休業しない。
 """
 
 from __future__ import annotations
@@ -48,12 +47,12 @@ def national_holidays(year: int) -> frozenset[date]:
         date(year, 3, _vernal_equinox(year)),
         date(year, 9, _autumnal_equinox(year)),
     }
-    # 国民の休日: a weekday sandwiched between two holidays (happens in September)
+    # 国民の休日: 2 つの祝日に挟まれた平日 (9月に発生する)
     for d in sorted(days):
         mid = d + timedelta(days=1)
         if mid not in days and d + timedelta(days=2) in days and mid.weekday() != 6:
             days.add(mid)
-    # 振替休日: a holiday on Sunday moves to the next day that is not a holiday
+    # 振替休日: 日曜日にあたる祝日は、その後の祝日でない最初の日に振り替える
     for d in sorted(days):
         if d.weekday() == 6:
             sub = d + timedelta(days=1)
@@ -80,7 +79,7 @@ def is_business_day(d: date) -> bool:
 
 
 def is_bank_business_day(d: date) -> bool:
-    """Banks close on weekends, national holidays and 12/31-1/3, but not for お盆."""
+    """銀行は土日、国民の祝日、12月31日〜1月3日に休業し、お盆には休業しない。"""
     return (
         d.weekday() < 5
         and d not in national_holidays(d.year)

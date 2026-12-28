@@ -1,10 +1,9 @@
 -- =============================================================================
--- Organisation bootstrap: data that in a real company comes from HR / the
--- product management department rather than from O2C users. Loaded once by
--- SQL after migrations. Customers, products, prices, special offers and
--- currency rates are created by the simulator through the API (API-first).
--- Product taxonomy = AdventureWorks Production.ProductCategory /
--- ProductSubcategory (all 37 subcategories) + NUTRITION (reduced tax rate).
+-- 組織の初期データ。実際の企業では、O2C の利用者ではなく、人事部門や商品管理部門が管理する。
+-- マイグレーションの後に、SQL で一度だけ登録する。
+-- 得意先、商品、価格、特売、為替レートは、シミュレータが API を通じて作成する (API ファースト)。
+-- 商品分類は、AdventureWorks の Production.ProductCategory / ProductSubcategory
+-- (全 37 サブカテゴリー) に NUTRITION (軽減税率) を加えたものである。
 -- =============================================================================
 BEGIN;
 SELECT set_config('app.principal', 'bootstrap', TRUE);
@@ -82,7 +81,7 @@ INNER JOIN sales.sales_territory AS t ON v.terr = t.territory_code;
 INSERT INTO human_resources.department (name, group_name) VALUES
     ('営業本部', '営業'), ('東日本営業部', '営業'), ('中部営業部', '営業'), ('西日本営業部', '営業'), ('海外営業部', '営業');
 
--- business entity -> person -> email address -> employee -> department -> sales person
+-- ビジネスエンティティ -> 人 -> メールアドレス -> 従業員 -> 部門 -> 営業担当者
 DO $$
 DECLARE
     r    record;

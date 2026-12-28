@@ -237,7 +237,7 @@ pre-commit run --all-files
 pre-commit run betterleaks-history --hook-stage manual --all-files
 ```
 
-対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に、セキュリティの検査は [ADR-0005](docs/decisions/0005-choose-security-scanners.md) に、循環的複雑度の上限は [ADR-0006](docs/decisions/0006-limit-cyclomatic-complexity-with-lizard.md) に記載しています。
+対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に、セキュリティの検査は [ADR-0005](docs/decisions/0005-choose-security-scanners.md) に、循環的複雑度の上限は [ADR-0006](docs/decisions/0006-limit-cyclomatic-complexity-with-lizard.md) に記載しています。コードコメントやエラーメッセージなどに使用する言語は、[ADR-0007](docs/decisions/0007-write-explanations-in-japanese.md) で定めています。
 
 ## ディレクトリ構成
 

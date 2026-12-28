@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/currency-rates")
 public class CurrencyRateController {
 
-  /** averageRate holds the TTM (仲値), which orders and invoices are converted at. */
+  /** averageRate は TTM (仲値) であり、受注と請求書の換算に使用する。 */
   public record CurrencyRate(
       @NotNull LocalDate currencyRateDate,
       @NotBlank String fromCurrencyCode,

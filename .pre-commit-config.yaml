@@ -1,25 +1,25 @@
-# Checks that run before every commit and in CI. Set up once per clone: pre-commit install
-# Tools and rules: docs/decisions/0004-choose-linters-and-formatters.md
-#                  docs/decisions/0005-choose-security-scanners.md
-#                  docs/decisions/0006-limit-cyclomatic-complexity-with-lizard.md
+# コミットの前と CI で実行する検査。クローンごとに一度だけ設定する: pre-commit install
+# ツールとルール: docs/decisions/0004-choose-linters-and-formatters.md
+#                 docs/decisions/0005-choose-security-scanners.md
+#                 docs/decisions/0006-limit-cyclomatic-complexity-with-lizard.md
 default_language_version:
   node: 24.24.0
 repos:
-  # Secrets (settings: .betterleaks.toml)
+  # シークレット (設定: .betterleaks.toml)
   - repo: https://github.com/betterleaks/betterleaks
     rev: v2.0.3
     hooks:
-      # Reads only the staged diff, so it finds nothing in CI
+      # ステージされた差分だけを読み取るため、CI では何も検出しない
       - id: betterleaks
         args: [--config, .betterleaks.toml]
-      # CI: pre-commit run betterleaks-history --hook-stage manual
+      # CI での実行: pre-commit run betterleaks-history --hook-stage manual
       - id: betterleaks
         alias: betterleaks-history
         name: Detect hardcoded secrets in the full history
         entry: betterleaks git --include=merges --redact --config .betterleaks.toml
         stages: [manual]
 
-  # Python (settings: simulator/pyproject.toml)
+  # Python (設定: simulator/pyproject.toml)
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.8
     hooks:
@@ -34,7 +34,7 @@ repos:
       - id: ty
         args: [--isolated, --project, simulator]
 
-  # Java (settings: api-server/pom.xml). Without -q: Maven would hide the Error Prone findings.
+  # Java (設定: api-server/pom.xml)。-q を付けると Error Prone の検出結果が表示されないため、付けない。
   - repo: local
     hooks:
       - id: spotless
@@ -50,13 +50,13 @@ repos:
         files: ^api-server/(src/.*\.java|pom\.xml)$
         pass_filenames: false
 
-  # SQL (settings: .sqlfluff)
+  # SQL (設定: .sqlfluff)
   - repo: https://github.com/sqlfluff/sqlfluff
     rev: 4.6.1
     hooks:
       - id: sqlfluff-fix
 
-  # Cyclomatic complexity of Java, Python, JavaScript and PL/pgSQL functions
+  # Java、Python、JavaScript、PL/pgSQL の関数の循環的複雑度
   - repo: local
     hooks:
       - id: lizard
@@ -66,7 +66,7 @@ repos:
         entry: lizard --warnings_only --CCN 15
         types_or: [java, python, javascript, sql]
 
-  # Shell (settings: .shellcheckrc, .editorconfig)
+  # シェル (設定: .shellcheckrc, .editorconfig)
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.12.0.1
     hooks:
@@ -76,14 +76,14 @@ repos:
     hooks:
       - id: shfmt
 
-  # Dockerfile. The upstream hook uses the latest image, so the entry pins the version.
+  # Dockerfile。配布元のフックは latest イメージを使用するため、entry で版を固定する。
   - repo: https://github.com/hadolint/hadolint
     rev: v2.17.0
     hooks:
       - id: hadolint-docker
         entry: ghcr.io/hadolint/hadolint:v2.17.0 hadolint
 
-  # YAML, JSON, Markdown and JavaScript
+  # YAML、JSON、Markdown、JavaScript
   - repo: https://github.com/rbubley/mirrors-prettier
     rev: v3.10.3
     hooks:
@@ -97,7 +97,7 @@ repos:
       - id: tombi-format
       - id: tombi-lint
 
-  # OpenAPI (settings: redocly.yaml)
+  # OpenAPI (設定: redocly.yaml)
   - repo: local
     hooks:
       - id: redocly
@@ -118,7 +118,7 @@ repos:
     hooks:
       - id: zizmor
 
-  # Markdown (settings: .markdownlint-cli2.yaml, .textlintrc.json)
+  # Markdown (設定: .markdownlint-cli2.yaml, .textlintrc.json)
   - repo: https://github.com/DavidAnson/markdownlint-cli2
     rev: v0.25.0
     hooks:
@@ -133,7 +133,7 @@ repos:
           - textlint-rule-preset-ja-technical-writing@12.1.0
         entry: textlint
         types: [markdown]
-        # English text, and templates made of placeholders
+        # 英語の文書と、プレースホルダーで構成されたテンプレート
         exclude: ^(NOTICE\.md|docs/decisions/adr-template.*)$
       - id: mermaid
         name: Mermaid syntax

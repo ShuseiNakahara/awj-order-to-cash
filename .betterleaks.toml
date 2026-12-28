@@ -1,8 +1,8 @@
-# Betterleaks settings, passed with --config by the pre-commit hook and the CI history scan
-# Decision: docs/decisions/0005-choose-security-scanners.md
+# Betterleaks の設定。pre-commit フックと、CI の履歴検査が --config で指定する
+# 決定の記録: docs/decisions/0005-choose-security-scanners.md
 
-# A finding is discarded when the expression is true. The files themselves are not excluded,
-# so a real password in them is still reported.
+# 式が真になる検出結果は破棄する。ファイル自体は除外しないため、
+# 本物のパスワードが含まれていれば検出される。
 filter = '''
 // placeholders in .env.example and scripts/test-db.sh (-dev-only is the ${VAR:-dev-only} default)
 finding["secret"] in ["change-me", "-dev-only"]

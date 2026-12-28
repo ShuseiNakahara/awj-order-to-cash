@@ -3,9 +3,7 @@ package com.awj.o2c;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/**
- * Collects every HTTP exchange made by integration tests so the contract test can validate them.
- */
+/** 契約テストで検証できるように、統合テストのすべての HTTP 通信を記録する。 */
 public final class ContractRecorder {
   public record Exchange(String method, String path, IntegrationTestBase.Res res) {}
 
