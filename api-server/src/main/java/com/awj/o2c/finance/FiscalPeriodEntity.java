@@ -21,7 +21,7 @@ public class FiscalPeriodEntity extends AuditedEntity {
   String status;
   OffsetDateTime closedAt;
 
-  boolean isOpen() {
+  public boolean isOpen() {
     return status.equals("OPEN");
   }
 }

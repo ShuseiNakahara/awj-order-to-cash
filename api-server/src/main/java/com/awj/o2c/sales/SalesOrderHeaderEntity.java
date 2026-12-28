@@ -103,4 +103,13 @@ public class SalesOrderHeaderEntity extends AuditedEntity {
   public AddressEntity shipToAddress() {
     return shipToAddress;
   }
+
+  /** 受注を出荷できる状態であるか。 */
+  public boolean isShippable() {
+    return status.equals("CONFIRMED") || status.equals("PARTIALLY_SHIPPED");
+  }
+
+  public void shipped(boolean completely) {
+    status = completely ? "SHIPPED" : "PARTIALLY_SHIPPED";
+  }
 }

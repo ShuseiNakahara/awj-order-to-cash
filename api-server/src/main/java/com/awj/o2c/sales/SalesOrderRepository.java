@@ -31,6 +31,10 @@ public interface SalesOrderRepository extends Repository<SalesOrderHeaderEntity,
       """)
   List<SalesOrderDetailEntity> findLines(Collection<Long> salesOrderIds);
 
+  @Query(
+      "from SalesOrderDetailEntity l where l.salesOrder.id = :salesOrderId and l.lineNumber = :lineNumber")
+  Optional<SalesOrderDetailEntity> findLine(long salesOrderId, int lineNumber);
+
   /** 指定日の消費税率。 */
   @Query(
       """

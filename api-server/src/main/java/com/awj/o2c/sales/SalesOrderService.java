@@ -1,6 +1,7 @@
 package com.awj.o2c.sales;
 
 import com.awj.o2c.common.*;
+import com.awj.o2c.fulfillment.ShipmentRepository;
 import com.awj.o2c.person.AddressEntity;
 import com.awj.o2c.person.ContactPointRepository;
 import com.awj.o2c.production.LocationEntity;
@@ -94,6 +95,7 @@ public class SalesOrderService {
   private final JdbcClient jdbc;
   private final EntityManager em;
   private final SalesOrderRepository orders;
+  private final ShipmentRepository shipments;
   private final PriceListItemRepository prices;
   private final SpecialOfferRepository specialOffers;
   private final ContactPointRepository contactPoints;
@@ -106,6 +108,7 @@ public class SalesOrderService {
       JdbcClient jdbc,
       EntityManager em,
       SalesOrderRepository orders,
+      ShipmentRepository shipments,
       PriceListItemRepository prices,
       SpecialOfferRepository specialOffers,
       ContactPointRepository contactPoints,
@@ -116,6 +119,7 @@ public class SalesOrderService {
     this.jdbc = jdbc;
     this.em = em;
     this.orders = orders;
+    this.shipments = shipments;
     this.prices = prices;
     this.specialOffers = specialOffers;
     this.contactPoints = contactPoints;
@@ -506,13 +510,7 @@ public class SalesOrderService {
         throw ApiException.invalidState(
             "Only DRAFT, CREDIT_HOLD or CONFIRMED orders can be cancelled");
       }
-      jdbc.sql(
-              """
-              UPDATE fulfillment.shipment_header SET status = 'CANCELLED'
-              WHERE sales_order_id = :id AND status IN ('PLANNED', 'PICKED')
-              """)
-          .param("id", o.id)
-          .update();
+      shipments.cancelOpen(o.id);
       orders.cancelLines(o.id);
       o.status = "CANCELLED";
       o.cancelReasonCode = reasonCode;

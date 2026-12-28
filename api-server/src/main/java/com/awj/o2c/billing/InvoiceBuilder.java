@@ -1,6 +1,7 @@
 package com.awj.o2c.billing;
 
 import com.awj.o2c.common.*;
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -14,12 +15,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class InvoiceBuilder {
   private final JdbcClient jdbc;
+  private final EntityManager em;
   private final Outbox outbox;
   private final Refs refs;
 
-  public InvoiceBuilder(JdbcClient jdbc, Outbox outbox, Refs refs) {
+  public InvoiceBuilder(JdbcClient jdbc, EntityManager em, Outbox outbox, Refs refs) {
     this.refs = refs;
     this.jdbc = jdbc;
+    this.em = em;
     this.outbox = outbox;
   }
 
@@ -81,6 +84,8 @@ public class InvoiceBuilder {
       List<Long> shipmentLineIds,
       List<Long> returnLineIds,
       Long salesReturnId) {
+    // 以下の SQL が、出荷と返品の未反映の変更を読めるようにする
+    em.flush();
     CustomerCtx c = customer(customerId);
     int minor = BusinessCalendar.minorUnit(c.currency());
     long billTo =

@@ -70,4 +70,14 @@ public class SalesOrderDetailEntity extends AuditedEntity {
   public ProductEntity product() {
     return product;
   }
+
+  /** 受注残の数量。 */
+  public BigDecimal openQty() {
+    return orderQty.subtract(shippedQty).subtract(cancelledQty);
+  }
+
+  public void ship(BigDecimal quantity) {
+    shippedQty = shippedQty.add(quantity);
+    lineStatus = openQty().signum() <= 0 ? "SHIPPED" : "PARTIALLY_SHIPPED";
+  }
 }

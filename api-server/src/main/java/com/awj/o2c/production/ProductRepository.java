@@ -38,4 +38,12 @@ public interface ProductRepository extends Repository<ProductEntity, Long> {
       BigDecimal standardCost,
       LocalDate sellEndDate,
       LocalDate discontinuedDate);
+
+  /** 指定日の標準原価。 */
+  @Query(
+      """
+      select h.standardCost from ProductCostHistoryEntity h
+      where h.product.id = :productId and h.startDate <= :date and (h.endDate is null or h.endDate >= :date)
+      """)
+  Optional<BigDecimal> findStandardCost(long productId, LocalDate date);
 }

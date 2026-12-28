@@ -1,6 +1,7 @@
 package com.awj.o2c.finance;
 
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -22,4 +23,11 @@ public interface FiscalPeriodRepository
       where p.fiscalYear = :fiscalYear and p.fiscalPeriod = :fiscalPeriod
       """)
   void close(int fiscalYear, int fiscalPeriod);
+
+  @Query("from FiscalPeriodEntity p where :date between p.startDate and p.endDate")
+  Optional<FiscalPeriodEntity> findByDate(LocalDate date);
+
+  @Query(
+      "select min(p.startDate) from FiscalPeriodEntity p where p.status = 'OPEN' and p.startDate > :date")
+  Optional<LocalDate> findNextOpenDate(LocalDate date);
 }
