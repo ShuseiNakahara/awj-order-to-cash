@@ -1,20 +1,20 @@
 package com.awj.o2c.common;
 
+import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
 import java.util.Map;
 import org.slf4j.MDC;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 /** 呼び出し元のトランザクションで、ドメインイベントを integration.outbox_event に書き込む。 */
 @Component
 public class Outbox {
-  private final JdbcClient jdbc;
+  private final EntityManager em;
   private final ObjectMapper mapper;
 
-  public Outbox(JdbcClient jdbc, ObjectMapper mapper) {
-    this.jdbc = jdbc;
+  public Outbox(EntityManager em, ObjectMapper mapper) {
+    this.em = em;
     this.mapper = mapper;
   }
 
@@ -24,20 +24,15 @@ public class Outbox {
       String eventType,
       LocalDate businessDate,
       Object payload) {
-    jdbc.sql(
-            """
-            INSERT INTO integration.outbox_event
-                (aggregate_type, aggregate_id, event_type, event_version, business_date, principal, trace_id, payload)
-            VALUES (:type, :id, :event, 1, :bd, :principal, :trace, CAST(:payload AS jsonb))
-            """)
-        .param("type", aggregateType)
-        .param("id", aggregateId)
-        .param("event", eventType)
-        .param("bd", businessDate)
-        .param("principal", CurrentPrincipal.get().name())
-        .param("trace", MDC.get("traceId"))
-        .param("payload", mapper.writeValueAsString(payload))
-        .update();
+    OutboxEventEntity e = new OutboxEventEntity();
+    e.aggregateType = aggregateType;
+    e.aggregateId = aggregateId;
+    e.eventType = eventType;
+    e.businessDate = businessDate;
+    e.principal = CurrentPrincipal.get().name();
+    e.traceId = MDC.get("traceId");
+    e.payload = mapper.writeValueAsString(payload);
+    em.persist(e);
   }
 
   public static Map<String, Object> payload(Object... kv) {

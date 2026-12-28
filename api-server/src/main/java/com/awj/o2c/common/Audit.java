@@ -1,16 +1,19 @@
 package com.awj.o2c.common;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Embeddable;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 
-/** 監査列。すべてのリソースの表現に、入れ子にせず展開する。 */
+/** 監査列。値はデータベースのトリガーだけが設定する。すべてのリソースの表現に、入れ子にせず展開する。 */
+@Embeddable
 public record Audit(
-    OffsetDateTime createdAt,
-    String createdBy,
-    OffsetDateTime updatedAt,
-    String updatedBy,
-    int rowVersion) {
+    @Column(insertable = false, updatable = false) OffsetDateTime createdAt,
+    @Column(insertable = false, updatable = false) String createdBy,
+    @Column(insertable = false, updatable = false) OffsetDateTime updatedAt,
+    @Column(insertable = false, updatable = false) String updatedBy,
+    @Column(insertable = false, updatable = false) int rowVersion) {
 
   public static final String COLUMNS =
       "created_at, created_by, updated_at, updated_by, row_version";

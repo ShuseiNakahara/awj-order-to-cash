@@ -8,6 +8,13 @@ spring:
     hikari:
       maximum-pool-size: ${O2C_DB_POOL_SIZE:10}
       connection-init-sql: SET TIME ZONE 'UTC'
+  jpa:
+    open-in-view: false # トランザクションの範囲を Tx に限定する
+    hibernate:
+      ddl-auto: none # スキーマは Flyway だけが変更する
+    properties:
+      hibernate:
+        default_batch_fetch_size: 1000 # 一覧の最大件数。関連を行ごとに問い合わせない
   security:
     oauth2:
       resourceserver:

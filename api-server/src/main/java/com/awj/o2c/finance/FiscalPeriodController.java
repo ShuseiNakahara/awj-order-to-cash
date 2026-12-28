@@ -15,11 +15,14 @@ public class FiscalPeriodController {
       int fiscalYear, int fiscalPeriod, LocalDate startDate, LocalDate endDate, String status) {}
 
   private final JdbcClient jdbc;
+  private final FiscalPeriodRepository periods;
   private final Tx tx;
   private final Outbox outbox;
 
-  public FiscalPeriodController(JdbcClient jdbc, Tx tx, Outbox outbox) {
+  public FiscalPeriodController(
+      JdbcClient jdbc, FiscalPeriodRepository periods, Tx tx, Outbox outbox) {
     this.jdbc = jdbc;
+    this.periods = periods;
     this.tx = tx;
     this.outbox = outbox;
   }
@@ -52,27 +55,13 @@ public class FiscalPeriodController {
       "hasAuthority('SCOPE_finance.close') and hasAnyRole('finance.controller','o2c.admin')")
   public ResponseEntity<Void> close(@PathVariable int fiscalYear, @PathVariable int fiscalPeriod) {
     tx.run(() -> {
-      String status =
-          jdbc.sql(
-                  """
-                  SELECT status FROM finance.fiscal_period WHERE fiscal_year = :fy AND fiscal_period = :fp FOR UPDATE
-                  """)
-              .param("fy", fiscalYear)
-              .param("fp", fiscalPeriod)
-              .query(String.class)
-              .optional()
+      FiscalPeriodEntity period =
+          periods
+              .findForUpdateByFiscalYearAndFiscalPeriod(fiscalYear, fiscalPeriod)
               .orElseThrow(
                   () -> ApiException.notFound("Fiscal period", fiscalYear + "/" + fiscalPeriod));
-      if (status.equals("CLOSED"))
-        throw ApiException.invalidState("Fiscal period is already closed");
-      jdbc.sql(
-              """
-              UPDATE finance.fiscal_period SET status = 'CLOSED', closed_at = clock_timestamp()
-              WHERE fiscal_year = :fy AND fiscal_period = :fp
-              """)
-          .param("fy", fiscalYear)
-          .param("fp", fiscalPeriod)
-          .update();
+      if (!period.isOpen()) throw ApiException.invalidState("Fiscal period is already closed");
+      periods.close(fiscalYear, fiscalPeriod);
       outbox.publish(
           "FiscalPeriod",
           fiscalYear + "-" + fiscalPeriod,
