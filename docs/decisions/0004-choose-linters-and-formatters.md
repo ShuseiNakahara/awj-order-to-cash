@@ -68,7 +68,7 @@ date: 2026-12-25
 ### 対象外
 
 - Properties と dotenv: 合計 18 行であり、検査の効果が小さい
-- Java に埋め込まれた SQL: ORM への書き換えなどの改善を別途予定している
+- Java に埋め込まれた SQL: [ADR-0009](0009-use-jpa-for-data-access.md) で大部分を JPA に置き換えた。残る SQL は少数である
 
 ### 影響
 
