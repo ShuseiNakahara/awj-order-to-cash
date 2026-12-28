@@ -1,8 +1,8 @@
-// Parses the Mermaid diagrams in the given Markdown files.
+// 指定された Markdown ファイルの Mermaid 図を構文解析する。
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-// pre-commit installs mermaid outside the repository, where only require() finds it
+// pre-commit は mermaid をリポジトリの外にインストールするため、require() でしか参照できない
 const require = createRequire(import.meta.url);
 const { default: mermaid } = await import(require.resolve("mermaid"));
 

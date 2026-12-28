@@ -1,1 +1,1 @@
-"""AWJ order-to-cash transaction simulator."""
+"""AWJ の受注から入金までの取引シミュレータ。"""

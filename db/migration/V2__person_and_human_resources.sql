@@ -1,18 +1,18 @@
 -- =============================================================================
--- V2: AdventureWorks Person and HumanResources
+-- V2: AdventureWorks の Person と HumanResources
 --
--- A business entity is anything with addresses and contacts: a store or a
--- person. person.person and sales.store share its key; an employee is a
--- person, a sales person is an employee.
+-- ビジネスエンティティは、住所と連絡先を持つもの、つまり店舗または人である。
+-- person.person と sales.store は、そのキーを共有する。
+-- 従業員は人の一種であり、営業担当者は従業員の一種である。
 --
--- Business keys (address_code, employee_number ...) are additions: surrogate
--- keys change when an environment is rebuilt, business keys do not.
--- History tables (start_date / end_date) include the end date, as in
--- AdventureWorks; NULL = open.
+-- 業務キー (address_code、employee_number など) は、AdventureWorks にない追加の列である。
+-- サロゲートキーは環境を再構築すると変わるが、業務キーは変わらない。
+-- 履歴テーブルの期間 (start_date / end_date) は、AdventureWorks と同じく終了日を含む。
+-- NULL は、終了日が決まっていないことを表す。
 -- =============================================================================
 SELECT set_config('app.principal', 'migration', TRUE);
 
--- --------------------------------------------------------------- geography
+-- -------------------------------------------------------------------- 地域
 CREATE TABLE person.country_region (
     country_region_code char(2) PRIMARY KEY,   -- ISO 3166-1 alpha-2
     name text NOT NULL UNIQUE,
@@ -22,17 +22,17 @@ SELECT public.add_audit('person.country_region');
 
 CREATE TABLE person.state_province (
     state_province_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    state_province_code text NOT NULL,         -- JIS X 0401 for JP, ISO 3166-2 suffix otherwise
+    state_province_code text NOT NULL,         -- JP は JIS X 0401、それ以外は ISO 3166-2 の後半部分
     country_region_code char(2) NOT NULL REFERENCES person.country_region,
     name text NOT NULL,
     name_en text NOT NULL,
-    area_name text,                     -- 地方区分 (関東, 近畿 ...), a natural hierarchy level
-    territory_id bigint NOT NULL,         -- sales territory; FK added in V4
+    area_name text,                     -- 地方区分 (関東、近畿など)。自然な階層の 1 つである
+    territory_id bigint NOT NULL,         -- 販売テリトリー。外部キーは V4 で追加する
     UNIQUE (country_region_code, state_province_code)
 );
 SELECT public.add_audit('person.state_province');
 
--- ----------------------------------------------------------------- parties
+-- ------------------------------------------------------------------ 関係者
 CREATE TABLE person.business_entity (
     business_entity_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY
 );
@@ -40,7 +40,7 @@ SELECT public.add_audit('person.business_entity');
 
 CREATE TABLE person.person (
     business_entity_id bigint PRIMARY KEY REFERENCES person.business_entity,
-    person_type char(2) NOT NULL CHECK (person_type IN ('SC', 'EM', 'SP')),  -- store contact / employee / sales person
+    person_type char(2) NOT NULL CHECK (person_type IN ('SC', 'EM', 'SP')),  -- 店舗の連絡先 / 従業員 / 営業担当者
     last_name text NOT NULL,
     first_name text NOT NULL,
     last_name_kana text,
@@ -76,7 +76,7 @@ CREATE TABLE person.contact_type (
 );
 SELECT public.add_audit('person.contact_type');
 
--- Who to talk to at a store.
+-- 店舗の担当者。
 CREATE TABLE person.business_entity_contact (
     business_entity_id bigint NOT NULL REFERENCES person.business_entity,
     person_id bigint NOT NULL REFERENCES person.person,
@@ -85,16 +85,16 @@ CREATE TABLE person.business_entity_contact (
 );
 SELECT public.add_audit('person.business_entity_contact');
 
--- --------------------------------------------------------------- addresses
+-- -------------------------------------------------------------------- 住所
 CREATE TABLE person.address (
     address_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     address_code text NOT NULL UNIQUE,
-    address_name text NOT NULL,            -- 宛名 (本社経理部, 物流センター ...)
+    address_name text NOT NULL,            -- 宛名 (本社経理部、物流センターなど)
     address_line1 text NOT NULL,
     address_line2 text,
     city text NOT NULL,
     state_province_id bigint NOT NULL REFERENCES person.state_province,
-    postal_code text                      -- NULL for some overseas addresses
+    postal_code text                      -- 海外の一部の住所では NULL
 );
 SELECT public.add_audit('person.address');
 
@@ -104,7 +104,7 @@ CREATE TABLE person.address_type (
 );
 SELECT public.add_audit('person.address_type');
 
--- One address may serve several purposes: one row per purpose.
+-- 1 つの住所を複数の用途に使用できる。用途ごとに 1 行とする。
 CREATE TABLE person.business_entity_address (
     business_entity_id bigint NOT NULL REFERENCES person.business_entity,
     address_id bigint NOT NULL REFERENCES person.address,
@@ -113,16 +113,16 @@ CREATE TABLE person.business_entity_address (
 );
 SELECT public.add_audit('person.business_entity_address');
 
-COMMENT ON TABLE person.person IS 'PII. Mask or tokenise downstream.';
-COMMENT ON TABLE person.email_address IS 'PII. Mask or tokenise downstream.';
-COMMENT ON TABLE person.person_phone IS 'PII. Mask or tokenise downstream.';
+COMMENT ON TABLE person.person IS '個人情報 (PII)。下流ではマスキングまたはトークン化する。';
+COMMENT ON TABLE person.email_address IS '個人情報 (PII)。下流ではマスキングまたはトークン化する。';
+COMMENT ON TABLE person.person_phone IS '個人情報 (PII)。下流ではマスキングまたはトークン化する。';
 
--- --------------------------------------------------------- human resources
+-- -------------------------------------------------------------------- 人事
 CREATE TABLE human_resources.employee (
     business_entity_id bigint PRIMARY KEY REFERENCES person.person,
     employee_number text NOT NULL UNIQUE,
-    login_id text UNIQUE,             -- OIDC "sub" claim; NULL until the IdP user is linked
-    manager_id bigint REFERENCES human_resources.employee,   -- AW: OrganizationNode (hierarchyid)
+    login_id text UNIQUE,             -- OIDC の "sub" クレーム。IdP のユーザーと対応付けるまでは NULL
+    manager_id bigint REFERENCES human_resources.employee,   -- AW では OrganizationNode (hierarchyid)
     job_title text NOT NULL,
     hire_date date NOT NULL,
     current_flag boolean NOT NULL DEFAULT TRUE
@@ -146,7 +146,7 @@ CREATE TABLE human_resources.employee_department_history (
 );
 SELECT public.add_audit('human_resources.employee_department_history');
 
--- ============================================================== fixed values
+-- ==================================================================== 固定値
 INSERT INTO person.country_region (country_region_code, name, name_en) VALUES
     ('JP', '日本', 'Japan'), ('US', 'アメリカ合衆国', 'United States'),
     ('CN', '中国', 'China'), ('TW', '台湾', 'Taiwan'), ('KR', '韓国', 'Republic of Korea'),

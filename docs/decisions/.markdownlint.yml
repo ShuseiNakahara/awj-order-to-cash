@@ -1,19 +1,19 @@
 default: true
 
-# Allow arbitrary line length
+# 行の長さを制限しない
 #
-# Reason: We apply the one-sentence-per-line rule. A sentence may get longer than 80 characters, especially if links are contained.
+# 理由: 1 文を 1 行で記述する規則を採用している。リンクを含む場合などに、1 文が 80 文字を超えることがある。
 #
-# Details: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md#md013---line-length
+# 詳細: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md#md013---line-length
 MD013: false
 
-# Allow duplicate headings
+# 見出しの重複を許可する
 #
-# Reasons:
+# 理由:
 #
-# - The chosen option is considerably often used as title of the ADR (e.g., ADR-0015). Thus, that title repeats.
-# - We use "Examples" multiple times (e.g., ADR-0010).
-# - Markdown lint should support the user and not annoy them.
+# - 採用した選択肢を ADR の題名にすることが多く (例: ADR-0015)、題名と同じ見出しが現れる。
+# - 「例」の見出しを複数回使用する (例: ADR-0010)。
+# - Markdown の linter は、利用者を助けるものであり、煩わせるものではない。
 #
-# Details: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md#md024---multiple-headings-with-the-same-content
+# 詳細: https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md#md024---multiple-headings-with-the-same-content
 MD024: false

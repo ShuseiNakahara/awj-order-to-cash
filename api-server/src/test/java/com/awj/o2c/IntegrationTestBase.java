@@ -36,11 +36,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Real PostgreSQL (fresh database, migrated with the production Flyway scripts, accessed as the
- * least-privilege role o2c_app), real HTTP, and real RS256-signed JWTs validated by the production
- * security configuration (only the key source differs from Keycloak).
+ * 実際の PostgreSQL、HTTP 通信、RS256 で署名した JWT を使用するテストの基底クラス。 データベースは新しく作成し、本番用の Flyway
+ * スクリプトを適用して、最小権限のロール o2c_app で接続する。 JWT は本番用のセキュリティ設定で検証する (Keycloak と異なるのは、鍵の取得元だけである)。
  *
- * <p>Requires O2C_TEST_PG (default jdbc:postgresql://localhost:54329/postgres?user=postgres).
+ * <p>O2C_TEST_PG が必要である (既定値は jdbc:postgresql://localhost:54329/postgres?user=postgres)。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(IntegrationTestBase.TestJwt.class)
@@ -69,10 +68,7 @@ public abstract class IntegrationTestBase {
     return ADMIN_URL.replace("/postgres?", "/" + DB + "?");
   }
 
-  /**
-   * The URL's user beats spring.datasource.username, so it must be overridden here (the last value
-   * wins).
-   */
+  /** URL のユーザーは spring.datasource.username より優先されるため、ここで上書きする (最後の値が使用される)。 */
   static String appUrl() {
     return dbUrl() + "&user=o2c_app&password=test";
   }
@@ -123,7 +119,7 @@ public abstract class IntegrationTestBase {
     }
   }
 
-  // ------------------------------------------------------------ tokens
+  // ---------------------------------------------------------- トークン
 
   public record Caller(
       String username, String subject, List<String> roles, List<String> scopes, String audience) {
@@ -215,7 +211,7 @@ public abstract class IntegrationTestBase {
               "receivables.write",
               "billing.read"));
 
-  @SuppressWarnings("JavaUtilDate") // the JWT library takes java.util.Date
+  @SuppressWarnings("JavaUtilDate") // JWT ライブラリが java.util.Date を引数に取る
   protected static String token(Caller c) {
     try {
       JWTClaimsSet claims =
@@ -237,7 +233,7 @@ public abstract class IntegrationTestBase {
     }
   }
 
-  // -------------------------------------------------------------- http
+  // -------------------------------------------------------------- HTTP
 
   @LocalServerPort int port;
 
@@ -304,7 +300,7 @@ public abstract class IntegrationTestBase {
     return call(c, "PATCH", path, body, Map.of("If-Match", etag));
   }
 
-  /** One address in Japan for both billing and shipping. */
+  /** 請求先と出荷先を兼ねる、日本の住所 1 件。 */
   protected static List<Map<String, Object>> addresses(
       String accountNumber, String stateProvinceCode) {
     return List.of(

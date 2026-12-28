@@ -46,13 +46,13 @@ def test_company_holidays_close_the_business_but_not_the_bank_in_obon() -> None:
 def test_business_day_arithmetic() -> None:
     assert jpcal.add_business_days(date(2025, 4, 25), 1) == date(
         2025, 4, 28
-    )  # Fri → Mon
+    )  # 金曜日 → 月曜日
     assert jpcal.add_business_days(date(2025, 5, 2), 1) == date(
         2025, 5, 7
-    )  # through Golden Week
+    )  # ゴールデンウィークをまたぐ
     assert jpcal.nth_business_day(2026, 1, 3) == date(
         2026, 1, 7
-    )  # 1/1-3 closed, 1/4 Sun
+    )  # 1月1日〜3日は休業、1月4日は日曜日
     assert jpcal.previous_business_day(date(2025, 11, 30), bank=True) == date(
         2025, 11, 28
     )

@@ -1,18 +1,17 @@
-"""Discrete-event simulation of AWJ's order-to-cash activity, driven only through the API.
+"""AWJ の受注から入金までの業務を、API だけを使用して再現する離散イベントシミュレーション。
 
-Each simulated day:
-  1. begin_day() puts that day's exogenous events on the queue: orders arriving,
-     the morning FX rate, billing runs after closing dates, fiscal close,
-     launches, price revisions, territory realignment, onboarding and closures.
-  2. Events run in time order. Handlers act as a business desk (one OAuth2 client
-     each) and may schedule follow-ups: confirm → ship in N business days →
-     deliver → maybe return; invoice → customer pays around the due date → AR
-     identifies and applies the receipt.
-  3. end_day() saves the state file.
+シミュレーションの 1 日は次のように進む。
+  1. begin_day() が、その日に外部から発生するイベントをキューに入れる。受注、朝の為替レート、
+     締日後の請求処理、月次締め、新商品の発売、価格改定、テリトリーの再編、新規取引、取引終了である。
+  2. イベントを時刻順に実行する。ハンドラーは、それぞれ 1 つの部門 (部門ごとに 1 つの OAuth2
+     クライアント) として動作し、後続のイベントを予約することがある。
+     受注確定 → N 営業日後に出荷 → 配達 → 場合により返品、
+     請求書 → 支払期日の前後に得意先が支払い → 債権担当が入金を確認して消込、と続く。
+  3. end_day() が状態ファイルを保存する。
 
-Randomness comes from one RNG per simulated day, seeded with (seed, date), and
-every creating POST carries a deterministic Idempotency-Key, so re-running a day
-after a crash reproduces the same calls and the API replays the earlier results.
+乱数は、(シード, 日付) で初期化した 1 日 1 つの生成器から得る。作成の POST には常に、
+決定的に導出した Idempotency-Key を付ける。そのため、異常終了した日を再実行しても同じ呼び出しになり、
+API は以前の結果を返す。
 """
 
 from __future__ import annotations
@@ -56,7 +55,7 @@ log = logging.getLogger(__name__)
 JST = timezone(timedelta(hours=9))
 D = Decimal
 
-# ------------------------------------------------------------------ economics
+# ----------------------------------------------------------- 取引の規模と条件
 
 
 class Segment(TypedDict):
@@ -69,7 +68,7 @@ class Segment(TypedDict):
 
 
 SEGMENTS: dict[str, Segment] = {
-    # count at scale 1, min count, price list, payment terms (weights), orders per active day, channel(s)
+    # 規模 1 での件数、最小件数、価格表、支払条件 (重み)、営業日あたりの受注数、チャネル
     "SPECIALTY_DEALER": {
         "n": 1200,
         "min": 8,
@@ -112,7 +111,7 @@ SEGMENTS: dict[str, Segment] = {
     },
 }
 
-# Bicycle demand: spring peak, March fiscal-year-end push, quiet winter and holidays.
+# 自転車の需要: 春に最大となり、3月の年度末に押し込みがある。冬と休日は少ない。
 MONTH_FACTOR = {
     1: 0.70,
     2: 0.85,
@@ -128,7 +127,7 @@ MONTH_FACTOR = {
     12: 0.90,
 }
 
-# (lines per order range, qty ranges by category) per segment
+# 区分ごとの (受注あたりの明細数の範囲、カテゴリー別の数量の範囲)
 BASKET = {
     "SPECIALTY_DEALER": (
         (1, 6),
@@ -181,7 +180,7 @@ BASKET = {
         },
     ),
 }
-CATEGORY_PREF = {  # multiplier on product demand by segment
+CATEGORY_PREF = {  # 商品の需要に対する、区分ごとの倍率
     "SPECIALTY_DEALER": {
         "BIKES": 1.6,
         "COMPONENTS": 1.5,
@@ -232,7 +231,7 @@ class Realignment(TypedDict):
     to: str
 
 
-# Territory realignments run on 4/1 of successive fiscal years after the start.
+# テリトリーの再編は、開始後の各年度の4月1日に、順に 1 件ずつ実施する。
 REALIGNMENTS: list[Realignment] = [
     {"states": ["JP-15", "JP-20"], "to": "JP-EAST"},  # 新潟・長野を東日本へ
     {"states": ["JP-24"], "to": "JP-WEST"},  # 三重を西日本へ
@@ -271,7 +270,7 @@ def poisson(rng: random.Random, lam: float) -> int:
 def exact_match(
     invs: list[OpenItem], cm_total: Decimal, cash: Decimal, tol: Decimal
 ) -> tuple[list[OpenItem], Decimal, Decimal] | None:
-    """Invoices that the cash settles, up to a bank fee: (invoices, credit memos used, fee)."""
+    """振込手数料を除き、入金額で完済できる請求書: (請求書、使用した赤伝、手数料)。"""
     groups = [[i] for i in invs] + [invs[:k] for k in range(2, len(invs) + 1)]
     for cm_use in [cm_total, D(0)] if cm_total else [D(0)]:
         for g in groups:
@@ -282,7 +281,7 @@ def exact_match(
 
 
 class Applications:
-    """The lines of one request that applies a receipt."""
+    """入金の消込を行う 1 回の要求の明細。"""
 
     def __init__(self, currency: str, applied: date) -> None:
         self.currency, self.applied = currency, applied
@@ -306,7 +305,7 @@ class Applications:
             total -= take
 
     def settle_exactly(self, invs: list[OpenItem], fee: Decimal) -> None:
-        """Close every invoice; the bank fee comes off the last one."""
+        """すべての請求書を完済する。振込手数料は最後の請求書から差し引く。"""
         for i in invs[:-1]:
             self.add(i["invoiceNumber"], D(i["openAmount"]))
         last = invs[-1]
@@ -316,7 +315,7 @@ class Applications:
     def settle_oldest_first(
         self, invs: list[OpenItem], pool: Decimal, tol: Decimal, chronic: bool
     ) -> Decimal:
-        """Spend the pool on the invoices in order and return what is left."""
+        """原資を請求書に順に充当し、残額を返す。"""
         for i in invs:
             if pool <= 0:
                 break
@@ -340,10 +339,10 @@ class Sim:
         self.rng = random.Random()
         self.today = (
             date.min
-        )  # the simulated date; setup, begin_day and process_until set it
+        )  # シミュレーション上の日付。setup、begin_day、process_until が設定する
         self.stats: Counter[str] = Counter()
 
-    # ============================================================ persistence
+    # ============================================================= 状態の保存
     @staticmethod
     def new_state(seed: int, scale: float, start: date) -> State:
         return {
@@ -383,7 +382,7 @@ class Sim:
         )
         tmp.replace(self.path)
 
-    # ============================================================ queue
+    # =========================================================== キュー
     def push(self, when: str, kind: str, **payload: str | int) -> None:
         self.s["seq"] += 1
         heapq.heappush(self.s["queue"], [when, self.s["seq"], kind, payload])
@@ -412,9 +411,9 @@ class Sim:
             if save_each:
                 self.save()
 
-    # ============================================================ setup
+    # ========================================================= 初期設定
     def setup(self, start: date) -> None:
-        """One-time go-live: reference checks, period close, catalog, prices, customers."""
+        """稼働開始時に一度だけ行う設定: 参照データの確認、月次締め、カタログ、価格、得意先。"""
         api, rng = self.api, random.Random(f"{self.s['seed']}:setup")
         self.today = start
         self._load_organisation()
@@ -453,7 +452,7 @@ class Sim:
         )
 
     def _load_organisation(self) -> None:
-        """Check the reference data and remember the sales people and territories."""
+        """参照データを確認し、営業担当者とテリトリーを保持する。"""
         territories = self.api.get("product", "/sales-territories").items(Territory)
         missing = {"JP-EAST", "JP-CENTRAL", "JP-WEST", "APAC"} - {
             t["territoryCode"] for t in territories
@@ -476,7 +475,7 @@ class Sim:
         }
 
     def _close_past_periods(self, start: date) -> None:
-        """Go-live: periods before the start date are closed."""
+        """稼働開始: 開始日より前の期間を締める。"""
         for fy in range(start.year - 6, start.year + 1):
             periods = self.api.get("finance", "/fiscal-periods", fiscalYear=fy).items(
                 FiscalPeriod
@@ -485,7 +484,7 @@ class Sim:
                 if p["status"] == "OPEN" and date.fromisoformat(p["endDate"]) < start:
                     self._close_period(p["fiscalYear"], p["fiscalPeriod"])
 
-    # ============================================================ day loop
+    # ========================================================== 1 日の処理
     def begin_day(self, d: date) -> None:
         if self.s["built_day"] == d.isoformat():
             return
@@ -502,7 +501,7 @@ class Sim:
         self.s["built_day"] = d.isoformat()
 
     def _schedule_billing_runs(self, d: date) -> None:
-        """One run for each closing date whose next business day is today."""
+        """翌営業日が今日にあたる締日ごとに、請求処理を 1 回実行する。"""
         for back in range(1, 10):
             c = d - timedelta(days=back)
             if jpcal.next_business_day(c, inclusive=False) != d:
@@ -511,7 +510,7 @@ class Sim:
                 self.push(at(d, 9, 0), "billing_run", closing=c.isoformat())
 
     def _schedule_desk_work(self, d: date) -> None:
-        """The monthly, quarterly and yearly routines that fall on this business day."""
+        """この営業日にあたる、月次、四半期、年次の定例処理。"""
         if d == jpcal.nth_business_day(d.year, d.month, 3):
             self.push(at(d, 17, 0), "fiscal_close")
         self.push(at(d, 10, 0), "credit_desk")
@@ -548,7 +547,7 @@ class Sim:
             d += timedelta(days=1)
 
     def run_live(self, speed: float = 1.0) -> None:
-        """Follow the wall clock (JST); with speed > 1 the simulated clock runs faster than real time."""
+        """実時間 (JST) に追従する。speed が 1 より大きい場合、シミュレーション上の時計は実時間より速く進む。"""
         anchor_wall = time.time()
         anchor_sim = datetime.now(JST).replace(tzinfo=None)
         last = date.fromisoformat(self.s["day"])
@@ -585,7 +584,7 @@ class Sim:
                 )
             self.end_day(d)
 
-    # ============================================================ arrivals
+    # ====================================================== 受注などの発生
     def _season(self, d: date) -> float:
         f = MONTH_FACTOR[d.month]
         if d.month == 3 and d >= jpcal.add_business_days(jpcal.month_end(d), -5):
@@ -611,7 +610,7 @@ class Sim:
                 day_f = 1.0 if bday else 0.0
             n = poisson(rng, c["rate"] * self._season(d) * day_f)
             for i in range(n):
-                if c["channel"] == "EDI":  # EDI batches at 06:00 and 13:00
+                if c["channel"] == "EDI":  # EDI は 06:00 と 13:00 にまとめて届く
                     hh, mm = rng.choice([6, 13]), rng.randint(0, 20)
                 elif c["channel"] == "WEB" and not bday:
                     hh, mm = rng.randint(7, 22), rng.randint(0, 59)
@@ -620,10 +619,10 @@ class Sim:
                 self.push(at(d, hh, mm), "order", customer=code, n=i)
 
     def _customer_churn(self, d: date) -> None:
-        """New customers, wind-downs and renames, at yearly rates spread over business days.
+        """新規取引、取引縮小、社名変更。年間の発生率を営業日に配分する。
 
-        Rates have a floor that does not shrink with scale, so that even a small
-        simulation produces dimension history (SCD material) every year.
+        発生率には、規模を小さくしても下回らない最小値がある。小規模なシミュレーションでも、
+        ディメンションの履歴 (SCD の題材) が毎年発生するようにするためである。
         """
         rng = self.rng
         self._schedule_onboarding(d)
@@ -634,13 +633,13 @@ class Sim:
         ]
         dealers = sum(1 for _, c in live if c["segment"] == "SPECIALTY_DEALER") or 1
         limited = sum(1 for _, c in live if c["legal_form"] == "有限会社") or 1
-        p_wind = max(0.035, 2.0 / dealers) / 245  # 廃業・取引縮小: at least ~2 a year
-        p_rename = max(0.02, 1.0 / limited) / 245  # 組織変更: at least ~1 a year
+        p_wind = (
+            max(0.035, 2.0 / dealers) / 245
+        )  # 廃業・取引縮小: 少なくとも年に約 2 件
+        p_rename = max(0.02, 1.0 / limited) / 245  # 組織変更: 少なくとも年に約 1 件
         for code, c in live:
             if c["segment"] == "SPECIALTY_DEALER" and rng.random() < p_wind:
-                c["wind_down"] = (
-                    d.isoformat()
-                )  # orders stop now, the account is closed later
+                c["wind_down"] = d.isoformat()  # 受注はすぐに停止し、口座は後日閉鎖する
                 self.push(
                     at(d + timedelta(days=rng.randint(90, 150)), 10, 0),
                     "deactivate",
@@ -659,7 +658,7 @@ class Sim:
             for _ in range(poisson(rng, yearly_new / 245)):
                 self.push(at(d, 11, rng.randint(0, 59)), "onboard", segment=seg)
 
-    # ============================================================ catalog and customers
+    # ================================================================= カタログと得意先
     def _create_family(
         self, fam: catalog.Family, sell_start: date, rng: random.Random
     ) -> list[str]:
@@ -780,7 +779,7 @@ class Sim:
         addresses, contact, state = self._addresses(seg, rng, code, overseas)
         territory = self.s["province_territory"][state]
         sales_person = rng.choice(self.s["employees"].get(territory, [None]))
-        size = rng.lognormvariate(0, 0.6)  # how big this customer's orders are
+        size = rng.lognormvariate(0, 0.6)  # この得意先の受注の大きさ
         rate = conf["rate"] * rng.lognormvariate(0, 0.5)
         body = {
             "accountNumber": code,
@@ -840,7 +839,7 @@ class Sim:
         return code
 
     def _unused_name(self, seg: str, rng: random.Random) -> tuple[str, str, str]:
-        """Name, kana and payer name of a company that is not a customer yet."""
+        """まだ得意先ではない会社の、名称、カナ、振込名義。"""
         for _ in range(20):
             name, kana, payer = names.company(rng, seg)
             if name not in self.s["used_names"]:
@@ -852,7 +851,7 @@ class Sim:
 
     @staticmethod
     def _credit_limit(seg: str, rng: random.Random, size: float, rate: float) -> int:
-        """About two to three months of expected purchases; some deliberately tight."""
+        """予想購入額の約 2〜3 か月分。一部は意図的に小さくする。"""
         monthly = (
             {
                 "SPECIALTY_DEALER": 1.2e6,
@@ -892,7 +891,7 @@ class Sim:
         code: str,
         overseas: tuple[str, str, str, str] | None,
     ) -> tuple[list[dict[str, Any]], dict[str, str | None], str]:
-        """Addresses, one contact, and the state (e.g. JP-13) that decides the territory."""
+        """住所、連絡先 1 件、テリトリーを決める都道府県・州 (例: JP-13)。"""
 
         def address(
             suffix: str,
@@ -977,12 +976,12 @@ class Sim:
             f"{out[0]['countryRegionCode']}-{out[0]['stateProvinceCode']}",
         )
 
-    # ============================================================ handlers: finance
+    # ============================================================= ハンドラー: 財務
     def on_fx(self, when: str) -> None:
         r = self.s["usd"]
         r = r * math.exp(
             self.rng.gauss(0, 0.005) + 0.02 * math.log(150.0 / r)
-        )  # random walk around 150
+        )  # 150 の前後でランダムウォークする
         self.s["usd"] = round(r, 2)
         self._put_fx(self.today)
 
@@ -1008,7 +1007,7 @@ class Sim:
                         self._close_period(p["fiscalYear"], p["fiscalPeriod"])
                     return
 
-    # ============================================================ handlers: sales
+    # =========================================================== ハンドラー: 営業
     def _basket(self, c: Customer, d: date) -> list[dict[str, str]]:
         rng = self.rng
         seg = c["segment"]
@@ -1022,7 +1021,7 @@ class Sim:
         ]
         bike_boost = 1.0 + 0.4 * (
             MONTH_FACTOR[d.month] - 1
-        )  # bikes are more seasonal than parts
+        )  # 自転車は部品より季節変動が大きい
         weights = [
             p["demand"]
             * pref[p["category"]]
@@ -1038,11 +1037,11 @@ class Sim:
             q = self._quantity(c, p["category"])
             line = {"productNumber": sku, "quantity": str(q)}
             if seg == "OVERSEAS_DISTRIBUTOR":
-                line["locationCode"] = "WH-KANTO"  # export via Yokohama
+                line["locationCode"] = "WH-KANTO"  # 横浜経由で輸出する
             if c["price_off"] and rng.random() < (0.5 if d.month == 3 else 0.2):
                 line["unitPriceDiscount"] = rng.choice(
                     ["0.03", "0.05", "0.08", "0.10"]
-                )  # 営業値引き: replaces any special offer
+                )  # 営業値引き: 特売の割引の代わりに適用する
             chosen[sku] = line
         return list(chosen.values())
 
@@ -1057,7 +1056,7 @@ class Sim:
             and category != "BIKES"
             and q >= 10
         ):
-            q = q // 5 * 5  # case packs
+            q = q // 5 * 5  # ケース単位
         return q
 
     def on_order(self, when: str, customer: str, n: int) -> None:
@@ -1086,7 +1085,7 @@ class Sim:
         so = self.api.create("sales", "/sales-orders", body, key).read(SalesOrder)
         self._confirm_and_route(so, ship, when)
         if c["channel"] == "EDI" and rng.random() < 0.004:
-            # EDI resend of the same PO: the API refuses it (unique customer PO), as it should
+            # EDI が同じ注文を再送した場合。先方注文番号は一意であるため、API は期待どおり拒否する
             try:
                 self.api.create("sales", "/sales-orders", body, key + ":resend")
             except ApiError as e:
@@ -1094,7 +1093,7 @@ class Sim:
                     raise
                 self.stats["edi_resend_blocked"] += 1
         elif c["channel"] == "EMAIL_FAX" and rng.random() < 0.006:
-            # the fax is sent twice and keyed twice without a PO; the sales desk cancels the duplicate next morning
+            # FAX が 2 回届き、注文番号なしで 2 回入力された場合。営業管理デスクが翌朝に重複を取り消す
             dup = self.api.create(
                 "sales",
                 "/sales-orders",
@@ -1167,7 +1166,7 @@ class Sim:
         self.s["customers"][customer]["active"] = False
 
     def on_rename(self, when: str, customer: str) -> None:
-        """有限会社 → 株式会社 (組織変更). The bank name changes; the payer alias is not registered yet."""
+        """有限会社 → 株式会社 (組織変更)。振込名義も変わるが、新しい名義はまだ登録されていない。"""
         c = self.s["customers"][customer]
         cur = self.api.get("sales", f"/customers/{customer}").read(CustomerDoc)
         core = cur["name"].replace("有限会社", "")
@@ -1178,7 +1177,7 @@ class Sim:
         c["payer"] = c["payer"].replace("ﾕ)", "ｶ)").replace("(ﾕ", "(ｶ")
 
     def on_realign(self, when: str) -> None:
-        """4/1 territory realignment plus sales person rotation (SCD type 2 material)."""
+        """4月1日のテリトリーの再編と、営業担当者の交代 (SCD タイプ 2 の題材)。"""
         rng = self.rng
         idx = self.s["realign_index"]
         move = REALIGNMENTS[idx] if idx < len(REALIGNMENTS) else None
@@ -1210,7 +1209,7 @@ class Sim:
                 c["sales_person"] = patch.get("salesPersonNumber", c["sales_person"])
 
     def on_price_revision(self, when: str) -> None:
-        """Registered in March, effective 4/1: bikes +2-5%, others 0-3%."""
+        """3月に登録し、4月1日から適用する。自転車は 2〜5%、その他は 0〜3% の値上げ。"""
         rng, d = self.rng, self.today
         eff = date(d.year, 4, 1)
         factor: dict[str, float] = {}
@@ -1225,7 +1224,7 @@ class Sim:
         for (
             sku,
             f,
-        ) in factor.items():  # one factor per family, so sizes and colours stay aligned
+        ) in factor.items():  # ファミリーごとに 1 つの改定率を使用し、サイズと色による価格差が生じないようにする
             fam = self.s["products"][sku]["family"]
             factor[sku] = fam_factor.setdefault(fam, f)
         self.s["pending_list"] = {
@@ -1265,7 +1264,7 @@ class Sim:
         if self.s["next_launch"] < len(catalog.LAUNCH_POOL):
             for _ in range(
                 2
-            ):  # a bike and an accessory/nutrition item per launch, while the pool lasts
+            ):  # 候補が残っている限り、1 回の発売で自転車 1 件と、用品または栄養補助食品 1 件を追加する
                 if self.s["next_launch"] >= len(catalog.LAUNCH_POOL):
                     break
                 fam = catalog.LAUNCH_POOL[self.s["next_launch"]]
@@ -1298,7 +1297,7 @@ class Sim:
                 self.s["families"][fam],
             )
 
-    # ============================================================ handlers: credit
+    # ============================================================ ハンドラー: 与信
     def on_credit_desk(self, when: str) -> None:
         rng, d = self.rng, self.today
         keep = []
@@ -1342,7 +1341,7 @@ class Sim:
         self.s["holds"] = keep
 
     def on_credit_review(self, when: str) -> None:
-        """Quarterly: limits follow the last three months' purchases (2.5 months of exposure)."""
+        """四半期ごとに、直近 3 か月の購入額に応じて与信限度額を見直す (2.5 か月分)。"""
         d = self.today
         months = [
             (d.replace(day=1) - timedelta(days=30 * i)).strftime("%Y-%m")
@@ -1361,7 +1360,7 @@ class Sim:
                 )
                 c["limit"] = target
 
-    # ============================================================ handlers: warehouse
+    # =============================================================== ハンドラー: 倉庫
     def on_fulfil(self, when: str, order: str) -> None:
         rng, d = self.rng, self.today
         so = self.api.get("warehouse", f"/sales-orders/{order}").read(SalesOrder)
@@ -1374,7 +1373,7 @@ class Sim:
             if open_q <= 0:
                 continue
             q = open_q
-            if rng.random() < 0.02:  # 欠品: ship part now, the rest later
+            if rng.random() < 0.02:  # 欠品: 一部を先に出荷し、残りを後日出荷する
                 q = (open_q * D(str(rng.choice([0, 0.5, 0.7])))).to_integral_value(
                     ROUND_DOWN
                 )
@@ -1522,7 +1521,7 @@ class Sim:
             skip_if=lambda x: x["status"] != "REQUESTED",
         )
 
-    # ============================================================ handlers: billing
+    # ============================================================= ハンドラー: 請求
     def on_billing_run(self, when: str, closing: str) -> None:
         run = self.api.create(
             "billing", "/billing-runs", {"closingDate": closing}, f"billing:{closing}"
@@ -1548,7 +1547,7 @@ class Sim:
         self.s["customers"][customer]["cms"].append([number, inv["totalDue"]])
 
     def _invoice_issued(self, number: str, inv: Invoice | None = None) -> None:
-        """The customer decides when and how much to pay (behaviour profile)."""
+        """支払の時期と金額を、得意先の行動特性に基づいて決める。"""
         rng = self.rng
         inv = inv or self.api.get("ar", f"/invoices/{number}").read(Invoice)
         if D(inv["totalDue"]) <= 0:
@@ -1594,7 +1593,7 @@ class Sim:
         else:
             p["items"].append([invoice, str(amount)])
 
-    # ============================================================ handlers: customers paying, AR
+    # ======================================================== ハンドラー: 得意先の支払と債権管理
     def on_pay(self, when: str, key: str) -> None:
         rng, d = self.rng, self.today
         plan = self.s["payments"].pop(key)
@@ -1631,7 +1630,7 @@ class Sim:
                 "amount": money(amount, cur),
             },
             f"receipt:{key}:{plan['items'][0][0]}",
-        ).read(Receipt)  # a prepaying customer may pay twice a day
+        ).read(Receipt)  # 前払いの得意先は、1 日に 2 回支払うことがある
         work_day = jpcal.next_business_day(d)
         if rc.get("accountNumber") is not None:
             self.push(
@@ -1641,7 +1640,7 @@ class Sim:
                 customer=customer,
             )
         else:
-            # 入金不明: the clerk finds the payer (calls the customer) and learns the name for next time
+            # 入金不明: 担当者が得意先に電話して支払元を特定し、次回のために名義を登録する
             later = jpcal.add_business_days(work_day, rng.randint(0, 3))
             self.push(
                 at(later, 14, rng.randint(0, 59)),
@@ -1653,7 +1652,7 @@ class Sim:
 
     @staticmethod
     def _deduct_credit_memos(c: Customer, amount: Decimal) -> Decimal:
-        """赤伝相殺: deduct credit memos the customer has received, while the payment stays positive."""
+        """赤伝相殺: 支払額が正である範囲で、得意先が受け取った赤伝の額を差し引く。"""
         keep = []
         for cm, cm_amt in c["cms"]:
             if amount + D(cm_amt) > 0:
@@ -1664,7 +1663,7 @@ class Sim:
         return amount
 
     def _transfer_name(self, c: Customer) -> str:
-        """The payer name on the bank statement, which sometimes differs from the registered one."""
+        """銀行の入出金明細に記載される振込名義。登録された名義と異なることがある。"""
         rng = self.rng
         payer = c["payer"]
         if rng.random() < c["pay"]["mismatch"]:
@@ -1678,7 +1677,7 @@ class Sim:
                 "ﾀﾞｲﾋﾖｳ " + names.to_bank_kana(rng.choice(names.SURNAMES)[1]),
             ]
             payer = rng.choice(variants)
-            # a shortened name could match a similarly named customer (信濃スポーツ㈱ / ㈱信濃スポーツ)
+            # 短縮された名義は、似た名称の得意先と一致することがある (信濃スポーツ㈱ / ㈱信濃スポーツ)
             if any(
                 o is not c
                 and names.payer_stem(o["payer"]) == names.payer_stem(c["payer"])
@@ -1700,7 +1699,7 @@ class Sim:
         self.on_apply(when, receipt, customer)
 
     def on_apply(self, when: str, receipt: str, customer: str) -> None:
-        """Match the receipt against open items the way an AR clerk would, using only what the API shows."""
+        """API で参照できる情報だけを使用し、債権担当者と同じ手順で入金と未消込の請求書を照合する。"""
         d = self.today
         rc = self.api.get("ar", f"/receipts/{receipt}").read(Receipt)
         cash = D(rc["unappliedAmount"])
@@ -1742,7 +1741,7 @@ class Sim:
             apps.settle_exactly(group, fee)
             apps.use_credit_memos(cms, cm_use)
             self.stats["apply:exact"] += 1
-        else:  # 一部入金: oldest first
+        else:  # 一部入金: 古い請求書から順に充当する
             cm_use = min(cm_total, sum((D(i["openAmount"]) for i in invs), D(0)))
             chronic = self.s["customers"][customer]["pay"]["chronic"]
             left = apps.settle_oldest_first(invs, cash + cm_use, tol, chronic)

@@ -1,4 +1,4 @@
-# Build context: repository root (the OpenAPI contract is bundled into the jar).
+# ビルドコンテキスト: リポジトリのルート (OpenAPI の契約を jar に含めるため)
 #   docker build -f api-server/Dockerfile -t awj/o2c-api .
 FROM maven:3.10.2-eclipse-temurin-27 AS build
 WORKDIR /src

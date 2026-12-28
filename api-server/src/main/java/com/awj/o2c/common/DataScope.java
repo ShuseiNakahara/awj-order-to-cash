@@ -5,10 +5,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
- * Row-level data scope. Principals whose only sales role is {@code sales.rep} see customers (and
- * their documents) in the current territory of the sales person whose login_id is the token
- * subject. Everybody else with a valid scope sees all rows. A sales rep with no linked employee
- * sees nothing.
+ * 行単位のデータ参照範囲。 営業系のロールが {@code sales.rep} だけの利用者は、担当テリトリーの得意先とその伝票だけを参照できる。 担当テリトリーは、login_id
+ * がトークンの subject と一致する営業担当者の、現在のテリトリーである。 有効なスコープを持つその他の利用者は、すべての行を参照できる。 対応する従業員がいない sales.rep
+ * は、どの行も参照できない。
  */
 @Component
 public class DataScope {
@@ -18,7 +17,7 @@ public class DataScope {
     this.jdbc = jdbc;
   }
 
-  /** Returns null for unrestricted, otherwise the visible territory ids (possibly empty). */
+  /** 制限がない場合は null、それ以外は参照できるテリトリーの ID を返す (空の場合もある)。 */
   public List<Long> territories() {
     CurrentPrincipal p = CurrentPrincipal.get();
     boolean restricted =
@@ -44,9 +43,9 @@ public class DataScope {
         .list();
   }
 
-  /** SQL predicate on a territory id column; binds :scopeTerritories. */
+  /** テリトリー ID の列に対する SQL の条件。:scopeTerritories をバインドする。 */
   public static String predicate(String column, List<Long> scope) {
-    // padded: Java text blocks strip trailing blanks of the SQL around it
+    // Java のテキストブロックは前後の SQL の行末の空白を取り除くため、空白を補う
     if (scope == null) return " TRUE\n";
     if (scope.isEmpty()) return " FALSE\n";
     return " " + column + " = ANY(:scopeTerritories)\n";
@@ -59,7 +58,7 @@ public class DataScope {
   public void assertVisible(long territoryId, String what, String key) {
     List<Long> scope = territories();
     if (scope != null && !scope.contains(territoryId)) {
-      // Same answer as for a missing row: do not reveal existence.
+      // 行が存在しない場合と同じ応答を返し、存在することを知らせない。
       throw ApiException.notFound(what, key);
     }
   }

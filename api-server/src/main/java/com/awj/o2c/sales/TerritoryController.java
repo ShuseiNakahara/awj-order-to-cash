@@ -10,14 +10,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-/** Sales territories, and which states and provinces belong to them. */
+/** 販売テリトリーと、そこに属する都道府県・州。 */
 @RestController
 public class TerritoryController {
 
   public record SalesTerritory(
       String territoryCode, String name, String countryRegionCode, String groupName) {}
 
-  /** Key: country region code and state code, e.g. JP-13. */
+  /** キー: 国コードと都道府県・州コード (例: JP-13)。 */
   public record StateProvince(
       String stateProvinceKey,
       String countryRegionCode,
@@ -98,7 +98,7 @@ public class TerritoryController {
     return ResponseEntity.ok().eTag(ETags.of(s.audit().rowVersion())).body(s);
   }
 
-  /** Territory realignment. Customers are moved separately; past orders keep their territory. */
+  /** テリトリーの再編。得意先は個別に移す。過去の受注のテリトリーは変わらない。 */
   @PatchMapping(
       path = "/state-provinces/{stateProvinceKey}",
       consumes = {"application/merge-patch+json", "application/json"})

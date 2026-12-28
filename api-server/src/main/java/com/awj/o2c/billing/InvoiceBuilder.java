@@ -7,10 +7,7 @@ import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
-/**
- * Builds and issues one invoice or credit memo from shipment lines and/or return lines. Tax follows
- * the qualified invoice rules (適格請求書): one truncation per tax rate per document, never per line.
- */
+/** 出荷明細と返品明細から、請求書または赤伝を 1 件作成して発行する。 消費税は適格請求書の規則に従い、明細ごとではなく、1 枚につき税率ごとに 1 回だけ端数を切り捨てる。 */
 @Component
 public class InvoiceBuilder {
   private final JdbcClient jdbc;
@@ -67,9 +64,9 @@ public class InvoiceBuilder {
       long invoiceId, String invoiceNumber, String invoiceType, BigDecimal total) {}
 
   /**
-   * Issues an invoice or a credit memo for the given lines.
+   * 指定された明細の請求書または赤伝を発行する。
    *
-   * @param type INVOICE (shipment lines) or CREDIT_MEMO (return lines)
+   * @param type INVOICE (出荷明細) または CREDIT_MEMO (返品明細)
    */
   public Issued issue(
       String type,
@@ -185,7 +182,7 @@ public class InvoiceBuilder {
         .param("minor", minor)
         .update();
 
-    // 鏡: balance brought forward, for periodic invoices only
+    // 鏡 (前回請求額からの繰越)。締め請求の請求書にだけ記載する
     BigDecimal previous = null, received = null, carried = null;
     if (billingRunId != null && type.equals("INVOICE")) {
       record Prev(BigDecimal total, LocalDate end) {}
@@ -261,7 +258,7 @@ public class InvoiceBuilder {
     return issued;
   }
 
-  /** SHIPPED orders whose every shipment line has been invoiced become CLOSED. */
+  /** SHIPPED の受注のうち、すべての出荷明細が請求済みのものを CLOSED にする。 */
   public void closeFullyInvoicedOrders(long customerId) {
     jdbc.sql(
             """

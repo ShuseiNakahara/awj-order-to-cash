@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class ReceiptService {
 
-  /** Write-offs above this amount (JPY equivalent) need finance.controller. */
+  /** この金額 (JPY 換算) を超える WRITE_OFF の消込には、finance.controller が必要である。 */
   static final BigDecimal WRITE_OFF_LIMIT_JPY = new BigDecimal("10000");
 
   public record ReceiptInput(
@@ -224,7 +224,7 @@ public class ReceiptService {
     });
   }
 
-  // ---------------------------------------------------------------- create
+  // ------------------------------------------------------------------ 作成
 
   public Receipt create(ReceiptInput in) {
     BigDecimal amount = Money.required("amount", in.amount());
@@ -306,7 +306,7 @@ public class ReceiptService {
     });
   }
 
-  // ----------------------------------------------------------------- apply
+  // ------------------------------------------------------------------ 消込
 
   public Receipt apply(String number, ApplyInput in) {
     CurrentPrincipal p = CurrentPrincipal.get();
@@ -367,7 +367,7 @@ public class ReceiptService {
       boolean reversed,
       Long reverses) {}
 
-  /** Cancels an earlier application of the same receipt with one of the opposite amount. */
+  /** 同じ入金の以前の消込を、符号を反転した金額の消込で取り消す。 */
   private long reverse(Head h, ApplicationInput a, CurrentPrincipal p) {
     Original o =
         jdbc.sql(
@@ -416,8 +416,7 @@ public class ReceiptService {
       OpenInvoice inv = lockInvoice(a.invoiceNumber());
       boolean creditMemo = a.applicationType().equals("CREDIT_MEMO");
       assertSettles(h, inv, creditMemo);
-      // a credit memo's open amount is negative; the request states the credit used as a positive
-      // amount
+      // 赤伝の請求残は負の値である。要求では、使用する金額を正の値で指定する
       BigDecimal open = creditMemo ? inv.open().negate() : inv.open();
       if (amount.compareTo(open) > 0) {
         throw ApiException.unprocessable(
@@ -515,7 +514,7 @@ public class ReceiptService {
         .single();
   }
 
-  // ------------------------------------------------------------ open items
+  // -------------------------------------------------------- 未消込の請求書
 
   public Map<String, Object> openItems(
       String accountNumber, LocalDate asOfParam, String cursor, Integer limitParam) {

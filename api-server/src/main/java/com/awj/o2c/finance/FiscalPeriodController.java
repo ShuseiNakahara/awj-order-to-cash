@@ -46,7 +46,7 @@ public class FiscalPeriodController {
             .list());
   }
 
-  /** 月次締め. Postings dated in a closed period are moved to the next open one. */
+  /** 月次締め。締めた期間の日付を持つ計上は、次の未締めの期間に移す。 */
   @PostMapping("/fiscal-periods/{fiscalYear}/{fiscalPeriod}:close")
   @PreAuthorize(
       "hasAuthority('SCOPE_finance.close') and hasAnyRole('finance.controller','o2c.admin')")

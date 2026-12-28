@@ -20,10 +20,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class CustomerService {
 
-  /**
-   * An address used for several purposes carries several types. addressCode is unique across all
-   * customers.
-   */
+  /** 複数の用途に使用する住所は、複数の種類を持つ。addressCode は、すべての得意先を通じて一意である。 */
   public record Address(
       @NotBlank String addressCode,
       @NotEmpty List<@NotNull @Pattern(regexp = "Billing|Shipping") String> addressTypes,
@@ -442,8 +439,7 @@ public class CustomerService {
       Customer before = load(code, true);
       ETags.check(expectedVersion, before.audit().rowVersion(), "Customer");
       if (patch.paymentTermCode() != null) refs.paymentTerm(patch.paymentTermCode());
-      // sales.customer carries the resource's version: update it even when only store attributes
-      // change
+      // sales.customer がリソースの版数を持つため、店舗の属性だけを変更する場合にも更新する
       int updated =
           jdbc.sql(
                   """

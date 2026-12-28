@@ -1,28 +1,28 @@
 -- =============================================================================
--- V4: AdventureWorks Sales, with the finance settings it depends on
+-- V4: AdventureWorks の Sales と、その前提となる財務の設定
 --
--- Additions for Japanese B2B sales: dealer price lists (仕切価格), consumption
--- tax by category, payment terms with a closing day (締日), credit limits.
+-- 日本の企業間取引のために、仕切価格の価格表、カテゴリー別の消費税、
+-- 締日のある支払条件、与信限度額を追加している。
 -- =============================================================================
 SELECT set_config('app.principal', 'migration', TRUE);
 
--- ------------------------------------------------------------ territories
--- Flat, with a group, as in AdventureWorks. Running totals (SalesYTD ...) are
--- left to downstream models.
+-- ------------------------------------------------------------- テリトリー
+-- AdventureWorks と同じく階層を持たず、グループだけを持つ。
+-- 累計値 (SalesYTD など) は、下流のモデルで算出する。
 CREATE TABLE sales.sales_territory (
     territory_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     territory_code text NOT NULL UNIQUE,
     name text NOT NULL UNIQUE,
-    country_region_code char(2) REFERENCES person.country_region,   -- NULL: spans several countries (APAC)
-    group_name text NOT NULL                               -- AW: Group (a reserved word)
+    country_region_code char(2) REFERENCES person.country_region,   -- NULL は複数の国にまたがることを表す (APAC)
+    group_name text NOT NULL                               -- AW では Group (予約語)
 );
 SELECT public.add_audit('sales.sales_territory');
 ALTER TABLE person.state_province ADD FOREIGN KEY (territory_id) REFERENCES sales.sales_territory;
 
 CREATE TABLE sales.sales_person (
     business_entity_id bigint PRIMARY KEY REFERENCES human_resources.employee,
-    territory_id bigint REFERENCES sales.sales_territory,     -- current; history in sales_territory_history
-    sales_quota numeric(18, 0) CHECK (sales_quota > 0)        -- current annual quota, JPY
+    territory_id bigint REFERENCES sales.sales_territory,     -- 現在の値。履歴は sales_territory_history にある
+    sales_quota numeric(18, 0) CHECK (sales_quota > 0)        -- 現在の年間目標 (JPY)
 );
 SELECT public.add_audit('sales.sales_person');
 
@@ -44,7 +44,7 @@ CREATE TABLE sales.sales_person_quota_history (
 );
 SELECT public.add_audit('sales.sales_person_quota_history');
 
--- -------------------------------------------------------------- currencies
+-- -------------------------------------------------------------------- 通貨
 CREATE TABLE sales.currency (
     currency_code char(3) PRIMARY KEY,               -- ISO 4217
     name text NOT NULL UNIQUE,
@@ -57,16 +57,16 @@ CREATE TABLE sales.currency_rate (
     currency_rate_date date NOT NULL,
     from_currency_code char(3) NOT NULL REFERENCES sales.currency,
     to_currency_code char(3) NOT NULL REFERENCES sales.currency,
-    average_rate numeric(18, 6) NOT NULL CHECK (average_rate > 0),      -- TTM (仲値), used for conversion
+    average_rate numeric(18, 6) NOT NULL CHECK (average_rate > 0),      -- TTM (仲値)。換算に使用する
     end_of_day_rate numeric(18, 6) NOT NULL CHECK (end_of_day_rate > 0),
     UNIQUE (currency_rate_date, from_currency_code, to_currency_code),
     CONSTRAINT ck_currency_rate_pair CHECK (from_currency_code <> to_currency_code)
 );
 SELECT public.add_audit('sales.currency_rate');
 
--- --------------------------------------------------------- consumption tax
--- 消費税 depends on the product category and the date, not on the state as in
--- AdventureWorks (the 2019-10-01 change from 8% to 10% / reduced 8%).
+-- ------------------------------------------------------------------ 消費税
+-- 消費税率は、AdventureWorks のように州ではなく、商品カテゴリーと日付によって決まる
+-- (2019年10月1日に、8% から標準税率 10% と軽減税率 8% に変わった)。
 CREATE TABLE sales.tax_category (
     tax_category_code text PRIMARY KEY,   -- STANDARD / REDUCED / EXEMPT / EXPORT
     name text NOT NULL
@@ -85,29 +85,29 @@ CREATE TABLE sales.sales_tax_rate (
 );
 SELECT public.add_audit('sales.sales_tax_rate');
 
--- ----------------------------------------------------------------- finance
+-- -------------------------------------------------------------------- 財務
 CREATE TABLE finance.company (
     company_code text PRIMARY KEY,
     legal_name text NOT NULL,
     legal_name_en text NOT NULL,
-    invoice_registration_number text NOT NULL,      -- 適格請求書発行事業者登録番号 (T + 13 digits)
+    invoice_registration_number text NOT NULL,      -- 適格請求書発行事業者登録番号 (T + 13 桁)
     functional_currency_code char(3) NOT NULL REFERENCES sales.currency,
     fiscal_year_start_month smallint NOT NULL CHECK (fiscal_year_start_month BETWEEN 1 AND 12),
-    business_time_zone text NOT NULL,      -- business dates are interpreted in this zone
+    business_time_zone text NOT NULL,      -- 業務日付はこのタイムゾーンで解釈する
     CONSTRAINT ck_company_invoice_regno CHECK (invoice_registration_number ~ '^T[0-9]{13}$')
 );
 SELECT public.add_audit('finance.company');
 
--- Japanese B2B terms are expressed as closing day + payment month offset + day
--- (e.g. 月末締め翌月末払い = closing 31, +1 month, day 31).
+-- 日本の企業間取引の支払条件は、締日、支払月までの月数、支払日で表す
+-- (例: 月末締め翌月末払い = 締日 31、+1 か月、支払日 31)。
 CREATE TABLE finance.payment_term (
     payment_term_code text PRIMARY KEY,
     name text NOT NULL,
     billing_method text NOT NULL CHECK (billing_method IN ('PERIODIC', 'PER_SHIPMENT')),
-    closing_day smallint CHECK (closing_day BETWEEN 1 AND 31),   -- 31 = month end; NULL for PER_SHIPMENT
+    closing_day smallint CHECK (closing_day BETWEEN 1 AND 31),   -- 31 は月末。PER_SHIPMENT では NULL
     payment_month_offset smallint NOT NULL CHECK (payment_month_offset BETWEEN 0 AND 6),
-    payment_day smallint CHECK (payment_day BETWEEN 1 AND 31),   -- 31 = month end
-    net_days smallint CHECK (net_days >= 0),                  -- for PER_SHIPMENT (e.g. Net 30)
+    payment_day smallint CHECK (payment_day BETWEEN 1 AND 31),   -- 31 は月末
+    net_days smallint CHECK (net_days >= 0),                  -- PER_SHIPMENT 用 (例: Net 30)
     CONSTRAINT ck_payment_term_shape CHECK (
         (billing_method = 'PERIODIC' AND closing_day IS NOT NULL AND payment_day IS NOT NULL)
         OR (billing_method = 'PER_SHIPMENT' AND net_days IS NOT NULL)
@@ -115,9 +115,8 @@ CREATE TABLE finance.payment_term (
 );
 SELECT public.add_audit('finance.payment_term');
 
--- Accounting periods with an open/closed flag. Once a period is CLOSED,
--- corrections are posted into the next open period: this is what produces
--- "late arriving" adjustments that downstream models must handle.
+-- 未締めか締め済みかを示すフラグを持つ会計期間。期間が CLOSED になった後の訂正は、
+-- 次の未締めの期間に計上する。これが、下流のモデルで対応が必要になる「遅れて届く」調整の原因になる。
 CREATE TABLE finance.fiscal_period (
     fiscal_year smallint NOT NULL,          -- FY2026 = 2026-04-01 .. 2027-03-31
     fiscal_period smallint NOT NULL CHECK (fiscal_period BETWEEN 1 AND 12),
@@ -130,9 +129,8 @@ CREATE TABLE finance.fiscal_period (
 );
 SELECT public.add_audit('finance.fiscal_period');
 
--- ------------------------------------------------------------------ prices
--- 価格表 (price list). Each customer has one; items carry dealer prices
--- (仕切価格) with their period.
+-- -------------------------------------------------------------------- 価格
+-- 価格表。得意先ごとに 1 つを割り当てる。明細には、仕切価格をその期間とともに保持する。
 CREATE TABLE sales.price_list (
     price_list_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     price_list_code text NOT NULL UNIQUE,
@@ -146,20 +144,20 @@ CREATE TABLE sales.price_list_item (
     product_id bigint NOT NULL REFERENCES production.product,
     start_date date NOT NULL,
     end_date date,
-    unit_price numeric(18, 4) NOT NULL CHECK (unit_price >= 0),  -- excl. tax
+    unit_price numeric(18, 4) NOT NULL CHECK (unit_price >= 0),  -- 税抜
     PRIMARY KEY (price_list_id, product_id, start_date),
     CONSTRAINT ck_pli_period CHECK (end_date IS NULL OR end_date >= start_date)
 );
 SELECT public.add_audit('sales.price_list_item');
 
--- Volume discounts and sales campaigns, on top of the price list. Every
--- product belongs to NO_DISCOUNT, so every order line references an offer.
+-- 価格表に加えて適用する、数量値引きと販売キャンペーン。
+-- すべての商品は NO_DISCOUNT に属するため、すべての受注明細が特売を参照する。
 CREATE TABLE sales.special_offer (
     special_offer_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     special_offer_code text NOT NULL UNIQUE,
     description text NOT NULL,
     discount_pct numeric(5, 4) NOT NULL DEFAULT 0 CHECK (discount_pct >= 0 AND discount_pct < 1),
-    type text NOT NULL,           -- No Discount / Volume Discount / Discontinued Product ...
+    type text NOT NULL,           -- No Discount / Volume Discount / Discontinued Product など
     category text NOT NULL,           -- No Discount / Reseller
     start_date date NOT NULL,
     end_date date NOT NULL,
@@ -177,21 +175,21 @@ CREATE TABLE sales.special_offer_product (
 );
 SELECT public.add_audit('sales.special_offer_product');
 
--- ---------------------------------------------------------------- customers
--- The store is the company as a party (name, addresses, contacts); the
--- customer is the account AWJ keeps for it (territory, credit, terms).
+-- ------------------------------------------------------------------- 得意先
+-- 店舗は、関係者としての会社 (名称、住所、連絡先) を表す。
+-- 得意先は、AWJ がその会社について管理する口座 (テリトリー、与信、支払条件) を表す。
 CREATE TABLE sales.store (
     business_entity_id bigint PRIMARY KEY REFERENCES person.business_entity,
     name text NOT NULL,
     name_kana text,
-    corporate_number char(13) UNIQUE,         -- 法人番号; the de-facto key for matching with other systems (名寄せ)
+    corporate_number char(13) UNIQUE,         -- 法人番号。他のシステムとの照合 (名寄せ) に使用する事実上のキー
     customer_segment text NOT NULL CHECK (
         customer_segment IN
         (
             'MASS_RETAILER',     -- 量販店
             'SPECIALTY_DEALER',  -- 専門店
             'ECOMMERCE',         -- EC 事業者
-            'CORPORATE',         -- 法人直販 (シェアサイクル事業者等)
+            'CORPORATE',         -- 法人直販 (シェアサイクル事業者など)
             'OVERSEAS_DISTRIBUTOR'
         )
     ),
@@ -201,10 +199,10 @@ SELECT public.add_audit('sales.store');
 
 CREATE TABLE sales.customer (
     customer_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    store_id bigint NOT NULL UNIQUE REFERENCES sales.store,   -- B2B only: no PersonID
+    store_id bigint NOT NULL UNIQUE REFERENCES sales.store,   -- 企業間取引だけを扱うため、PersonID を持たない
     territory_id bigint NOT NULL REFERENCES sales.sales_territory,
     account_number text NOT NULL UNIQUE,
-    parent_customer_id bigint REFERENCES sales.customer,   -- 企業グループ (customer hierarchy)
+    parent_customer_id bigint REFERENCES sales.customer,   -- 企業グループ (得意先の階層)
     price_list_id bigint NOT NULL REFERENCES sales.price_list,
     payment_term_code text NOT NULL REFERENCES finance.payment_term,
     currency_code char(3) NOT NULL REFERENCES sales.currency,
@@ -222,15 +220,15 @@ SELECT public.add_audit('sales.customer');
 CREATE INDEX ix_customer_territory ON sales.customer (territory_id);
 CREATE INDEX ix_customer_updated_at ON sales.customer (updated_at);
 
--- ============================================================ sales orders
--- Document numbers are composed by the API, e.g. SO-202612-000123. They are
--- not gapless (gaps are a realistic DQ finding).
+-- ==================================================================== 受注
+-- 伝票番号は API が生成する (例: SO-202612-000123)。欠番が生じることがある
+-- (欠番は、データ品質検査で見つかる現実的な事象である)。
 CREATE SEQUENCE sales.sales_order_number_seq;
 
 CREATE TABLE sales.sales_order_header (
     sales_order_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    order_date date NOT NULL,            -- business (event) date, Asia/Tokyo
-    due_date date,                     -- 納期: when the customer wants the goods (not the payment due date)
+    order_date date NOT NULL,            -- 業務日付 (Asia/Tokyo)
+    due_date date,                     -- 納期: 得意先が商品の受取を希望する日 (支払期日ではない)
     status text NOT NULL DEFAULT 'DRAFT' CHECK (
         status IN
         (
@@ -246,8 +244,8 @@ CREATE TABLE sales.sales_order_header (
     sales_order_number text NOT NULL UNIQUE,
     purchase_order_number text,                     -- 先方注文番号
     customer_id bigint NOT NULL REFERENCES sales.customer,
-    -- snapshots taken at order time; they intentionally diverge from the
-    -- customer after a territory realignment or term change
+    -- 受注時点の値を記録する。テリトリーの再編や条件の変更の後は、
+    -- 意図的に得意先の現在の値と異なる値になる
     sales_person_id bigint REFERENCES sales.sales_person,
     territory_id bigint NOT NULL REFERENCES sales.sales_territory,
     price_list_id bigint NOT NULL REFERENCES sales.price_list,
@@ -255,13 +253,13 @@ CREATE TABLE sales.sales_order_header (
     bill_to_address_id bigint NOT NULL REFERENCES person.address,
     ship_to_address_id bigint NOT NULL REFERENCES person.address,
     currency_code char(3) NOT NULL REFERENCES sales.currency,
-    currency_rate_id bigint REFERENCES sales.currency_rate,                 -- NULL for JPY
-    -- survives later corrections of the rate
+    currency_rate_id bigint REFERENCES sales.currency_rate,                 -- JPY では NULL
+    -- 後からレートを訂正しても変わらない
     exchange_rate_to_jpy numeric(18, 6) NOT NULL CHECK (exchange_rate_to_jpy > 0),
-    -- header totals are denormalised from the lines (as in AW). Keeping them
-    -- lets downstream tests reconcile header vs. sum(lines).
-    sub_total numeric(18, 2) NOT NULL DEFAULT 0,   -- excl. tax, transaction currency
-    tax_amt numeric(18, 2) NOT NULL DEFAULT 0,   -- estimate; legally binding tax is on the invoice
+    -- ヘッダーの合計は、AW と同じく明細から求めて重複して保持する。
+    -- 下流のテストで、ヘッダーと sum(明細) を突き合わせられるようにするためである。
+    sub_total numeric(18, 2) NOT NULL DEFAULT 0,   -- 税抜、取引通貨
+    tax_amt numeric(18, 2) NOT NULL DEFAULT 0,   -- 見積額。法的に有効な税額は請求書に記載する
     total_due numeric(18, 2) NOT NULL DEFAULT 0,
     comment text,
     CONSTRAINT ck_soh_cancel_reason CHECK ((status = 'CANCELLED') = (cancel_reason_code IS NOT NULL)),
@@ -285,14 +283,14 @@ CREATE TABLE sales.sales_order_detail (
     cancelled_qty numeric(18, 3) NOT NULL DEFAULT 0 CHECK (cancelled_qty >= 0),
     product_id bigint NOT NULL REFERENCES production.product,
     special_offer_id bigint NOT NULL,
-    location_id bigint NOT NULL REFERENCES production.location,        -- ships from
+    location_id bigint NOT NULL REFERENCES production.location,        -- 出荷元
     unit_measure_code text NOT NULL REFERENCES production.unit_measure,
-    unit_list_price numeric(18, 4) NOT NULL CHECK (unit_list_price >= 0),  -- price list price at order date
-    unit_price numeric(18, 4) NOT NULL CHECK (unit_price >= 0),       -- negotiated price
+    unit_list_price numeric(18, 4) NOT NULL CHECK (unit_list_price >= 0),  -- 受注日時点の価格表の価格
+    unit_price numeric(18, 4) NOT NULL CHECK (unit_price >= 0),       -- 交渉後の価格
     unit_price_discount numeric(5, 4) NOT NULL DEFAULT 0 CHECK (unit_price_discount >= 0 AND unit_price_discount < 1),
-    line_total numeric(18, 2) NOT NULL,                               -- excl. tax
+    line_total numeric(18, 2) NOT NULL,                               -- 税抜
     tax_category_code text NOT NULL REFERENCES sales.tax_category,
-    tax_rate numeric(5, 4) NOT NULL,                                -- snapshot at order date
+    tax_rate numeric(5, 4) NOT NULL,                                -- 受注日時点の値
     line_status text NOT NULL DEFAULT 'OPEN' CHECK (
         line_status IN
         ('OPEN', 'PARTIALLY_SHIPPED', 'SHIPPED', 'CANCELLED')
@@ -305,8 +303,8 @@ SELECT public.add_audit('sales.sales_order_detail');
 CREATE INDEX ix_sod_product ON sales.sales_order_detail (product_id);
 CREATE INDEX ix_sod_updated_at ON sales.sales_order_detail (updated_at);
 
--- Append-only status log, written by trigger so that it is complete no matter
--- which client (API, batch, manual SQL) changed the status.
+-- 追加専用のステータス履歴。どのクライアント (API、バッチ、手動の SQL) がステータスを変更しても
+-- 漏れなく記録されるように、トリガーで書き込む。
 CREATE TABLE sales.sales_order_status_history (
     sales_order_status_history_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     sales_order_id bigint NOT NULL REFERENCES sales.sales_order_header,
@@ -351,12 +349,12 @@ BEGIN
     RETURN NULL;
 END;
 $$;
--- AFTER trigger: runs after trg_touch_row has populated audit columns.
+-- AFTER トリガー: trg_touch_row が監査列を設定した後に実行される。
 CREATE TRIGGER trg_sales_order_status
 AFTER INSERT OR UPDATE OF status ON sales.sales_order_header
 FOR EACH ROW EXECUTE FUNCTION sales.tg_sales_order_status();
 
--- ============================================================== fixed values
+-- ==================================================================== 固定値
 INSERT INTO sales.currency (currency_code, name, minor_unit) VALUES
     ('JPY', '日本円', 0), ('USD', '米ドル', 2), ('EUR', 'ユーロ', 2),
     ('CNY', '人民元', 2), ('TWD', '新台湾ドル', 2), ('KRW', '韓国ウォン', 0), ('AUD', '豪ドル', 2);
@@ -394,7 +392,7 @@ VALUES
     ('NET30', '都度請求 Net 30', 'PER_SHIPMENT', NULL, 0, NULL, 30),
     ('PREPAID', '前払い', 'PER_SHIPMENT', NULL, 0, NULL, 0);
 
--- Fiscal periods FY2020..FY2032 (April start, i.e. 3月決算).
+-- 2020年度から2032年度までの会計期間 (4月開始、3月決算)。
 INSERT INTO finance.fiscal_period (fiscal_year, fiscal_period, start_date, end_date)
 SELECT
     fy,

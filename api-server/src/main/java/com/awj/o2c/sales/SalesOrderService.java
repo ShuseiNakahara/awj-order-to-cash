@@ -121,7 +121,7 @@ public class SalesOrderService {
     this.outbox = outbox;
   }
 
-  // ------------------------------------------------------------------ read
+  // ------------------------------------------------------------------ 参照
 
   private static Header header(ResultSet rs) throws SQLException {
     SalesOrder o =
@@ -266,7 +266,7 @@ public class SalesOrderService {
     });
   }
 
-  // ---------------------------------------------------------------- create
+  // ------------------------------------------------------------------ 作成
 
   private record CustomerCtx(
       long id,
@@ -284,7 +284,7 @@ public class SalesOrderService {
   private record ProductCtx(
       long id, String uom, String taxCategory, LocalDate sellStart, LocalDate sellEnd) {}
 
-  /** The customer, if it may place orders. */
+  /** 注文が可能な場合に、得意先を返す。 */
   private CustomerCtx orderingCustomer(String accountNumber) {
     CustomerCtx cust =
         jdbc.sql(
@@ -500,9 +500,8 @@ public class SalesOrderService {
   private record Offer(long id, BigDecimal discountPct) {}
 
   /**
-   * The largest discount among the special offers that cover the product, date and quantity (both
-   * ends inclusive). Every product belongs to NO_DISCOUNT, so there is always one; a negotiated
-   * price does not add up with an offer.
+   * 商品、日付、数量 (いずれも両端を含む) が条件を満たす特売のうち、最大の割引率。 すべての商品は NO_DISCOUNT に属するため、該当する特売は必ず 1 件以上ある。
+   * 交渉で決めた価格に、特売の割引は重ねない。
    */
   private Offer bestOffer(long productId, LocalDate orderDate, BigDecimal qty, boolean negotiated) {
     return jdbc.sql(
@@ -542,7 +541,7 @@ public class SalesOrderService {
                 "No " + type + " address" + (addressCode == null ? "" : " '" + addressCode + "'")));
   }
 
-  /** West Japan ships from Kansai, everything else (incl. export) from Kanto. */
+  /** 西日本は関西から、それ以外 (輸出を含む) は関東から出荷する。 */
   private long defaultLocation(long shipToAddressId) {
     return jdbc.sql(
             """
@@ -557,12 +556,9 @@ public class SalesOrderService {
         .single();
   }
 
-  // --------------------------------------------------------------- actions
+  // ------------------------------------------------------------------ 操作
 
-  /**
-   * Exposure in JPY = open receivables + shipped-not-invoiced + open order backlog (all tax
-   * included).
-   */
+  /** 与信の使用額 (JPY) = 売掛金の残高 + 出荷済みで未請求の金額 + 受注残 (すべて税込)。 */
   BigDecimal exposureJpy(long customerId) {
     return jdbc.sql(
             """

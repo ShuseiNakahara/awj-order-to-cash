@@ -17,10 +17,10 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.ruff.lint]
-# I: import order, ANN: annotations required and no Any, PGH: no blanket ignores, PYI: typing idioms,
-# S: security
+# I: import の順序、ANN: 型注釈を必須とし Any を禁止、PGH: 包括的な抑制を禁止、
+# PYI: 型付けの慣用的な書き方、S: セキュリティ
 extend-select = ["I", "ANN", "PGH", "PYI", "S"]
-# S101: assert is used in the tests, S311: random generates the transactions, not secrets
+# S101: テストで assert を使用する。S311: random は取引の生成に使用し、シークレットには使用しない
 ignore = ["S101", "S311"]
 
 [tool.setuptools.packages.find]

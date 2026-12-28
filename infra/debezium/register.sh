@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Registers both Debezium connectors with the local Kafka Connect.
+# 2 つの Debezium コネクタを、ローカルの Kafka Connect に登録する。
 set -eu
 cd "$(dirname "$0")"
 for f in o2c-cdc.json o2c-outbox.json; do

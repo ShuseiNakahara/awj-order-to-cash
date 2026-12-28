@@ -12,14 +12,14 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
-/** One customer through the whole O2C process, exclusively via the API. */
+/** 1 社の得意先について、O2C の全工程を API だけで実行する。 */
 class OrderToCashFlowIT extends IntegrationTestBase {
 
   static String suffix() {
     return UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
   }
 
-  /** Creates two products (standard + reduced tax) and dealer prices. Returns their SKUs. */
+  /** 商品 2 件 (標準税率と軽減税率) と仕切価格を作成し、SKU を返す。 */
   List<String> products(String sfx) {
     String bike = "IT-BK-" + sfx, gel = "IT-GEL-" + sfx;
     assertThat(
@@ -152,7 +152,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     List<String> skus = products(sfx);
     String cust = customer(sfx, "EOM_NEXT_EOM", "50000000");
 
-    // ---- order (idempotent create)
+    // ---- 受注 (冪等な作成)
     Map<String, Object> order =
         map(
             "accountNumber",
@@ -202,7 +202,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     Res duplicatePo = post(SALES, "/sales-orders", order);
     assertThat(duplicatePo.status()).as("same customer PO twice").isEqualTo(409);
 
-    // ---- optimistic locking
+    // ---- 楽観ロック
     assertThat(call(SALES, "POST", "/sales-orders/" + so + ":confirm", null, Map.of()).status())
         .isEqualTo(428);
     assertThat(action(SALES, "/sales-orders/" + so + ":confirm", "\"99\"", null).status())
@@ -210,7 +210,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     Res confirmed = action(SALES, "/sales-orders/" + so + ":confirm", created.etag(), null);
     assertThat(confirmed.text("status")).isEqualTo("CONFIRMED");
 
-    // ---- partial shipment, over-shipment rejected
+    // ---- 分納と、受注数量を超える出荷の拒否
     Res over =
         post(
             WAREHOUSE,
@@ -285,7 +285,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     assertThat(delivered.text("status")).isEqualTo("DELIVERED");
     assertThat(get(SALES, "/sales-orders/" + so).text("status")).isEqualTo("SHIPPED");
 
-    // ---- 締め請求 (month end)
+    // ---- 締め請求 (月末)
     Res run = post(BILLING, "/billing-runs", map("closingDate", "2026-10-31"));
     assertThat(run.status()).as(run.body().toString()).isEqualTo(202);
     assertThat(run.text("status")).isEqualTo("COMPLETED");
@@ -302,7 +302,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     assertThat(get(SALES, "/sales-orders/" + so).text("status")).isEqualTo("CLOSED");
     String invoiceNumber = inv.get("invoiceNumber").asString();
 
-    // ---- receipt: payer name in half-width kana with blanks, bank fee deducted
+    // ---- 入金: 振込名義は空白を含む半角カナで、振込手数料が差し引かれている
     Res rc =
         post(
             AR,
@@ -373,7 +373,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     assertThat(get(AR, "/receivables/open-items?accountNumber=" + cust).body().get("items"))
         .isEmpty();
 
-    // ---- append-only correction: reverse the bank fee
+    // ---- 追加だけによる訂正: 振込手数料の消込を取り消す
     long feeId = applied.body().get("applications").get(1).get("applicationId").asLong();
     Res reversed =
         post(
@@ -398,7 +398,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     assertThat(open.get(0).get("openAmount").asString()).isEqualTo("660.00");
     assertThat(open.get(0).get("daysPastDue").asInt()).isEqualTo(31);
 
-    // ---- audit trail: actor recorded on rows, history and outbox
+    // ---- 監査証跡: 行、履歴、outbox に操作者が記録される
     try (Connection c = DriverManager.getConnection(dbUrl())) {
       ResultSet rs =
           c.createStatement()
@@ -513,7 +513,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     assertThat(cm.get("totalDue").asString()).isEqualTo("-6065.00"); // -5616 + trunc(-449.28)
     assertThat(cm.get("originalInvoiceNumber").asString()).isEqualTo(shipped.text("invoiceNumber"));
 
-    // ---- 赤伝相殺: the customer pays invoice minus credit memo; AR clears both from one receipt
+    // ---- 赤伝相殺: 得意先が請求額から赤伝の額を差し引いて支払い、1 件の入金で両方を消し込む
     Res rc =
         post(
             AR,
@@ -618,7 +618,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                 "lines",
                 List.of(map("productNumber", skus.get(1), "quantity", "1"))));
     action(SALES, "/sales-orders/" + o.text("salesOrderNumber") + ":confirm", o.etag(), null);
-    // FY2026 P2 = May 2026
+    // 2026年度の第2期 = 2026年5月
     assertThat(action(FINANCE, "/fiscal-periods/2026/2:close", "\"0\"", null).status())
         .isIn(204, 409);
     Res sh =
@@ -648,7 +648,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
   void creditHold_requiresCreditController_andSegregationOfDuties() {
     String sfx = suffix();
     List<String> skus = products(sfx);
-    String cust = customer(sfx, "EOM_NEXT_EOM", "100000"); // far below one bike
+    String cust = customer(sfx, "EOM_NEXT_EOM", "100000"); // 自転車 1 台の価格を大きく下回る
     Res o =
         post(
             SALES,
@@ -689,7 +689,7 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                 .status())
         .as("sales lacks credit.approve")
         .isEqualTo(403);
-    // an admin who also created the order may not release it (SoD)
+    // 受注を作成した本人は、管理者であっても与信保留を解除できない (職務分掌)
     Res own =
         post(
             ADMIN,

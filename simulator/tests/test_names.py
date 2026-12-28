@@ -23,9 +23,7 @@ def test_corporate_numbers_carry_a_valid_check_digit() -> None:
 
 
 def test_jan_check_digit() -> None:
-    assert (
-        names.jan_code("4901234", 56789) == "4901234567894"
-    )  # textbook GTIN-13 example
+    assert names.jan_code("4901234", 56789) == "4901234567894"  # GTIN-13 の教科書的な例
 
 
 def test_generation_is_deterministic_for_a_seed() -> None:

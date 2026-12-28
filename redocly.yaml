@@ -1,7 +1,7 @@
 extends: [recommended]
 telemetry: off
 rules:
-  # every operation documents its errors as a "default" response
+  # すべての操作は、エラーを "default" レスポンスとして記述している
   operation-4xx-response: off
-  # this is a local environment
+  # ローカル環境である
   no-server-example.com: off

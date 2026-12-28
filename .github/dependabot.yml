@@ -1,5 +1,5 @@
-# Weekly version updates, once a release is 7 days old (security updates do not wait).
-# Decision: docs/decisions/0005-choose-security-scanners.md
+# 公開から 7 日が経過した版へ、週に 1 回更新する (セキュリティ更新は待たない)。
+# 決定の記録: docs/decisions/0005-choose-security-scanners.md
 version: 2
 updates:
   - package-ecosystem: maven

@@ -193,7 +193,7 @@ public class ShipmentService {
     });
   }
 
-  // ---------------------------------------------------------------- create
+  // ------------------------------------------------------------------ 作成
 
   public Shipment create(ShipmentInput in) {
     record Order(long id, long territoryId, String status, LocalDate orderDate) {}
@@ -312,7 +312,7 @@ public class ShipmentService {
         .single();
   }
 
-  // --------------------------------------------------------------- actions
+  // ------------------------------------------------------------------ 操作
 
   public Shipment ship(String number, int expectedVersion, ShipInput in) {
     return tx.run(() -> {

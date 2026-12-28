@@ -5,7 +5,7 @@ import java.time.LocalDate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
-/** Resolves business keys in requests to surrogate ids (422 when unknown). */
+/** 要求に含まれる業務キーを、サロゲートキーに変換する (存在しない場合は 422)。 */
 @Component
 public class Refs {
   public record CurrencyRate(Long id, BigDecimal toJpy) {}
@@ -25,7 +25,7 @@ public class Refs {
             ApiException.unprocessable("unknown-reference", "Unknown " + what + " '" + key + "'"));
   }
 
-  /** Next document number, e.g. SO-202504-000001. */
+  /** 次の伝票番号 (例: SO-202504-000001)。 */
   public static String nextNumber(JdbcClient jdbc, String prefix, LocalDate date, String sequence) {
     long n =
         jdbc.sql("SELECT nextval(CAST(:s AS regclass))")
@@ -99,7 +99,7 @@ public class Refs {
         "state or province");
   }
 
-  /** Latest rate to JPY on or before the date. The id is null for JPY itself. */
+  /** 指定日以前で最新の、対 JPY レート。JPY 自体の場合、ID は null になる。 */
   public CurrencyRate currencyRate(String currency, LocalDate date) {
     if (currency.equals("JPY")) return new CurrencyRate(null, BigDecimal.ONE);
     return jdbc.sql(

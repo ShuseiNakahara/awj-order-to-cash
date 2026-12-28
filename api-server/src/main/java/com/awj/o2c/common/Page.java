@@ -6,7 +6,7 @@ import java.util.function.Function;
 
 public record Page<T>(List<T> items, String nextCursor) {
 
-  /** rows were fetched with LIMIT limit+1; the extra row only signals that more exist. */
+  /** rows は LIMIT limit+1 で取得した行である。余分な 1 行は、続きがあることの判定にだけ使用する。 */
   public static <T> Page<T> of(
       List<T> rows, int limit, Function<T, OffsetDateTime> updatedAt, Function<T, String> key) {
     if (rows.size() <= limit) return new Page<>(rows, null);

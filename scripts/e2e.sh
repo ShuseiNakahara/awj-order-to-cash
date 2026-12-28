@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Starts the whole compose stack, simulates one month, and checks that CDC and
-# outbox events reached Kafka. Needs .env and EMPTY volumes. Leaves the stack up.
+# Compose の全サービスを起動して 1 か月分をシミュレートし、CDC と outbox のイベントが
+# Kafka に届いたことを確認する。.env と「空の」ボリュームが必要である。終了後もサービスは停止しない。
 set -euo pipefail
 shopt -s inherit_errexit
 cd "$(dirname "$0")/.."
 
 sql() { docker compose exec -T postgres psql -U o2c_owner -d o2c -Atc "$1"; }
-# number of messages in all topics matching a regex
+# 正規表現に一致するすべてのトピックのメッセージ数
 messages() {
   docker compose exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 \
     --topic-partitions "$1" | awk -F: '{ s += $3 } END { print s + 0 }'
@@ -17,7 +17,7 @@ ready() {
     exit 1
   fi
 }
-# retry "command" "what": until it succeeds, for up to about 2 minutes
+# retry "コマンド" "対象": 成功するまで、最長で約 2 分間繰り返す
 retry() {
   for _ in $(seq 60); do
     if "$1"; then return; fi
@@ -32,7 +32,7 @@ ready http://localhost:8180/realms/awj/.well-known/openid-configuration
 ready http://localhost:8083/connectors
 
 ./infra/debezium/register.sh >/dev/null
-# the outbox connector takes no snapshot: events written before its slot exists are lost
+# outbox コネクタはスナップショットを取得しないため、スロットの作成前に書き込まれたイベントは失われる
 slots_active() {
   local slots
   slots=$(sql "SELECT count(*) FROM pg_replication_slots WHERE active")
@@ -49,7 +49,7 @@ if grep -q 'rejected:' <<<"$out"; then
   echo "the API rejected simulated events"; exit 1
 fi
 
-# the status history is insert-only, so one row = one CDC message
+# ステータス履歴は追加専用であるため、1 行が 1 件の CDC メッセージになる
 delivered() {
   local db kafka history events
   db=$(sql "SELECT (SELECT count(*) FROM sales.sales_order_status_history), (SELECT count(*) FROM integration.outbox_event)")

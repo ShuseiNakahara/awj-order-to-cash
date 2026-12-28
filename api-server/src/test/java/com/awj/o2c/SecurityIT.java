@@ -36,7 +36,7 @@ class SecurityIT extends IntegrationTestBase {
     Res r = post(scopeWithoutRole, "/billing-runs", map("closingDate", "2026-10-20"));
     assertThat(r.status()).isEqualTo(403);
     assertThat(r.header("Content-Type")).contains("application/problem+json");
-    // auditor may read everything
+    // auditor はすべてを参照できる
     assertThat(
             get(new Caller("auditor", List.of("auditor"), List.of("orders.read")), "/sales-orders")
                 .status())
@@ -73,7 +73,7 @@ class SecurityIT extends IntegrationTestBase {
 
   @Test
   void salesRep_onlySeesOwnTerritory() throws Exception {
-    // employee E0102 (JP-EAST) is linked to this IdP subject
+    // 従業員 E0102 (JP-EAST) は、この IdP の subject に対応する
     Caller rep =
         new Caller(
             "rep-e0102",

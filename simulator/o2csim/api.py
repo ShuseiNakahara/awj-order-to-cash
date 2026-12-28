@@ -1,11 +1,10 @@
-"""Thin client for the O2C API, one OAuth2 client per business desk.
+"""O2C API の薄いクライアント。部門ごとに 1 つの OAuth2 クライアントを使用する。
 
-* Tokens come from the client-credentials grant and are cached until shortly
-  before they expire.
-* Creating POSTs carry an Idempotency-Key derived (UUIDv5) from the run id and
-  a business key, so re-running a simulated day replays instead of duplicating.
-* State transitions read the resource first and send its ETag as If-Match;
-  a transition that already happened is skipped, which also makes replays safe.
+* トークンはクライアントクレデンシャルズグラントで取得し、有効期限の直前までキャッシュする。
+* 作成の POST には、実行 ID と業務キーから導出した Idempotency-Key (UUIDv5) を付ける。
+  同じ日を再度シミュレートしても、重複して作成されず、以前の応答が返る。
+* 状態遷移では、先にリソースを取得し、その ETag を If-Match で送信する。
+  完了済みの遷移は省略するため、再実行しても安全である。
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 DESKS = {
-    # desk → (client id, env var holding its secret)
+    # 部門 → (クライアント ID、シークレットを保持する環境変数)
     "product": ("sim-product-desk", "SIM_PRODUCT_DESK_SECRET"),
     "sales": ("sim-sales-desk", "SIM_SALES_DESK_SECRET"),
     "credit": ("sim-credit-desk", "SIM_CREDIT_DESK_SECRET"),
@@ -46,7 +45,7 @@ class ApiError(Exception):
 
 @dataclass
 class Doc:
-    """A response. The body is an object, so that it cannot be read without naming its shape (o2csim.model)."""
+    """レスポンス。本文は object 型とし、構造 (o2csim.model) を指定しないと読み取れないようにする。"""
 
     body: object
     etag: str | None
@@ -84,7 +83,7 @@ class Api:
     def close(self) -> None:
         self.http.close()
 
-    # ------------------------------------------------------------ auth
+    # ------------------------------------------------------------ 認証
     def _token(self, desk: str, force: bool = False) -> str:
         tok = self._tokens.get(desk)
         if tok and not force and tok[1] > time.monotonic() + 30:
@@ -106,7 +105,7 @@ class Api:
         )
         return grant["access_token"]
 
-    # ------------------------------------------------------------ transport
+    # ----------------------------------------------------------------- 通信
     @staticmethod
     def _send(fn: Callable[[], httpx.Response], attempts: int = 6) -> httpx.Response:
         delay = 0.5
@@ -172,7 +171,7 @@ class Api:
             raise ApiError(method, path, r.status_code, body or r.text[:300])
         return Doc(body, r.headers.get("ETag"), r.status_code)
 
-    # ------------------------------------------------------------ verbs
+    # ---------------------------------------------------- HTTP メソッド
     def key(self, business_key: str) -> str:
         return str(uuid.uuid5(self.ns, business_key))
 
@@ -204,7 +203,7 @@ class Api:
         *,
         skip_if: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Doc | None:
-        """GET resource, then POST resource:action with If-Match. Returns None when skip_if says it is done."""
+        """リソースを GET し、If-Match を付けて resource:action に POST する。skip_if が完了済みと判定した場合は None を返す。"""
         for attempt in (0, 1, 2):
             cur = self.get(desk, resource)
             if skip_if and skip_if(cur.read(dict[str, Any])):

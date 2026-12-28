@@ -230,7 +230,7 @@
     },
     {
       "name": "basic",
-      "description": "OpenID Connect scope for the subject (sub) claim",
+      "description": "subject (sub) クレーム用の OpenID Connect スコープ",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "false",
@@ -251,7 +251,7 @@
     },
     {
       "name": "profile",
-      "description": "preferred_username and name; the API records preferred_username as the actor",
+      "description": "preferred_username と name。API は preferred_username を操作者として記録する",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "true",
@@ -288,7 +288,7 @@
     },
     {
       "name": "roles",
-      "description": "Realm roles in realm_access.roles (mapped to ROLE_* by the API)",
+      "description": "realm_access.roles のレルムロール (API が ROLE_* に変換する)",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "false",
@@ -316,7 +316,7 @@
   "clients": [
     {
       "clientId": "o2c-api",
-      "name": "O2C API (resource server)",
+      "name": "O2C API (リソースサーバー)",
       "enabled": true,
       "bearerOnly": true,
       "publicClient": false,
