@@ -1,6 +1,8 @@
 package com.awj.o2c.sales;
 
 import com.awj.o2c.common.*;
+import com.awj.o2c.person.StateProvinceEntity;
+import com.awj.o2c.person.StateProvinceRepository;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -39,12 +41,15 @@ public class TerritoryController {
       """;
 
   private final JdbcClient jdbc;
+  private final StateProvinceRepository stateProvinces;
   private final Tx tx;
   private final Refs refs;
   private final Outbox outbox;
 
-  public TerritoryController(JdbcClient jdbc, Tx tx, Refs refs, Outbox outbox) {
+  public TerritoryController(
+      JdbcClient jdbc, StateProvinceRepository stateProvinces, Tx tx, Refs refs, Outbox outbox) {
     this.jdbc = jdbc;
+    this.stateProvinces = stateProvinces;
     this.tx = tx;
     this.refs = refs;
     this.outbox = outbox;
@@ -62,11 +67,23 @@ public class TerritoryController {
         Audit.from(rs));
   }
 
+  private static StateProvince stateProvince(StateProvinceEntity s) {
+    return new StateProvince(
+        s.countryRegionCode() + "-" + s.stateProvinceCode(),
+        s.countryRegionCode(),
+        s.stateProvinceCode(),
+        s.name(),
+        s.nameEn(),
+        s.areaName(),
+        s.territory().territoryCode(),
+        s.audit());
+  }
+
   private StateProvince load(String key) {
-    return jdbc.sql(SELECT + " WHERE s.country_region_code || '-' || s.state_province_code = :k")
-        .param("k", key)
-        .query(TerritoryController::row)
-        .optional()
+    tx.sync();
+    return stateProvinces
+        .findByKey(key)
+        .map(TerritoryController::stateProvince)
         .orElseThrow(() -> ApiException.notFound("State or province", key));
   }
 
@@ -93,8 +110,8 @@ public class TerritoryController {
 
   @GetMapping("/state-provinces/{stateProvinceKey}")
   @PreAuthorize("hasAuthority('SCOPE_organization.read')")
-  public ResponseEntity<StateProvince> stateProvince(@PathVariable String stateProvinceKey) {
-    StateProvince s = load(stateProvinceKey);
+  public ResponseEntity<StateProvince> get(@PathVariable String stateProvinceKey) {
+    StateProvince s = tx.read(() -> load(stateProvinceKey));
     return ResponseEntity.ok().eTag(ETags.of(s.audit().rowVersion())).body(s);
   }
 
@@ -113,17 +130,8 @@ public class TerritoryController {
         tx.run(() -> {
           StateProvince before = load(stateProvinceKey);
           ETags.check(expected, before.audit().rowVersion(), "State or province");
-          int updated =
-              jdbc.sql(
-                      """
-                      UPDATE person.state_province SET territory_id = :t
-                      WHERE country_region_code = :c AND state_province_code = :s AND row_version = :v
-                      """)
-                  .param("t", refs.territory(patch.territoryCode()))
-                  .param("c", before.countryRegionCode())
-                  .param("s", before.stateProvinceCode())
-                  .param("v", expected)
-                  .update();
+          long territoryId = refs.territory(patch.territoryCode()).getId();
+          int updated = stateProvinces.realign(stateProvinceKey, territoryId, expected);
           if (updated == 0)
             throw ApiException.preconditionFailed("State or province was modified concurrently");
           StateProvince after = load(stateProvinceKey);

@@ -220,7 +220,7 @@ public class ShipmentService {
       throw ApiException.invalidState(
           "Order " + in.salesOrderNumber() + " is " + order.status() + " and cannot be shipped");
     }
-    long location = refs.location(in.locationCode());
+    long location = refs.location(in.locationCode()).getId();
     long shipTo =
         jdbc.sql(
                 "SELECT ship_to_address_id FROM sales.sales_order_header WHERE sales_order_id = :o")
@@ -377,7 +377,8 @@ public class ShipmentService {
           .param("shipped", shippedAt)
           .param(
               "method",
-              refs.shipMethod(in.shipMethodCode() == null ? "CARRIER_A" : in.shipMethodCode()))
+              refs.shipMethod(in.shipMethodCode() == null ? "CARRIER_A" : in.shipMethodCode())
+                  .getId())
           .param("track", in.trackingNumber())
           .param("s", h.id())
           .update();

@@ -31,15 +31,31 @@ public class PriceController {
       @NotNull LocalDate startDate, @NotEmpty List<@Valid RevisionItem> items) {}
 
   private final JdbcClient jdbc;
+  private final PriceListItemRepository prices;
   private final Refs refs;
   private final Idempotency idempotency;
   private final Outbox outbox;
 
-  public PriceController(JdbcClient jdbc, Refs refs, Idempotency idempotency, Outbox outbox) {
+  public PriceController(
+      JdbcClient jdbc,
+      PriceListItemRepository prices,
+      Refs refs,
+      Idempotency idempotency,
+      Outbox outbox) {
     this.jdbc = jdbc;
+    this.prices = prices;
     this.refs = refs;
     this.idempotency = idempotency;
     this.outbox = outbox;
+  }
+
+  private static Price price(PriceListItemEntity i) {
+    return new Price(
+        i.product.productNumber(),
+        i.startDate,
+        i.endDate,
+        Money.str(i.unitPrice),
+        i.priceList.currencyCode());
   }
 
   @GetMapping
@@ -49,7 +65,7 @@ public class PriceController {
       @RequestParam(required = false) LocalDate asOf,
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false) Integer limit) {
-    long pl = refs.priceList(priceListCode);
+    long pl = refs.priceList(priceListCode).getId();
     int lim = Cursor.limit(limit);
     LocalDate d = asOf == null ? BusinessCalendar.today() : asOf;
     List<Price> rows =
@@ -94,42 +110,14 @@ public class PriceController {
         in,
         HttpStatus.CREATED,
         () -> {
-          long pl = refs.priceList(priceListCode);
+          long pl = refs.priceList(priceListCode).getId();
           for (RevisionItem item : in.items()) {
-            long product =
-                jdbc.sql(
-                        "SELECT product_id FROM production.product WHERE product_number = :productNumber")
-                    .param("productNumber", item.productNumber())
-                    .query(Long.class)
-                    .optional()
-                    .orElseThrow(() ->
-                        ApiException.unprocessable(
-                            "unknown-reference",
-                            "Unknown productNumber '" + item.productNumber() + "'"));
-            int later =
-                jdbc.sql(
-                        """
-                        SELECT count(*) FROM sales.price_list_item
-                        WHERE price_list_id = :pl AND product_id = :p AND start_date > :d
-                        """)
-                    .param("pl", pl)
-                    .param("p", product)
-                    .param("d", in.startDate())
-                    .query(Integer.class)
-                    .single();
-            if (later > 0) {
+            long product = refs.product(item.productNumber()).getId();
+            if (prices.existsAfter(pl, product, in.startDate())) {
               throw ApiException.unprocessable(
                   "price-history", "A later price already exists for " + item.productNumber());
             }
-            jdbc.sql(
-                    """
-                    UPDATE sales.price_list_item SET end_date = CAST(:d AS date) - 1
-                    WHERE price_list_id = :pl AND product_id = :p AND start_date < :d AND (end_date IS NULL OR end_date >= :d)
-                    """)
-                .param("pl", pl)
-                .param("p", product)
-                .param("d", in.startDate())
-                .update();
+            prices.endPrevious(pl, product, in.startDate(), in.startDate().minusDays(1));
             jdbc.sql(
                     """
                     INSERT INTO sales.price_list_item (price_list_id, product_id, start_date, unit_price)
@@ -142,34 +130,23 @@ public class PriceController {
                 .param("price", Money.required("unitPrice", item.unitPrice()))
                 .update();
           }
-          List<Price> prices =
-              jdbc.sql(
-                      """
-                      SELECT p.product_number, i.start_date, i.end_date, i.unit_price, l.currency_code
-                      FROM sales.price_list_item i JOIN production.product p USING (product_id) JOIN sales.price_list l USING (price_list_id)
-                      WHERE i.price_list_id = :pl AND i.start_date = :d AND p.product_number = ANY(:numbers) ORDER BY p.product_number
-                      """)
-                  .param("pl", pl)
-                  .param("d", in.startDate())
-                  .param(
-                      "numbers",
-                      in.items().stream().map(RevisionItem::productNumber).toArray(String[]::new))
-                  .query((rs, i) ->
-                      new Price(
-                          rs.getString(1),
-                          rs.getObject(2, LocalDate.class),
-                          rs.getObject(3, LocalDate.class),
-                          Money.str(rs.getBigDecimal(4)),
-                          rs.getString(5)))
-                  .list();
+          List<Price> revised =
+              prices
+                  .findRevised(
+                      pl,
+                      in.startDate(),
+                      in.items().stream().map(RevisionItem::productNumber).toList())
+                  .stream()
+                  .map(PriceController::price)
+                  .toList();
           outbox.publish(
               "PriceList",
               priceListCode,
               "PricesRevised",
               in.startDate(),
               Outbox.payload(
-                  "priceListCode", priceListCode, "startDate", in.startDate(), "items", prices));
-          return new Idempotency.Created<>(Map.of("items", prices), null, null);
+                  "priceListCode", priceListCode, "startDate", in.startDate(), "items", revised));
+          return new Idempotency.Created<>(Map.of("items", revised), null, null);
         });
   }
 }

@@ -2,6 +2,7 @@ package com.awj.o2c.sales;
 
 import com.awj.o2c.common.*;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -61,11 +62,26 @@ public class SpecialOfferController {
       """;
 
   private final JdbcClient jdbc;
+  private final EntityManager em;
+  private final Tx tx;
+  private final Refs refs;
+  private final SpecialOfferRepository specialOffers;
   private final Idempotency idempotency;
   private final Outbox outbox;
 
-  public SpecialOfferController(JdbcClient jdbc, Idempotency idempotency, Outbox outbox) {
+  public SpecialOfferController(
+      JdbcClient jdbc,
+      EntityManager em,
+      Tx tx,
+      Refs refs,
+      SpecialOfferRepository specialOffers,
+      Idempotency idempotency,
+      Outbox outbox) {
     this.jdbc = jdbc;
+    this.em = em;
+    this.tx = tx;
+    this.refs = refs;
+    this.specialOffers = specialOffers;
     this.idempotency = idempotency;
     this.outbox = outbox;
   }
@@ -85,37 +101,39 @@ public class SpecialOfferController {
         Audit.from(rs));
   }
 
-  private SpecialOffer load(String code) {
-    return jdbc.sql(SELECT + " WHERE o.special_offer_code = :c")
-        .param("c", code)
-        .query(SpecialOfferController::row)
-        .optional()
+  private static SpecialOffer specialOffer(SpecialOfferEntity o) {
+    return new SpecialOffer(
+        o.specialOfferCode,
+        o.description,
+        Money.str(o.discountPct),
+        o.type,
+        o.category,
+        o.startDate,
+        o.endDate,
+        o.minQty,
+        o.maxQty,
+        o.products.stream().map(l -> l.product().productNumber()).toList(),
+        o.audit());
+  }
+
+  private SpecialOfferEntity load(String code) {
+    tx.sync();
+    return specialOffers
+        .findWithProducts(code)
         .orElseThrow(() -> ApiException.notFound("Special offer", code));
   }
 
-  private void link(String offerCode, List<String> productNumbers) {
+  /** 登録済みの商品は無視する。 */
+  private void link(long specialOfferId, List<String> productNumbers) {
     for (String number : productNumbers) {
-      // 行がない場合は、登録済みか、存在しない商品である
-      int added =
-          jdbc.sql(
-                  """
-                  INSERT INTO sales.special_offer_product (special_offer_id, product_id)
-                  SELECT o.special_offer_id, p.product_id FROM sales.special_offer o, production.product p
-                  WHERE o.special_offer_code = :o AND p.product_number = :p
-                  ON CONFLICT DO NOTHING
-                  """)
-              .param("o", offerCode)
-              .param("p", number)
-              .update();
-      if (added == 0
-          && jdbc.sql("SELECT 1 FROM production.product WHERE product_number = :p")
-              .param("p", number)
-              .query(Integer.class)
-              .optional()
-              .isEmpty()) {
-        throw ApiException.unprocessable(
-            "unknown-reference", "Unknown productNumber '" + number + "'");
-      }
+      jdbc.sql(
+              """
+              INSERT INTO sales.special_offer_product (special_offer_id, product_id) VALUES (:o, :p)
+              ON CONFLICT DO NOTHING
+              """)
+          .param("o", specialOfferId)
+          .param("p", refs.product(number).getId())
+          .update();
     }
   }
 
@@ -140,24 +158,20 @@ public class SpecialOfferController {
         in,
         HttpStatus.CREATED,
         () -> {
-          jdbc.sql(
-                  """
-                  INSERT INTO sales.special_offer (special_offer_code, description, discount_pct, type, category,
-                                                   start_date, end_date, min_qty, max_qty)
-                  VALUES (:code, :descr, :pct, :type, :cat, :s, :e, :min, :max)
-                  """)
-              .param("code", in.specialOfferCode())
-              .param("descr", in.description())
-              .param("pct", Money.required("discountPct", in.discountPct()))
-              .param("type", in.type())
-              .param("cat", in.category())
-              .param("s", in.startDate())
-              .param("e", in.endDate())
-              .param("min", in.minQty() == null ? 0 : in.minQty())
-              .param("max", in.maxQty())
-              .update();
-          link(in.specialOfferCode(), in.productNumbers());
-          SpecialOffer o = load(in.specialOfferCode());
+          SpecialOfferEntity created = new SpecialOfferEntity();
+          created.specialOfferCode = in.specialOfferCode();
+          created.description = in.description();
+          created.discountPct = Money.required("discountPct", in.discountPct());
+          created.type = in.type();
+          created.category = in.category();
+          created.startDate = in.startDate();
+          created.endDate = in.endDate();
+          created.minQty = in.minQty() == null ? 0 : in.minQty();
+          created.maxQty = in.maxQty();
+          em.persist(created);
+          em.flush();
+          link(created.id, in.productNumbers());
+          SpecialOffer o = specialOffer(load(in.specialOfferCode()));
           outbox.publish(
               "SpecialOffer", o.specialOfferCode(), "SpecialOfferCreated", o.startDate(), o);
           return new Idempotency.Created<>(o, null, null);
@@ -177,9 +191,8 @@ public class SpecialOfferController {
         in,
         HttpStatus.CREATED,
         () -> {
-          load(specialOfferCode);
-          link(specialOfferCode, in.productNumbers());
-          SpecialOffer o = load(specialOfferCode);
+          link(load(specialOfferCode).id, in.productNumbers());
+          SpecialOffer o = specialOffer(load(specialOfferCode));
           outbox.publish(
               "SpecialOffer",
               specialOfferCode,

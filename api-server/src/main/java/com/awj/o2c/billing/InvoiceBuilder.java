@@ -135,7 +135,7 @@ public class InvoiceBuilder {
             .param("d", invoiceDate)
             .param("due", dueDate(c.term(), invoiceDate))
             .param("cur", c.currency())
-            .param("rateId", rate.id())
+            .param("rateId", rate.entity() == null ? null : rate.entity().getId())
             .param("rate", rate.toJpy())
             .query(Long.class)
             .single();

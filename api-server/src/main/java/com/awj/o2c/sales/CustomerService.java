@@ -1,15 +1,16 @@
 package com.awj.o2c.sales;
 
 import com.awj.o2c.common.*;
+import com.awj.o2c.person.*;
+import com.awj.o2c.receivables.CustomerPayerAliasEntity;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.*;
@@ -95,132 +96,131 @@ public class CustomerService {
       List<Contact> contacts,
       @JsonUnwrapped Audit audit) {}
 
-  private record Row(long id, long storeId, long territoryId, Customer customer) {}
-
   private static final String SELECT =
       """
-      SELECT c.customer_id, c.store_id, c.account_number, s.name, s.name_kana, s.corporate_number, s.customer_segment,
-             p.account_number AS parent_code, t.territory_code, c.territory_id, e.employee_number,
-             pl.price_list_code, c.payment_term_code, c.currency_code, c.tax_treatment, c.credit_limit_jpy,
-             c.credit_status, c.invoice_delivery_method, c.onboarded_on, c.is_active,
-             c.created_at, c.created_by, c.updated_at, c.updated_by, c.row_version
+      SELECT c.account_number
       FROM sales.customer c
-      JOIN sales.store s ON s.business_entity_id = c.store_id
       JOIN sales.sales_territory t ON t.territory_id = c.territory_id
-      JOIN sales.price_list pl ON pl.price_list_id = c.price_list_id
-      LEFT JOIN sales.customer p ON p.customer_id = c.parent_customer_id
-      LEFT JOIN human_resources.employee e ON e.business_entity_id = s.sales_person_id
       """;
 
   private final JdbcClient jdbc;
+  private final EntityManager em;
+  private final CustomerRepository customers;
+  private final ContactPointRepository contactPoints;
   private final Tx tx;
   private final Refs refs;
   private final DataScope scope;
   private final Outbox outbox;
 
-  public CustomerService(JdbcClient jdbc, Tx tx, Refs refs, DataScope scope, Outbox outbox) {
+  public CustomerService(
+      JdbcClient jdbc,
+      EntityManager em,
+      CustomerRepository customers,
+      ContactPointRepository contactPoints,
+      Tx tx,
+      Refs refs,
+      DataScope scope,
+      Outbox outbox) {
     this.jdbc = jdbc;
+    this.em = em;
+    this.customers = customers;
+    this.contactPoints = contactPoints;
     this.tx = tx;
     this.refs = refs;
     this.scope = scope;
     this.outbox = outbox;
   }
 
-  private static Row row(ResultSet rs) throws SQLException {
-    return new Row(
-        rs.getLong("customer_id"),
-        rs.getLong("store_id"),
-        rs.getLong("territory_id"),
-        new Customer(
-            rs.getString("account_number"),
-            rs.getString("name"),
-            rs.getString("name_kana"),
-            rs.getString("corporate_number"),
-            rs.getString("customer_segment"),
-            rs.getString("parent_code"),
-            rs.getString("territory_code"),
-            rs.getString("employee_number"),
-            rs.getString("price_list_code"),
-            rs.getString("payment_term_code"),
-            rs.getString("currency_code"),
-            rs.getString("tax_treatment"),
-            Money.str(rs.getBigDecimal("credit_limit_jpy")),
-            rs.getString("credit_status"),
-            rs.getString("invoice_delivery_method"),
-            rs.getObject("onboarded_on", LocalDate.class),
-            rs.getBoolean("is_active"),
-            new ArrayList<>(),
-            new ArrayList<>(),
-            new ArrayList<>(),
-            Audit.from(rs)));
+  private static Customer customer(
+      CustomerEntity c,
+      List<String> payerAliases,
+      List<Address> addresses,
+      List<Contact> contacts) {
+    StoreEntity s = c.store;
+    return new Customer(
+        c.accountNumber,
+        s.name(),
+        s.nameKana(),
+        s.corporateNumber(),
+        s.customerSegment(),
+        c.parentCustomer == null ? null : c.parentCustomer.accountNumber(),
+        c.territory.territoryCode(),
+        s.salesPerson() == null ? null : s.salesPerson().employee().employeeNumber(),
+        c.priceList.priceListCode(),
+        c.paymentTerm.paymentTermCode(),
+        c.currencyCode,
+        c.taxTreatment,
+        Money.str(c.creditLimitJpy),
+        c.creditStatus,
+        c.invoiceDeliveryMethod,
+        c.onboardedOn,
+        c.active,
+        payerAliases,
+        addresses,
+        contacts,
+        c.audit());
   }
 
-  private List<Customer> withChildren(List<Row> rows) {
+  /** 住所と種類の組を、住所ごとにまとめる。 */
+  private static List<Address> addresses(List<BusinessEntityAddressEntity> links) {
+    Map<AddressEntity, List<String>> types =
+        links.stream()
+            .collect(
+                Collectors.groupingBy(
+                    BusinessEntityAddressEntity::address,
+                    LinkedHashMap::new,
+                    Collectors.mapping(l -> l.addressType().name(), Collectors.toList())));
+    return types.entrySet().stream()
+        .map(e -> {
+          AddressEntity a = e.getKey();
+          return new Address(
+              a.addressCode(),
+              e.getValue(),
+              a.addressName(),
+              a.postalCode(),
+              a.stateProvince().countryRegionCode(),
+              a.stateProvince().stateProvinceCode(),
+              a.city(),
+              a.addressLine1(),
+              a.addressLine2());
+        })
+        .toList();
+  }
+
+  private static Contact contact(BusinessEntityContactEntity c) {
+    PersonEntity p = c.person();
+    return new Contact(
+        c.contactType().name(),
+        p.lastName(),
+        p.firstName(),
+        p.emailAddresses().stream().map(EmailAddressEntity::emailAddress).findFirst().orElse(null),
+        p.phones().stream().map(PersonPhoneEntity::phoneNumber).findFirst().orElse(null));
+  }
+
+  private List<Customer> withChildren(List<CustomerEntity> rows) {
     if (rows.isEmpty()) return List.of();
-    Long[] ids = rows.stream().map(Row::id).toArray(Long[]::new);
-    Map<Long, Customer> byId = new LinkedHashMap<>();
-    rows.forEach(h -> byId.put(h.id(), h.customer()));
-    Long[] storeIds = rows.stream().map(Row::storeId).toArray(Long[]::new);
-    Map<Long, Customer> byStore = new HashMap<>();
-    rows.forEach(h -> byStore.put(h.storeId(), h.customer()));
-    jdbc.sql(
-            """
-            SELECT ba.business_entity_id, a.address_code, array_agg(t.name ORDER BY t.name), a.address_name, a.postal_code,
-                   sp.country_region_code, sp.state_province_code, a.city, a.address_line1, a.address_line2
-            FROM person.business_entity_address ba
-            JOIN person.address_type t ON t.address_type_id = ba.address_type_id
-            JOIN person.address a ON a.address_id = ba.address_id
-            JOIN person.state_province sp ON sp.state_province_id = a.state_province_id
-            WHERE ba.business_entity_id = ANY(:ids)
-            GROUP BY ba.business_entity_id, a.address_id, sp.state_province_id ORDER BY 1, 2
-            """)
-        .param("ids", storeIds)
-        .query(rs -> {
-          byStore
-              .get(rs.getLong(1))
-              .addresses()
-              .add(
-                  new Address(
-                      rs.getString(2),
-                      List.of((String[]) rs.getArray(3).getArray()),
-                      rs.getString(4),
-                      rs.getString(5),
-                      rs.getString(6),
-                      rs.getString(7),
-                      rs.getString(8),
-                      rs.getString(9),
-                      rs.getString(10)));
-        });
-    jdbc.sql(
-            """
-            SELECT bc.business_entity_id, ct.name, p.last_name, p.first_name,
-                   (SELECT min(e.email_address) FROM person.email_address e WHERE e.business_entity_id = p.business_entity_id),
-                   (SELECT min(f.phone_number) FROM person.person_phone f WHERE f.business_entity_id = p.business_entity_id)
-            FROM person.business_entity_contact bc
-            JOIN person.contact_type ct ON ct.contact_type_id = bc.contact_type_id
-            JOIN person.person p ON p.business_entity_id = bc.person_id
-            WHERE bc.business_entity_id = ANY(:ids) ORDER BY 1, bc.person_id, 2
-            """)
-        .param("ids", storeIds)
-        .query(rs -> {
-          byStore
-              .get(rs.getLong(1))
-              .contacts()
-              .add(
-                  new Contact(
-                      rs.getString(2),
-                      rs.getString(3),
-                      rs.getString(4),
-                      rs.getString(5),
-                      rs.getString(6)));
-        });
-    jdbc.sql(
-            "SELECT customer_id, payer_name FROM ar.customer_payer_alias WHERE customer_id = ANY(:ids) ORDER BY 1, 2")
-        .param("ids", ids)
-        .query(rs -> {
-          byId.get(rs.getLong(1)).payerAliases().add(rs.getString(2));
-        });
-    return List.copyOf(byId.values());
+    List<Long> storeIds = rows.stream().map(c -> c.store.getId()).toList();
+    Map<Long, List<BusinessEntityAddressEntity>> addresses =
+        contactPoints.findAddresses(storeIds).stream()
+            .collect(Collectors.groupingBy(a -> a.businessEntity().getId()));
+    Map<Long, List<BusinessEntityContactEntity>> contacts =
+        contactPoints.findContacts(storeIds).stream()
+            .collect(Collectors.groupingBy(c -> c.businessEntity().getId()));
+    Map<Long, List<CustomerPayerAliasEntity>> aliases =
+        customers.findPayerAliases(rows.stream().map(c -> c.id).toList()).stream()
+            .collect(Collectors.groupingBy(a -> a.customer().getId()));
+    return rows.stream()
+        .map(c ->
+            customer(
+                c,
+                aliases.getOrDefault(c.id, List.of()).stream()
+                    .map(CustomerPayerAliasEntity::payerName)
+                    .toList(),
+                addresses(addresses.getOrDefault(c.store.getId(), List.of())),
+                contacts.getOrDefault(c.store.getId(), List.of()).stream()
+                    .map(CustomerService::contact)
+                    .toList()))
+        .toList();
   }
 
   public Page<Customer> list(
@@ -229,7 +229,7 @@ public class CustomerService {
     Cursor c = Cursor.decode(cursor);
     return tx.read(() -> {
       List<Long> visible = scope.territories();
-      List<Row> rows =
+      List<String> keys =
           jdbc.sql(
                   SELECT
                       + "WHERE"
@@ -246,9 +246,11 @@ public class CustomerService {
               .param("terr", territoryCode)
               .param("scopeTerritories", DataScope.array(visible))
               .param("lim", limit + 1)
-              .query((rs, i) -> row(rs))
+              .query(String.class)
               .list();
-      List<Customer> items = withChildren(rows);
+      List<Customer> items =
+          withChildren(
+              keys.stream().map(k -> customers.findByAccountNumber(k).orElseThrow()).toList());
       return Page.of(items, limit, x -> x.audit().updatedAt(), Customer::accountNumber);
     });
   }
@@ -257,15 +259,14 @@ public class CustomerService {
     return tx.read(() -> load(code, true));
   }
 
-  Customer load(String code, boolean checkScope) {
-    Row r =
-        jdbc.sql(SELECT + " WHERE c.account_number = :code")
-            .param("code", code)
-            .query((rs, i) -> row(rs))
-            .optional()
+  private Customer load(String code, boolean checkScope) {
+    tx.sync();
+    CustomerEntity c =
+        customers
+            .findByAccountNumber(code)
             .orElseThrow(() -> ApiException.notFound("Customer", code));
-    if (checkScope) scope.assertVisible(r.territoryId(), "Customer", code);
-    return withChildren(List.of(r)).getFirst();
+    if (checkScope) scope.assertVisible(c.territory.getId(), "Customer", code);
+    return withChildren(List.of(c)).getFirst();
   }
 
   public Customer create(CustomerInput in) {
@@ -276,12 +277,20 @@ public class CustomerService {
         && !p.hasAnyRole(Roles.CREDIT, Roles.ADMIN)) {
       throw ApiException.forbidden("Only credit.controller may set creditLimitJpy");
     }
-    long territory = refs.territory(in.territoryCode());
-    Long salesPerson = refs.salesPersonOrNull(in.salesPersonNumber());
-    long priceList = refs.priceList(in.priceListCode());
-    refs.paymentTerm(in.paymentTermCode());
+    CustomerEntity c = new CustomerEntity();
+    c.accountNumber = in.accountNumber();
+    c.territory = refs.territory(in.territoryCode());
+    SalesPersonEntity salesPerson = refs.salesPersonOrNull(in.salesPersonNumber());
+    c.priceList = refs.priceList(in.priceListCode());
+    c.paymentTerm = refs.paymentTerm(in.paymentTermCode());
     refs.currency(in.currencyCode());
-    Long parent = in.parentAccountNumber() == null ? null : refs.customer(in.parentAccountNumber());
+    c.currencyCode = in.currencyCode();
+    c.parentCustomer =
+        in.parentAccountNumber() == null ? null : refs.customer(in.parentAccountNumber());
+    c.taxTreatment = in.taxTreatment();
+    c.creditLimitJpy = creditLimit;
+    c.invoiceDeliveryMethod = in.invoiceDeliveryMethod();
+    c.onboardedOn = in.onboardedOn() == null ? BusinessCalendar.today() : in.onboardedOn();
     if (!Set.of("Billing", "Shipping")
         .equals(
             in.addresses().stream()
@@ -290,45 +299,24 @@ public class CustomerService {
       throw ApiException.unprocessable(
           "addresses", "A customer needs at least one Billing and one Shipping address");
     }
-    long storeId = newBusinessEntity();
-    jdbc.sql(
-            """
-            INSERT INTO sales.store (business_entity_id, name, name_kana, corporate_number, customer_segment, sales_person_id)
-            VALUES (:id, :name, :kana, :corp, :seg, :sp)
-            """)
-        .param("id", storeId)
-        .param("name", in.name())
-        .param("kana", in.nameKana())
-        .param("corp", in.corporateNumber())
-        .param("seg", in.customerSegment())
-        .param("sp", salesPerson)
-        .update();
-    long id =
-        jdbc.sql(
-                """
-                INSERT INTO sales.customer (account_number, store_id, parent_customer_id, territory_id, price_list_id,
-                    payment_term_code, currency_code, tax_treatment, credit_limit_jpy, invoice_delivery_method, onboarded_on)
-                VALUES (:code, :store, :parent, :terr, :pl, :term, :cur, :tax, :limit, :deliv, :onb)
-                RETURNING customer_id
-                """)
-            .param("code", in.accountNumber())
-            .param("store", storeId)
-            .param("parent", parent)
-            .param("terr", territory)
-            .param("pl", priceList)
-            .param("term", in.paymentTermCode())
-            .param("cur", in.currencyCode())
-            .param("tax", in.taxTreatment() == null ? "DOMESTIC" : in.taxTreatment())
-            .param("limit", creditLimit == null ? BigDecimal.ZERO : creditLimit)
-            .param(
-                "deliv", in.invoiceDeliveryMethod() == null ? "EMAIL" : in.invoiceDeliveryMethod())
-            .param("onb", in.onboardedOn() == null ? BusinessCalendar.today() : in.onboardedOn())
-            .query(Long.class)
-            .single();
-    in.addresses().forEach(a -> addAddress(storeId, a));
-    Optional.ofNullable(in.contacts()).orElse(List.of()).forEach(c -> addContact(storeId, c));
+    BusinessEntityEntity businessEntity = newBusinessEntity();
+    StoreEntity store = new StoreEntity();
+    store.businessEntity = businessEntity;
+    store.name = in.name();
+    store.nameKana = in.nameKana();
+    store.corporateNumber = in.corporateNumber();
+    store.customerSegment = in.customerSegment();
+    store.salesPerson = salesPerson;
+    em.persist(store);
+    c.store = store;
+    em.persist(c);
+    in.addresses().forEach(a -> addAddress(businessEntity, a));
+    Optional.ofNullable(in.contacts())
+        .orElse(List.of())
+        .forEach(contact -> addContact(businessEntity, contact));
+    em.flush();
     for (String alias : Optional.ofNullable(in.payerAliases()).orElse(List.of())) {
-      addAlias(id, alias);
+      addAlias(c.id, alias);
     }
     Customer created = load(in.accountNumber(), false);
     outbox.publish(
@@ -336,72 +324,39 @@ public class CustomerService {
     return created;
   }
 
-  private long newBusinessEntity() {
-    return jdbc.sql(
-            "INSERT INTO person.business_entity DEFAULT VALUES RETURNING business_entity_id")
-        .query(Long.class)
-        .single();
+  private BusinessEntityEntity newBusinessEntity() {
+    BusinessEntityEntity e = new BusinessEntityEntity();
+    em.persist(e);
+    return e;
   }
 
-  private void addAddress(long storeId, Address a) {
-    long id =
-        jdbc.sql(
-                """
-                INSERT INTO person.address (address_code, address_name, postal_code, state_province_id, city, address_line1, address_line2)
-                VALUES (:code, :name, :zip, :sp, :city, :a1, :a2) RETURNING address_id
-                """)
-            .param("code", a.addressCode())
-            .param("name", a.addressName())
-            .param("zip", a.postalCode())
-            .param("sp", refs.stateProvince(a.countryRegionCode(), a.stateProvinceCode()))
-            .param("city", a.city())
-            .param("a1", a.addressLine1())
-            .param("a2", a.addressLine2())
-            .query(Long.class)
-            .single();
-    jdbc.sql(
-            """
-            INSERT INTO person.business_entity_address (business_entity_id, address_id, address_type_id)
-            SELECT :s, :a, address_type_id FROM person.address_type WHERE name = ANY(:types)
-            """)
-        .param("s", storeId)
-        .param("a", id)
-        .param("types", a.addressTypes().toArray(String[]::new))
-        .update();
-  }
-
-  private void addContact(long storeId, Contact c) {
-    long type = refs.contactType(c.contactType());
-    long id = newBusinessEntity();
-    jdbc.sql(
-            "INSERT INTO person.person (business_entity_id, person_type, last_name, first_name) VALUES (:id, 'SC', :l, :f)")
-        .param("id", id)
-        .param("l", c.lastName())
-        .param("f", c.firstName())
-        .update();
-    if (c.emailAddress() != null) {
-      jdbc.sql(
-              "INSERT INTO person.email_address (business_entity_id, email_address) VALUES (:id, :m)")
-          .param("id", id)
-          .param("m", c.emailAddress())
-          .update();
+  private void addAddress(BusinessEntityEntity store, Address a) {
+    AddressEntity address =
+        new AddressEntity(
+            a.addressCode(),
+            a.addressName(),
+            a.postalCode(),
+            refs.stateProvince(a.countryRegionCode(), a.stateProvinceCode()),
+            a.city(),
+            a.addressLine1(),
+            a.addressLine2());
+    em.persist(address);
+    for (AddressTypeEntity type : contactPoints.findAddressTypes(a.addressTypes())) {
+      em.persist(new BusinessEntityAddressEntity(store, address, type));
     }
+  }
+
+  private void addContact(BusinessEntityEntity store, Contact c) {
+    ContactTypeEntity type = refs.contactType(c.contactType());
+    PersonEntity person = new PersonEntity(newBusinessEntity(), c.lastName(), c.firstName());
+    em.persist(person);
+    if (c.emailAddress() != null) em.persist(new EmailAddressEntity(person, c.emailAddress()));
     if (c.phoneNumber() != null) {
-      jdbc.sql(
-              """
-              INSERT INTO person.person_phone (business_entity_id, phone_number, phone_number_type_id)
-              SELECT :id, :p, phone_number_type_id FROM person.phone_number_type WHERE name = 'Work'
-              """)
-          .param("id", id)
-          .param("p", c.phoneNumber())
-          .update();
+      em.persist(
+          new PersonPhoneEntity(
+              person, c.phoneNumber(), contactPoints.findPhoneNumberType("Work")));
     }
-    jdbc.sql(
-            "INSERT INTO person.business_entity_contact (business_entity_id, person_id, contact_type_id) VALUES (:s, :id, :t)")
-        .param("s", storeId)
-        .param("id", id)
-        .param("t", type)
-        .update();
+    em.persist(new BusinessEntityContactEntity(store, person, type));
   }
 
   public void addAlias(long customerId, String alias) {
@@ -439,43 +394,20 @@ public class CustomerService {
       Customer before = load(code, true);
       ETags.check(expectedVersion, before.audit().rowVersion(), "Customer");
       if (patch.paymentTermCode() != null) refs.paymentTerm(patch.paymentTermCode());
-      // sales.customer がリソースの版数を持つため、店舗の属性だけを変更する場合にも更新する
       int updated =
-          jdbc.sql(
-                  """
-                  UPDATE sales.customer SET
-                      territory_id = COALESCE(:terr, territory_id),
-                      price_list_id = COALESCE(:pl, price_list_id),
-                      payment_term_code = COALESCE(:term, payment_term_code),
-                      credit_limit_jpy = COALESCE(:limit, credit_limit_jpy),
-                      credit_status = COALESCE(:cs, credit_status),
-                      is_active = COALESCE(:active, is_active)
-                  WHERE account_number = :code AND row_version = :v
-                  """)
-              .param(
-                  "terr",
-                  patch.territoryCode() == null ? null : refs.territory(patch.territoryCode()))
-              .param(
-                  "pl",
-                  patch.priceListCode() == null ? null : refs.priceList(patch.priceListCode()))
-              .param("term", patch.paymentTermCode())
-              .param("limit", Money.parse("creditLimitJpy", patch.creditLimitJpy()))
-              .param("cs", patch.creditStatus())
-              .param("active", patch.isActive())
-              .param("code", code)
-              .param("v", expectedVersion)
-              .update();
+          customers.patch(
+              code,
+              expectedVersion,
+              patch.territoryCode() == null ? null : refs.territory(patch.territoryCode()).getId(),
+              patch.priceListCode() == null ? null : refs.priceList(patch.priceListCode()).getId(),
+              patch.paymentTermCode(),
+              Money.parse("creditLimitJpy", patch.creditLimitJpy()),
+              patch.creditStatus(),
+              patch.isActive());
       if (updated == 0) throw ApiException.preconditionFailed("Customer was modified concurrently");
       if (patch.name() != null || patch.salesPersonNumber() != null) {
-        jdbc.sql(
-                """
-                UPDATE sales.store SET name = COALESCE(:name, name), sales_person_id = COALESCE(:sp, sales_person_id)
-                WHERE business_entity_id = (SELECT store_id FROM sales.customer WHERE account_number = :code)
-                """)
-            .param("name", patch.name())
-            .param("sp", refs.salesPersonOrNull(patch.salesPersonNumber()))
-            .param("code", code)
-            .update();
+        SalesPersonEntity salesPerson = refs.salesPersonOrNull(patch.salesPersonNumber());
+        customers.patchStore(code, patch.name(), salesPerson == null ? null : salesPerson.getId());
       }
       Customer after = load(code, false);
       Map<String, Object> changes = new LinkedHashMap<>();

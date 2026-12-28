@@ -1,8 +1,11 @@
 package com.awj.o2c.production;
 
 import com.awj.o2c.common.*;
+import com.awj.o2c.sales.SpecialOfferProductEntity;
+import com.awj.o2c.sales.SpecialOfferRepository;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import jakarta.persistence.EntityManager;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -94,14 +97,27 @@ public class ProductController {
       """;
 
   private final JdbcClient jdbc;
+  private final EntityManager em;
+  private final ProductRepository products;
+  private final SpecialOfferRepository specialOffers;
   private final Tx tx;
   private final Refs refs;
   private final Idempotency idempotency;
   private final Outbox outbox;
 
   public ProductController(
-      JdbcClient jdbc, Tx tx, Refs refs, Idempotency idempotency, Outbox outbox) {
+      JdbcClient jdbc,
+      EntityManager em,
+      ProductRepository products,
+      SpecialOfferRepository specialOffers,
+      Tx tx,
+      Refs refs,
+      Idempotency idempotency,
+      Outbox outbox) {
     this.jdbc = jdbc;
+    this.em = em;
+    this.products = products;
+    this.specialOffers = specialOffers;
     this.tx = tx;
     this.refs = refs;
     this.idempotency = idempotency;
@@ -135,11 +151,37 @@ public class ProductController {
         Audit.from(rs));
   }
 
-  private Product load(String productNumber) {
-    return jdbc.sql(SELECT + " WHERE p.product_number = :productNumber")
-        .param("productNumber", productNumber)
-        .query((rs, i) -> row(rs))
-        .optional()
+  private static Product product(ProductEntity p) {
+    return new Product(
+        p.productNumber,
+        p.janCode,
+        p.name,
+        p.nameEn,
+        p.productSubcategory.productCategory().categoryCode(),
+        p.productSubcategory.subcategoryCode(),
+        p.productModel == null ? null : p.productModel.productModelCode(),
+        p.productLine,
+        p.productClass,
+        p.style,
+        p.color,
+        p.size,
+        p.sizeUnitMeasureCode,
+        Money.str(p.weight),
+        p.weightUnitMeasureCode,
+        p.unitMeasureCode,
+        p.taxCategoryCode,
+        Money.str(p.listPrice),
+        Money.str(p.standardCost),
+        p.sellStartDate,
+        p.sellEndDate,
+        p.discontinuedDate,
+        p.audit());
+  }
+
+  private ProductEntity load(String productNumber) {
+    tx.sync();
+    return products
+        .findByProductNumber(productNumber)
         .orElseThrow(() -> ApiException.notFound("Product", productNumber));
   }
 
@@ -169,7 +211,7 @@ public class ProductController {
   @GetMapping("/{productNumber}")
   @PreAuthorize("hasAuthority('SCOPE_products.read')")
   public ResponseEntity<Product> get(@PathVariable String productNumber) {
-    Product p = load(productNumber);
+    Product p = tx.read(() -> product(load(productNumber)));
     return ResponseEntity.ok().eTag(ETags.of(p.audit().rowVersion())).body(p);
   }
 
@@ -186,49 +228,34 @@ public class ProductController {
         () -> {
           BigDecimal cost = Money.required("standardCost", in.standardCost());
           BigDecimal listPrice = Money.required("listPrice", in.listPrice());
-          Long model = in.productModel() == null ? null : model(in.productModel());
-          long id =
-              jdbc.sql(
-                      """
-                      INSERT INTO production.product (product_number, jan_code, name, name_en, product_subcategory_id, product_model_id,
-                          product_line, class, style, color, size, size_unit_measure_code, weight, weight_unit_measure_code,
-                          unit_measure_code, tax_category_code, list_price, standard_cost, sell_start_date)
-                      VALUES (:number, :jan, :name, :nameEn, :sub, :model, :line, :class, :style, :color, :size, :sizeUnit, :w, :wUnit,
-                          :uom, :tax, :lp, :cost, :start)
-                      RETURNING product_id
-                      """)
-                  .param("number", in.productNumber())
-                  .param("jan", in.janCode())
-                  .param("name", in.name())
-                  .param("nameEn", in.nameEn())
-                  .param("sub", refs.subcategory(in.subcategoryCode()))
-                  .param("model", model)
-                  .param("line", in.productLine())
-                  .param("class", in.productClass())
-                  .param("style", in.style())
-                  .param("color", in.color())
-                  .param("size", in.size())
-                  .param("sizeUnit", in.sizeUnitMeasureCode())
-                  .param("w", Money.parse("weight", in.weight()))
-                  .param("wUnit", in.weightUnitMeasureCode())
-                  .param("uom", in.unitMeasureCode())
-                  .param("tax", in.taxCategoryCode())
-                  .param("lp", listPrice)
-                  .param("cost", cost)
-                  .param("start", in.sellStartDate())
-                  .query(Long.class)
-                  .single();
+          ProductEntity created = new ProductEntity();
+          created.productNumber = in.productNumber();
+          created.janCode = in.janCode();
+          created.name = in.name();
+          created.nameEn = in.nameEn();
+          created.productModel = in.productModel() == null ? null : model(in.productModel());
+          created.productSubcategory = refs.subcategory(in.subcategoryCode());
+          created.productLine = in.productLine();
+          created.productClass = in.productClass();
+          created.style = in.style();
+          created.color = in.color();
+          created.size = in.size();
+          created.sizeUnitMeasureCode = in.sizeUnitMeasureCode();
+          created.weight = Money.parse("weight", in.weight());
+          created.weightUnitMeasureCode = in.weightUnitMeasureCode();
+          created.unitMeasureCode = in.unitMeasureCode();
+          created.taxCategoryCode = in.taxCategoryCode();
+          created.listPrice = listPrice;
+          created.standardCost = cost;
+          created.sellStartDate = in.sellStartDate();
+          em.persist(created);
+          em.persist(new SpecialOfferProductEntity(specialOffers.findNoDiscount(), created));
+          em.flush();
+          long id = created.id;
           recordHistory("product_cost_history", "standard_cost", id, in.sellStartDate(), cost);
           recordHistory(
               "product_list_price_history", "list_price", id, in.sellStartDate(), listPrice);
-          jdbc.sql(
-                  """
-                  INSERT INTO sales.special_offer_product (special_offer_id, product_id)
-                  SELECT special_offer_id, :id FROM sales.special_offer WHERE special_offer_code = 'NO_DISCOUNT'
-                  """)
-              .param("id", id)
-              .update();
-          Product p = load(in.productNumber());
+          Product p = product(load(in.productNumber()));
           outbox.publish("Product", p.productNumber(), "ProductCreated", p.sellStartDate(), p);
           return new Idempotency.Created<>(
               p, "/api/v1/products/" + p.productNumber(), (long) p.audit().rowVersion());
@@ -251,35 +278,26 @@ public class ProductController {
     }
     Product p =
         tx.run(() -> {
-          Product before = load(productNumber);
+          ProductEntity before = load(productNumber);
           ETags.check(expected, before.audit().rowVersion(), "Product");
-          long id =
-              jdbc.sql(
-                      """
-                      UPDATE production.product SET name = COALESCE(:name, name), list_price = COALESCE(:lp, list_price),
-                          standard_cost = COALESCE(:cost, standard_cost),
-                          sell_end_date = COALESCE(:end, sell_end_date),
-                          discontinued_date = COALESCE(:disc, discontinued_date)
-                      WHERE product_number = :number AND row_version = :v
-                      RETURNING product_id
-                      """)
-                  .param("name", patch.name())
-                  .param("lp", listPrice)
-                  .param("cost", cost)
-                  .param("end", patch.sellEndDate())
-                  .param("disc", patch.discontinuedDate())
-                  .param("number", productNumber)
-                  .param("v", expected)
-                  .query(Long.class)
-                  .optional()
-                  .orElseThrow(
-                      () -> ApiException.preconditionFailed("Product was modified concurrently"));
+          int updated =
+              products.patch(
+                  productNumber,
+                  expected,
+                  patch.name(),
+                  listPrice,
+                  cost,
+                  patch.sellEndDate(),
+                  patch.discontinuedDate());
+          if (updated == 0)
+            throw ApiException.preconditionFailed("Product was modified concurrently");
+          long id = before.id;
           if (cost != null)
             recordHistory("product_cost_history", "standard_cost", id, patch.effectiveDate(), cost);
           if (listPrice != null)
             recordHistory(
                 "product_list_price_history", "list_price", id, patch.effectiveDate(), listPrice);
-          Product after = load(productNumber);
+          Product after = product(load(productNumber));
           outbox.publish(
               "Product", productNumber, "ProductUpdated", BusinessCalendar.today(), after);
           return after;
@@ -287,7 +305,7 @@ public class ProductController {
     return ResponseEntity.ok().eTag(ETags.of(p.audit().rowVersion())).body(p);
   }
 
-  private long model(ProductModel m) {
+  private ProductModelEntity model(ProductModel m) {
     jdbc.sql(
             """
             INSERT INTO production.product_model (product_model_code, name, name_en) VALUES (:c, :n, :ne)
@@ -297,11 +315,7 @@ public class ProductController {
         .param("n", m.name())
         .param("ne", m.nameEn())
         .update();
-    return jdbc.sql(
-            "SELECT product_model_id FROM production.product_model WHERE product_model_code = :c")
-        .param("c", m.productModelCode())
-        .query(Long.class)
-        .single();
+    return products.findModel(m.productModelCode());
   }
 
   /** 終了日のない新しい期間を開始し、直前の期間をその前日で終了する。テーブル名と列名は、このクラスの定数である。 */

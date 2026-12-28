@@ -1,7 +1,7 @@
 package com.awj.o2c.common;
 
+import jakarta.persistence.EntityManager;
 import java.util.List;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /**
@@ -11,10 +11,10 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class DataScope {
-  private final JdbcClient jdbc;
+  private final EntityManager em;
 
-  public DataScope(JdbcClient jdbc) {
-    this.jdbc = jdbc;
+  public DataScope(EntityManager em) {
+    this.em = em;
   }
 
   /** 制限がない場合は null、それ以外は参照できるテリトリーの ID を返す (空の場合もある)。 */
@@ -32,15 +32,14 @@ public class DataScope {
                 Roles.FINANCE,
                 Roles.WAREHOUSE);
     if (!restricted) return null;
-    return jdbc.sql(
+    return em.createQuery(
             """
-            SELECT sp.territory_id FROM sales.sales_person sp
-            JOIN human_resources.employee e ON e.business_entity_id = sp.business_entity_id
-            WHERE e.login_id = :sub AND e.current_flag AND sp.territory_id IS NOT NULL
-            """)
-        .param("sub", p.subject())
-        .query(Long.class)
-        .list();
+            select p.territory.id from SalesPersonEntity p
+            where p.employee.loginId = :subject and p.employee.currentFlag and p.territory.id is not null
+            """,
+            Long.class)
+        .setParameter("subject", p.subject())
+        .getResultList();
   }
 
   /** テリトリー ID の列に対する SQL の条件。:scopeTerritories をバインドする。 */
