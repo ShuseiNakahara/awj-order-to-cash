@@ -337,8 +337,9 @@ AdventureWorks の受注は、ヘッダに出荷日を 1 つだけ持ちます�
 | 振込手数料       | `BANK_FEE`         | 正                       |
 | 貸倒れ・少額差額 | `WRITE_OFF`        | 正                       |
 | 前受金           | `ON_ACCOUNT`       | 正。`invoice_id` は NULL |
+| 仮受金           | `SUSPENSE`         | 正。`invoice_id` は NULL |
 
-取消の行は符号が逆になり、`reverses_application_id` で元の行を参照します。
+取消の行は符号が逆になり、`reverses_application_id` で元の行を参照します。仮受金の目的が判明した場合は、`SUSPENSE` の行を取り消し、正しい種別の行を追加します。
 
 ### 売上の集計基準
 

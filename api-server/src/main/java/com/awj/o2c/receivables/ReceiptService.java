@@ -36,7 +36,7 @@ public class ReceiptService {
 
   public record ApplicationInput(
       String invoiceNumber,
-      @NotBlank @Pattern(regexp = "INVOICE|CREDIT_MEMO|BANK_FEE|WRITE_OFF|ON_ACCOUNT")
+      @NotBlank @Pattern(regexp = "INVOICE|CREDIT_MEMO|BANK_FEE|WRITE_OFF|ON_ACCOUNT|SUSPENSE")
           String applicationType,
       String appliedAmount,
       @NotNull LocalDate appliedDate,
@@ -97,7 +97,7 @@ public class ReceiptService {
       SELECT r.receipt_id, r.customer_id, c.territory_id, r.receipt_number, r.receipt_date, r.payment_method,
              r.bank_account_code, r.bank_statement_ref, r.payer_name, c.account_number, r.currency_code, r.amount,
              r.amount - COALESCE((SELECT sum(a.applied_amount) FROM ar.receipt_application a
-                                  WHERE a.receipt_id = r.receipt_id AND a.application_type IN ('INVOICE', 'ON_ACCOUNT')), 0) AS unapplied,
+                                  WHERE a.receipt_id = r.receipt_id AND a.application_type IN ('INVOICE', 'CREDIT_MEMO', 'ON_ACCOUNT', 'SUSPENSE')), 0) AS unapplied,
              r.status, r.created_at, r.created_by, r.updated_at, r.updated_by, r.row_version
       FROM ar.receipt r LEFT JOIN sales.customer c ON c.customer_id = r.customer_id
       """;
@@ -322,7 +322,7 @@ public class ReceiptService {
         jdbc.sql(
                 """
                 SELECT COALESCE(sum(applied_amount), 0) FROM ar.receipt_application
-                WHERE receipt_id = :r AND application_type IN ('INVOICE', 'CREDIT_MEMO', 'ON_ACCOUNT')
+                WHERE receipt_id = :r AND application_type IN ('INVOICE', 'CREDIT_MEMO', 'ON_ACCOUNT', 'SUSPENSE')
                 """)
             .param("r", h.id())
             .query(BigDecimal.class)
@@ -410,7 +410,7 @@ public class ReceiptService {
     BigDecimal amount = Money.required("appliedAmount", a.appliedAmount());
     if (amount.signum() <= 0) throw ApiException.badRequest("appliedAmount must be positive");
     Long invoiceId = null;
-    if (!a.applicationType().equals("ON_ACCOUNT")) {
+    if (!Set.of("ON_ACCOUNT", "SUSPENSE").contains(a.applicationType())) {
       if (a.invoiceNumber() == null)
         throw ApiException.badRequest(a.applicationType() + " requires invoiceNumber");
       OpenInvoice inv = lockInvoice(a.invoiceNumber());

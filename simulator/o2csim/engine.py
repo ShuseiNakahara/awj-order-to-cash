@@ -1746,7 +1746,8 @@ class Sim:
             chronic = self.s["customers"][customer]["pay"]["chronic"]
             left = apps.settle_oldest_first(invs, cash + cm_use, tol, chronic)
             apps.use_credit_memos(cms, cm_use)
-            apps.add(None, left, "ON_ACCOUNT")
+            # 過入金の目的は、得意先に確認するまで不明である
+            apps.add(None, left, "SUSPENSE")
             self.stats["apply:fifo"] += 1
         if apps.lines:
             self.api.create(

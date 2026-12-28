@@ -532,7 +532,7 @@ erDiagram
   receipt_application |o--o| receipt_application : "reverses_application_id"
 ```
 
-`receipt.customer_id` は、得意先を特定するまで NULL です。`receipt_application.invoice_id` は、前受金の場合に NULL です。`reverses_application_id` は、取消の対象となる消込を参照します。
+`receipt.customer_id` は、得意先を特定するまで NULL です。`receipt_application.invoice_id` は、前受金と仮受金の場合に NULL です。`reverses_application_id` は、取消の対象となる消込を参照します。
 
 ## 会計、通貨、データ連携
 

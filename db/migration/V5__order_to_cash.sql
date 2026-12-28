@@ -231,22 +231,24 @@ CREATE INDEX ix_payer_alias_name ON ar.customer_payer_alias (payer_name);
 --   CREDIT_MEMO  赤伝の相殺。得意先は通常、請求額から赤伝の額を差し引いて 1 回で振り込む。
 --              赤伝の符号 (-) のまま保存する。これにより、伝票ごとに
 --              open_amount = total_due - sum(applied_amount) が成り立ち、入金ごとに
---              sum(INVOICE, ON_ACCOUNT, CREDIT_MEMO) = 充当した入金額 が成り立つ
---   ON_ACCOUNT 得意先からの預かりとして残す入金 (前受金/仮受金)。請求書はない
+--              sum(INVOICE, CREDIT_MEMO, ON_ACCOUNT, SUSPENSE) = 充当した入金額 が成り立つ
+--   ON_ACCOUNT 前受金。商品を渡す前に受け取った代金。請求書はない
+--   SUSPENSE   仮受金。目的が不明な入金。請求書はない。
+--              目的が判明したら、この行を取り消し、正しい種別の行を追加する
 CREATE TABLE ar.receipt_application (
     receipt_application_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     receipt_id bigint NOT NULL REFERENCES ar.receipt,
     invoice_id bigint REFERENCES billing.invoice_header,
     application_type text NOT NULL CHECK (
         application_type IN
-        ('INVOICE', 'CREDIT_MEMO', 'BANK_FEE', 'WRITE_OFF', 'ON_ACCOUNT')
+        ('INVOICE', 'CREDIT_MEMO', 'BANK_FEE', 'WRITE_OFF', 'ON_ACCOUNT', 'SUSPENSE')
     ),
     applied_amount numeric(18, 2) NOT NULL CHECK (applied_amount <> 0),
     applied_date date NOT NULL,
     reverses_application_id bigint UNIQUE REFERENCES ar.receipt_application,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     created_by text NOT NULL,
-    CONSTRAINT ck_ra_invoice CHECK ((application_type = 'ON_ACCOUNT') = (invoice_id IS NULL)),
+    CONSTRAINT ck_ra_invoice CHECK ((application_type IN ('ON_ACCOUNT', 'SUSPENSE')) = (invoice_id IS NULL)),
     CONSTRAINT ck_ra_sign CHECK (
         (reverses_application_id IS NULL)
         = (CASE WHEN application_type = 'CREDIT_MEMO' THEN applied_amount < 0 ELSE applied_amount > 0 END)
