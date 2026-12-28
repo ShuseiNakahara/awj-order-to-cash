@@ -85,7 +85,7 @@
 | 累積スナップショット     | accumulating snapshot           | 受注から入金までなど、1 件の進行状況を 1 行で表し、段階が進むたびに更新するファクト            |
 | 論理データモデル         | logical data model              | 対象をテーブルに分割し、キーと関係を定めたモデル                                               |
 
-## データ取得
+## データ取り込み
 
 変更 1 件の流れは「[変更 1 件が Kafka に届くまで](data-engineering.md#変更-1-件が-kafka-に届くまで)」に記載しています。
 
@@ -95,11 +95,12 @@
 | Kafka                | Apache Kafka                | メッセージを保存し、複数のプログラムに配信する基盤                                                   |
 | WAL                  | write-ahead log             | PostgreSQL が、障害からの復旧に備えて変更を記録するログ                                              |
 | outbox               | transactional outbox        | ドメインイベントを業務データと同時にデータベースへ保存し、後から送信する方式。保存先のテーブルも指す |
-| ウォーターマーク     | watermark / high-water mark | 増分抽出で、どこまで取得したかを示す基準時刻                                                         |
+| ウォーターマーク     | watermark / high-water mark | 増分抽出で、どこまで取り込んだかを示す基準時刻                                                       |
 | コネクタ             | connector                   | どのデータベースの変更をどのトピックに送信するかを定める、Debezium の設定                            |
 | トピック             | topic                       | Kafka がメッセージを種類別に保存する場所                                                             |
 | ドメインイベント     | domain event                | 「出荷した」「入金を登録した」など、業務上の出来事を示すメッセージ                                   |
-| 増分抽出             | incremental extraction      | 前回の取得以降に変更された行だけを取得する方式                                                       |
+| 取り込み             | ingestion                   | ソースのデータを、分析環境などの別の場所へ移すこと                                                   |
+| 増分抽出             | incremental extraction      | 前回の取り込み以降に変更された行だけを取り込む方式                                                   |
 | 変更データキャプチャ | change data capture (CDC)   | データベースの追加、更新、削除を 1 件ずつ取得する方式                                                |
 | 論理レプリケーション | logical replication         | PostgreSQL が、WAL に記録した変更を外部に送信する機能                                                |
 
