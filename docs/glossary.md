@@ -21,6 +21,7 @@
 | 受注残     | order backlog                         | 受注した商品のうち、出荷していない分                                                     |
 | 打切       | short close                           | 受注残を出荷せずに、受注を完了とすること                                                 |
 | 月次締め   | fiscal period close / month-end close | 1 か月分の会計数値を確定し、以後の変更を禁止する処理                                     |
+| 検収       | customer acceptance                   | 得意先が、受け取った商品を検査して受け入れること                                         |
 | 特売       | special offer                         | 商品、期間、数量の条件を満たす注文に適用する値引。数量値引や、販売終了品の処分値引を含む |
 | 納期       | due date (受注)                       | 得意先が商品の受取を希望する日。請求書の due date は支払期日を示す                       |
 | 計上日     | posting date                          | 会計上の売上として記録する日付                                                           |
@@ -34,24 +35,25 @@
 | 締め請求       | periodic billing                     | 締日までの出荷を 1 枚の請求書に集約する方式                                              |
 | 締日           | closing date / cutoff date           | 請求の対象期間を区切る日                                                                 |
 | 赤伝           | credit memo / credit note            | 返品などによる減額を、負の金額で記載した伝票                                             |
-| 軽減税率       | reduced tax rate                     | 飲食料品などに適用する 8% の消費税率                                                     |
+| 軽減税率       | reduced tax rate                     | 飲食料品などに適用する 8% の消費税率。飲食料品は2027年4月1日から2年間 1% になる          |
 | 都度請求       | per-shipment billing                 | 出荷ごとに請求書を発行する方式                                                           |
 
 ### 入金と債権
 
-| 用語                    | 英語                                   | 意味                                                             |
-| ----------------------- | -------------------------------------- | ---------------------------------------------------------------- |
-| でんさい (電子記録債権) | electronically recorded monetary claim | 電子記録により発生・譲渡する金銭債権。手形の代わりに使用する     |
-| 前受金                  | payment on account / advance payment   | 対応する請求書が存在しない入金                                   |
-| 名寄せ                  | record matching / entity resolution    | 表記の異なるデータから、同一の得意先を特定すること               |
-| 回収日数                | days sales outstanding (DSO)           | 売上の計上から代金の回収までに要する平均日数                     |
-| 売掛金                  | accounts receivable (AR)               | 商品を販売し、まだ受け取っていない代金                           |
-| 振込手数料              | bank transfer fee                      | 振込時に銀行へ支払う手数料。得意先が支払額から控除する場合がある |
-| 未確認入金              | unidentified receipt                   | 振込名義から得意先を特定できていない入金                         |
-| 法人番号                | Corporate Number                       | 国税庁が法人に指定する 13 桁の番号                               |
-| 消込                    | cash application / receipt application | 入金と請求書を対応付け、請求残を減らす作業                       |
-| 請求残                  | open amount / outstanding balance      | 請求額のうち、未回収の金額                                       |
-| 貸倒れ                  | bad debt / write-off                   | 売掛金が回収できなくなること。損失として処理する (write-off)     |
+| 用語                    | 英語                                   | 意味                                                                                           |
+| ----------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| でんさい (電子記録債権) | electronically recorded monetary claim | 電子記録により発生・譲渡する金銭債権。手形の代わりに使用する                                   |
+| 仮受金                  | suspense receipt                       | 目的が不明な入金を、判明するまで記録する勘定科目                                               |
+| 前受金                  | payment on account / advance payment   | 対応する請求書が存在しない入金。会計では、商品を渡す前に受け取った代金を指し、仮受金と区別する |
+| 名寄せ                  | record matching / entity resolution    | 表記の異なるデータから、同一の得意先を特定すること                                             |
+| 回収日数                | days sales outstanding (DSO)           | 売上の計上から代金の回収までに要する平均日数                                                   |
+| 売掛金                  | accounts receivable (AR)               | 商品を販売し、まだ受け取っていない代金                                                         |
+| 振込手数料              | bank transfer fee                      | 振込時に銀行へ支払う手数料。得意先が支払額から控除する場合がある                               |
+| 未確認入金              | unidentified receipt                   | 振込名義から得意先を特定できていない入金                                                       |
+| 法人番号                | Corporate Number                       | 国税庁が法人に指定する 13 桁の番号                                                             |
+| 消込                    | cash application / receipt application | 入金と請求書を対応付け、請求残を減らす作業                                                     |
+| 請求残                  | open amount / outstanding balance      | 請求額のうち、未回収の金額                                                                     |
+| 貸倒れ                  | bad debt / write-off                   | 売掛金が回収できなくなること。損失として処理する (write-off)                                   |
 
 ## データモデリング
 
