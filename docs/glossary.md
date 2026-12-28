@@ -40,20 +40,20 @@
 
 ### 入金と債権
 
-| 用語                    | 英語                                   | 意味                                                                                           |
-| ----------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| でんさい (電子記録債権) | electronically recorded monetary claim | 電子記録により発生・譲渡する金銭債権。手形の代わりに使用する                                   |
-| 仮受金                  | suspense receipt                       | 目的が不明な入金を、判明するまで記録する勘定科目                                               |
-| 前受金                  | payment on account / advance payment   | 対応する請求書が存在しない入金。会計では、商品を渡す前に受け取った代金を指し、仮受金と区別する |
-| 名寄せ                  | record matching / entity resolution    | 表記の異なるデータから、同一の得意先を特定すること                                             |
-| 回収日数                | days sales outstanding (DSO)           | 売上の計上から代金の回収までに要する平均日数                                                   |
-| 売掛金                  | accounts receivable (AR)               | 商品を販売し、まだ受け取っていない代金                                                         |
-| 振込手数料              | bank transfer fee                      | 振込時に銀行へ支払う手数料。得意先が支払額から控除する場合がある                               |
-| 未確認入金              | unidentified receipt                   | 振込名義から得意先を特定できていない入金                                                       |
-| 法人番号                | Corporate Number                       | 国税庁が法人に指定する 13 桁の番号                                                             |
-| 消込                    | cash application / receipt application | 入金と請求書を対応付け、請求残を減らす作業                                                     |
-| 請求残                  | open amount / outstanding balance      | 請求額のうち、未回収の金額                                                                     |
-| 貸倒れ                  | bad debt / write-off                   | 売掛金が回収できなくなること。損失として処理する (write-off)                                   |
+| 用語                    | 英語                                   | 意味                                                             |
+| ----------------------- | -------------------------------------- | ---------------------------------------------------------------- |
+| でんさい (電子記録債権) | electronically recorded monetary claim | 電子記録により発生・譲渡する金銭債権。手形の代わりに使用する     |
+| 仮受金                  | suspense receipt                       | 目的が不明な入金を、判明するまで記録する勘定科目                 |
+| 前受金                  | payment on account / advance payment   | 商品を渡す前に受け取った代金                                     |
+| 名寄せ                  | record matching / entity resolution    | 表記の異なるデータから、同一の得意先を特定すること               |
+| 回収日数                | days sales outstanding (DSO)           | 売上の計上から代金の回収までに要する平均日数                     |
+| 売掛金                  | accounts receivable (AR)               | 商品を販売し、まだ受け取っていない代金                           |
+| 振込手数料              | bank transfer fee                      | 振込時に銀行へ支払う手数料。得意先が支払額から控除する場合がある |
+| 未確認入金              | unidentified receipt                   | 振込名義から得意先を特定できていない入金                         |
+| 法人番号                | Corporate Number                       | 国税庁が法人に指定する 13 桁の番号                               |
+| 消込                    | cash application / receipt application | 入金と請求書を対応付け、請求残を減らす作業                       |
+| 請求残                  | open amount / outstanding balance      | 請求額のうち、未回収の金額                                       |
+| 貸倒れ                  | bad debt / write-off                   | 売掛金が回収できなくなること。損失として処理する (write-off)     |
 
 ## データモデリング
 
