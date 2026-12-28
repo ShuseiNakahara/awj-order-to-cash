@@ -21,6 +21,7 @@
 | 受注残     | order backlog                         | 受注した商品のうち、出荷していない分                                                     |
 | 打切       | short close                           | 受注残を出荷せずに、受注を完了とすること                                                 |
 | 月次締め   | fiscal period close / month-end close | 1 か月分の会計数値を確定し、以後の変更を禁止する処理                                     |
+| 検収       | customer acceptance                   | 得意先が、受け取った商品を検査して受け入れること                                         |
 | 特売       | special offer                         | 商品、期間、数量の条件を満たす注文に適用する値引。数量値引や、販売終了品の処分値引を含む |
 | 納期       | due date (受注)                       | 得意先が商品の受取を希望する日。請求書の due date は支払期日を示す                       |
 | 計上日     | posting date                          | 会計上の売上として記録する日付                                                           |
@@ -42,7 +43,8 @@
 | 用語                    | 英語                                   | 意味                                                             |
 | ----------------------- | -------------------------------------- | ---------------------------------------------------------------- |
 | でんさい (電子記録債権) | electronically recorded monetary claim | 電子記録により発生・譲渡する金銭債権。手形の代わりに使用する     |
-| 前受金                  | payment on account / advance payment   | 対応する請求書が存在しない入金                                   |
+| 仮受金                  | suspense receipt                       | 目的が不明な入金を、判明するまで記録する勘定科目                 |
+| 前受金                  | payment on account / advance payment   | 商品を渡す前に受け取った代金                                     |
 | 名寄せ                  | record matching / entity resolution    | 表記の異なるデータから、同一の得意先を特定すること               |
 | 回収日数                | days sales outstanding (DSO)           | 売上の計上から代金の回収までに要する平均日数                     |
 | 売掛金                  | accounts receivable (AR)               | 商品を販売し、まだ受け取っていない代金                           |
