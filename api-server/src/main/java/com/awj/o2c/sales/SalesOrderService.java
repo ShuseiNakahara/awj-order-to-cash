@@ -558,7 +558,7 @@ public class SalesOrderService {
 
   // ------------------------------------------------------------------ 操作
 
-  /** 与信の使用額 (JPY) = 売掛金の残高 + 出荷済みで未請求の金額 + 受注残 (すべて税込)。 */
+  /** 与信の使用額 (JPY) = 売掛金の残高 + 出荷済みで未請求の金額 (出荷日の税率) + 受注残 (受注日の税率)。すべて税込。 */
   BigDecimal exposureJpy(long customerId) {
     return jdbc.sql(
             """
@@ -566,10 +566,12 @@ public class SalesOrderService {
               COALESCE((SELECT sum((i.total_due - COALESCE((SELECT sum(a.applied_amount) FROM ar.receipt_application a
                                                                WHERE a.invoice_id = i.invoice_id), 0)) * i.exchange_rate_to_jpy)
                         FROM billing.invoice_header i WHERE i.customer_id = :c AND i.status = 'ISSUED'), 0)
-            + COALESCE((SELECT sum(sl.quantity * l.unit_price * (1 - l.unit_price_discount) * (1 + l.tax_rate) * o.exchange_rate_to_jpy)
+            + COALESCE((SELECT sum(sl.quantity * l.unit_price * (1 - l.unit_price_discount) * (1 + tr.tax_rate) * o.exchange_rate_to_jpy)
                         FROM fulfillment.shipment_detail sl
                         JOIN fulfillment.shipment_header s ON s.shipment_id = sl.shipment_id
                         JOIN sales.sales_order_detail l ON l.sales_order_detail_id = sl.sales_order_detail_id
+                        JOIN sales.sales_tax_rate tr ON tr.tax_category_code = l.tax_category_code
+                          AND tr.start_date <= s.ship_date AND (tr.end_date IS NULL OR tr.end_date >= s.ship_date)
                         JOIN sales.sales_order_header o ON o.sales_order_id = l.sales_order_id
                         WHERE o.customer_id = :c AND s.status IN ('SHIPPED', 'DELIVERED')
                           AND NOT EXISTS (SELECT 1 FROM billing.invoice_detail il JOIN billing.invoice_header i ON i.invoice_id = il.invoice_id
