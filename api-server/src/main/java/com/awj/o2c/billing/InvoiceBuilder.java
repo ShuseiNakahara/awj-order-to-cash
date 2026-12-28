@@ -7,7 +7,10 @@ import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
-/** 出荷明細と返品明細から、請求書または赤伝を 1 件作成して発行する。 消費税は適格請求書の規則に従い、明細ごとではなく、1 枚につき税率ごとに 1 回だけ端数を切り捨てる。 */
+/**
+ * 出荷明細と返品明細から、請求書または赤伝を 1 件作成して発行する。 税率は出荷日で決まり、返品には元の出荷日の税率を適用する。 消費税は適格請求書の規則に従い、明細ごとではなく、1
+ * 枚につき税率ごとに 1 回だけ端数を切り捨てる。
+ */
 @Component
 public class InvoiceBuilder {
   private final JdbcClient jdbc;
@@ -137,6 +140,7 @@ public class InvoiceBuilder {
             .query(Long.class)
             .single();
 
+    // 税率を LEFT JOIN で取得し、該当する期間がない場合は、明細を落とさず NOT NULL 制約で失敗させる
     jdbc.sql(
             """
             INSERT INTO billing.invoice_detail (invoice_id, line_number, source_type, shipment_detail_id, sales_return_detail_id,
@@ -147,21 +151,26 @@ public class InvoiceBuilder {
             FROM (
                 SELECT 'SHIPMENT' AS source_type, sl.shipment_detail_id, NULL::bigint AS sales_return_detail_id, sl.product_id,
                        p.name AS description, sl.quantity AS qty,
-                       round(ol.unit_price * (1 - ol.unit_price_discount), 4) AS price, ol.tax_category_code, ol.tax_rate,
+                       round(ol.unit_price * (1 - ol.unit_price_discount), 4) AS price, ol.tax_category_code, tr.tax_rate,
                        s.ship_date AS sort1, sl.shipment_detail_id AS sort2
                 FROM fulfillment.shipment_detail sl
                 JOIN fulfillment.shipment_header s ON s.shipment_id = sl.shipment_id
                 JOIN sales.sales_order_detail ol ON ol.sales_order_detail_id = sl.sales_order_detail_id
+                LEFT JOIN sales.sales_tax_rate tr ON tr.tax_category_code = ol.tax_category_code
+                  AND tr.start_date <= s.ship_date AND (tr.end_date IS NULL OR tr.end_date >= s.ship_date)
                 JOIN production.product p ON p.product_id = sl.product_id
                 WHERE sl.shipment_detail_id = ANY(:sl)
                 UNION ALL
                 SELECT 'RETURN', NULL, rl.sales_return_detail_id, sl.product_id, '返品 ' || p.name, -rl.quantity,
-                       round(ol.unit_price * (1 - ol.unit_price_discount), 4), ol.tax_category_code, ol.tax_rate,
+                       round(ol.unit_price * (1 - ol.unit_price_discount), 4), ol.tax_category_code, tr.tax_rate,
                        r.received_date, rl.sales_return_detail_id
                 FROM fulfillment.sales_return_detail rl
                 JOIN fulfillment.sales_return_header r ON r.sales_return_id = rl.sales_return_id
                 JOIN fulfillment.shipment_detail sl ON sl.shipment_detail_id = rl.shipment_detail_id
+                JOIN fulfillment.shipment_header s ON s.shipment_id = sl.shipment_id
                 JOIN sales.sales_order_detail ol ON ol.sales_order_detail_id = sl.sales_order_detail_id
+                LEFT JOIN sales.sales_tax_rate tr ON tr.tax_category_code = ol.tax_category_code
+                  AND tr.start_date <= s.ship_date AND (tr.end_date IS NULL OR tr.end_date >= s.ship_date)
                 JOIN production.product p ON p.product_id = sl.product_id
                 WHERE rl.sales_return_detail_id = ANY(:rl)
             ) src

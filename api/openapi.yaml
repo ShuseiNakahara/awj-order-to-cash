@@ -1844,7 +1844,9 @@ components:
         unitPriceDiscount: { type: string }
         lineTotal: { $ref: "#/components/schemas/Money" }
         taxCategoryCode: { type: string }
-        taxRate: { type: string }
+        taxRate:
+          type: string
+          description: 受注日時点の税率。請求書には出荷日の税率を適用する
         lineStatus:
           { type: string, enum: [OPEN, PARTIALLY_SHIPPED, SHIPPED, CANCELLED] }
       required:

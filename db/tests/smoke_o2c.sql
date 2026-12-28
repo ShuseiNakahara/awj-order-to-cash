@@ -102,10 +102,12 @@ BEGIN
     INSERT INTO billing.invoice_detail (invoice_id, line_number, source_type, shipment_detail_id, product_id, description,
         quantity, unit_price, line_total, tax_category_code, tax_rate)
     SELECT v_inv, row_number() OVER (ORDER BY shl.shipment_detail_id), 'SHIPMENT', shl.shipment_detail_id, shl.product_id, p.name,
-           shl.quantity, sol.unit_price, shl.quantity * sol.unit_price, sol.tax_category_code, sol.tax_rate
+           shl.quantity, sol.unit_price, shl.quantity * sol.unit_price, sol.tax_category_code, r.tax_rate
     FROM fulfillment.shipment_detail shl
     JOIN fulfillment.shipment_header sh ON sh.shipment_id = shl.shipment_id
     JOIN sales.sales_order_detail sol ON sol.sales_order_detail_id = shl.sales_order_detail_id
+    JOIN sales.sales_tax_rate r ON r.tax_category_code = sol.tax_category_code
+         AND sh.ship_date >= r.start_date AND (r.end_date IS NULL OR sh.ship_date <= r.end_date)
     JOIN production.product p ON p.product_id = shl.product_id
     WHERE sh.sales_order_id = v_so;
 
@@ -145,6 +147,13 @@ BEGIN
     ASSERT (SELECT bool_and(changed_by = 'smoke-test') FROM sales.sales_order_status_history WHERE sales_order_id = v_so),
            'principal recorded on history';
     ASSERT (SELECT row_version FROM sales.sales_order_header WHERE sales_order_id = v_so) = 6, 'row_version increments';
+
+    ------------------------------------ 軽減税率の期間 (境界の日を含む)
+    ASSERT (SELECT array_agg(r.tax_rate ORDER BY d) FROM unnest(ARRAY[
+                date '2027-03-31', '2027-04-01', '2029-03-31', '2029-04-01']) d
+            JOIN sales.sales_tax_rate r ON r.tax_category_code = 'REDUCED'
+                 AND d >= r.start_date AND (r.end_date IS NULL OR d <= r.end_date)) = ARRAY[0.08, 0.01, 0.01, 0.08],
+           'reduced rate is 1% from 2027-04-01 to 2029-03-31';
 
     ------------------------------------------------------ 異常系のテスト
     v_failed := false;
