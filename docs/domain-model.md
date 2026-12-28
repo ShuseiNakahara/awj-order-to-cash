@@ -164,20 +164,61 @@
 
 ## 業務フロー
 
+受注から消込までの流れを、担当部門ごとの列に分けて示します。記号の意味は、[ADR-0008 の凡例](decisions/0008-use-bpmn-for-business-process-diagrams.md#凡例)に記載しています。
+
 ```mermaid
-flowchart LR
-  A[受注登録] -->|与信限度額以内| B[受注確定]
-  A -->|与信限度額を超過| H[与信保留] -->|与信管理者が解除| B
-  B --> C[出荷計画]
-  C --> D[出荷<br/>= 売上計上]
-  D -->|締日| E[締め請求]
-  D -->|都度請求の得意先| E2[都度請求]
-  E --> F[入金<br/>振込・でんさい]
-  E2 --> F
-  F --> G[消込<br/>手数料控除・端数処理]
-  D -.->|返品| R[返品受領] -.-> CM[赤伝]
-  CM -.->|相殺| G
+swimlane-beta TB
+  accTitle: 受注から消込までの業務フロー
+  accDescr: 与信、営業、物流、請求、得意先、経理の作業と分岐を、担当別のレーンで示す
+  subgraph credit [与信]
+    review@{ shape: bpmn-activity, label: "与信保留を<br/>審査する" }
+    decision@{ shape: bpmn-gateway, label: " " }
+    cancelled@{ shape: bpmn-end, label: "取消" }
+  end
+  subgraph sales [営業]
+    ordered@{ shape: bpmn-start, label: " " }
+    entry@{ shape: bpmn-activity, label: "注文を受け、<br/>受注を登録する" }
+    limit@{ shape: bpmn-gateway, label: " " }
+  end
+  subgraph warehouse [物流]
+    plan@{ shape: bpmn-activity, label: "出荷を<br/>計画する" }
+    ship@{ shape: bpmn-activity, label: "出荷する<br/>(売上計上)" }
+    method@{ shape: bpmn-gateway, label: " " }
+  end
+  subgraph billing [請求]
+    periodic@{ shape: bpmn-activity, label: "締め請求を<br/>実行する" }
+    single@{ shape: bpmn-activity, label: "請求書を<br/>発行する" }
+  end
+  subgraph customer [得意先]
+    pay@{ shape: bpmn-activity, label: "代金を<br/>支払う" }
+  end
+  subgraph ar [経理]
+    receipt@{ shape: bpmn-activity, label: "入金を<br/>登録する" }
+    apply@{ shape: bpmn-activity, label: "消込を<br/>登録する" }
+    settled@{ shape: bpmn-end, label: "決済" }
+  end
+  ordered --> entry --> limit
+  limit -->|限度額以内| plan
+  limit -->|限度額を超過| review
+  review --> decision
+  decision -->|解除| plan
+  decision -->|却下| cancelled
+  plan --> ship --> method
+  method -->|締め請求| periodic
+  method -->|都度請求| single
+  periodic -.-> pay
+  single -.-> pay
+  pay -.-> receipt
+  receipt --> apply --> settled
 ```
+
+限度額以内の受注と、与信管理者が保留を解除した受注は、確定して物流部門に引き継がれます。締め請求は、請求部門が締日の翌営業日に実行します。都度請求の請求書は、出荷の登録と同時にシステムが発行します。
+
+図は、1 回の出荷で全量を納品し、代金を全額回収する場合の流れです。次の例外は省略しています。
+
+- 分納では、出荷以降の流れを出荷ごとに繰り返す
+- 確定した受注も、出荷の前であれば取り消せる
+- 返品では、営業部門が受け付け、物流部門が商品を受領した後に赤伝を発行する。赤伝は消込で請求書と相殺する
 
 ## 概念データモデル
 

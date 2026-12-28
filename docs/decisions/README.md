@@ -12,6 +12,7 @@
 | [0005](0005-choose-security-scanners.md)                    | 資格情報、コード、依存関係の検査にセキュリティスキャナーを使用する |
 | [0006](0006-limit-cyclomatic-complexity-with-lizard.md)     | lizard で関数の循環的複雑度を制限する                              |
 | [0007](0007-write-explanations-in-japanese.md)              | 説明を日本語で、開発と運用の文字列を英語で記述する                 |
+| [0008](0008-use-bpmn-for-business-process-diagrams.md)      | 業務フローの図に BPMN の基本記号を使用する                         |
 
 新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
 
