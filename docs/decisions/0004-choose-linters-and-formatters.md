@@ -68,14 +68,15 @@ date: 2026-12-25
 ### 対象外
 
 - Properties と dotenv: 合計 18 行であり、検査の効果が小さい
-- Java に記述した JPQL と SQL: JPQL の誤りは、Spring Data JPA が起動時に検出する。SQL は採番とロックだけである
+- Java に埋め込まれた SQL: ORM への書き換えなどの改善を別途予定している
 
 ### 影響
 
 - 利点: 書式の議論と手作業の整形が不要になる
 - 利点: Prettier、Spotless、Ruff、SQLFluff、Tombi がそれぞれ複数の役割を担い、ツールの数を抑えられる
 - 欠点: 実行環境として、Java と Python に加えて Node.js が必要になる。ただし、Node.js は pre-commit が自動で導入する
-- 欠点: SQLFluff は `$$` で囲まれた PL/pgSQL を検査しない。該当するのは、ロールと CDC の設定、スモークテストである。誤りは `scripts/test-db.sh` の実行で検出する
+- 欠点: SQLFluff は `SET LOCAL app.principal` を解析できない。`SELECT set_config(...)` に置き換えるため、適用済みのマイグレーションのチェックサムが変わる
+- 欠点: SQLFluff は `$$` で囲まれた PL/pgSQL を検査しない。該当部分の誤りは、`scripts/test-db.sh` の実行で検出する
 - 欠点: Ruff と ty は、`json.loads` の戻り値のような暗黙の `Any` が伝わることを検出しない。API の応答には、受け取る箇所で型を定義する
 - 欠点: Mermaid の検査には、小さなスクリプトの作成が必要になる。図の配置の崩れは検出できない
 

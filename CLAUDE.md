@@ -12,7 +12,7 @@
 - シミュレータ (simulator/) は DB に直接書き込まず、API (api-server/) だけを通して取引を生成する。
 - 業務の規則と状態の遷移は、エンティティのメソッドに書く。サービスは、検索、参照範囲の検査、保存だけを行う。トリガーは使用しない。
 - 更新は `@Transactional` のサービスで行い、集約ルートをリポジトリの `save` か `saveAndFlush` に渡す。このとき、`raise` で登録したドメインイベントを `Outbox` が同じトランザクションで保存し、Debezium が Kafka に送る。`save` を呼ばないとイベントは失われる。
-- テーブルは Flyway の SQL で定義し、Hibernate に DDL を生成させない (docs/decisions/0001)。
+- テーブルは Flyway の SQL で定義し、Hibernate に DDL を生成させない (docs/decisions/0009)。
 - 認可のスコープは実行時に api/openapi.yaml から読み込む。ロールはハンドラー、行の参照範囲は `DataScope` で検査する。
 
 ## 開発
