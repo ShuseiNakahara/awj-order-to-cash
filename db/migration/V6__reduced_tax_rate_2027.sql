@@ -4,7 +4,11 @@
 --   https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/0026008-127_qa.pdf
 --   適用する税率は、受注日ではなく出荷日で決まる。返品には、元の出荷日の税率を適用する (問1-5)。
 -- =============================================================================
-UPDATE sales.sales_tax_rate SET end_date = '2027-03-31'
+UPDATE sales.sales_tax_rate SET
+    end_date = '2027-03-31',
+    updated_at = CURRENT_TIMESTAMP,
+    updated_by = CURRENT_USER,
+    row_version = row_version + 1
 WHERE tax_category_code = 'REDUCED' AND start_date = '2019-10-01';
 
 INSERT INTO sales.sales_tax_rate (tax_category_code, start_date, end_date, tax_rate) VALUES

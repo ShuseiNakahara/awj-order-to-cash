@@ -1,19 +1,57 @@
 package com.awj.o2c.common;
 
-import jakarta.persistence.Embedded;
+import jakarta.persistence.Column;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.MappedSuperclass;
+import jakarta.persistence.Version;
+import java.time.Instant;
+import org.springframework.data.annotation.CreatedBy;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedBy;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
- * 監査列を持つテーブルのエンティティ。監査列はトリガー (tg_touch_row) だけが更新する。
- *
- * <p>row_version に @Version は付けない。付けると Hibernate も版数を管理し、JdbcClient や JPQL の更新で進んだ版数との不一致が起きる。
- * 競合は、行ロックの取得後の ETag の照合か、UPDATE の条件の row_version で検出する。書き込み後の監査列は {@link Tx#sync} の後に読み直す。
+ * 監査列と楽観ロックの版数を持つエンティティ。値は、エンティティを INSERT または UPDATE するときに Hibernate と Spring Data が設定する。 版数は HTTP
+ * の ETag として公開する。
  */
 @MappedSuperclass
+@EntityListeners(AuditingEntityListener.class)
 public abstract class AuditedEntity {
-  @Embedded private Audit audit;
+  @CreatedDate
+  @Column(updatable = false)
+  private Instant createdAt;
 
-  public Audit audit() {
-    return audit;
+  @CreatedBy
+  @Column(updatable = false)
+  private String createdBy;
+
+  @LastModifiedDate private Instant updatedAt;
+  @LastModifiedBy private String updatedBy;
+  @Version private int rowVersion = 1;
+
+  public Instant getCreatedAt() {
+    return createdAt;
+  }
+
+  public String getCreatedBy() {
+    return createdBy;
+  }
+
+  public Instant getUpdatedAt() {
+    return updatedAt;
+  }
+
+  public String getUpdatedBy() {
+    return updatedBy;
+  }
+
+  public int getRowVersion() {
+    return rowVersion;
+  }
+
+  /** 自身の列が変わらなくても、次の flush で版数を進める。集約の別のテーブルだけを変更した場合と、変更のない PATCH に使用する。 */
+  protected void touch() {
+    updatedAt = BusinessCalendar.now();
   }
 }

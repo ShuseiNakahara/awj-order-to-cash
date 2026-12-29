@@ -1,356 +1,165 @@
 package com.awj.o2c.sales;
 
-import com.awj.o2c.common.*;
-import com.awj.o2c.fulfillment.ShipmentRepository;
-import com.awj.o2c.person.AddressEntity;
-import com.awj.o2c.person.ContactPointRepository;
-import com.awj.o2c.production.LocationEntity;
-import com.awj.o2c.production.ProductEntity;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import jakarta.persistence.EntityManager;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
+import com.awj.o2c.common.ApiException;
+import com.awj.o2c.common.CurrentPrincipal;
+import com.awj.o2c.common.DataScope;
+import com.awj.o2c.common.Decimals;
+import com.awj.o2c.common.DocumentNumbers;
+import com.awj.o2c.common.ETags;
+import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
+import com.awj.o2c.common.References;
+import com.awj.o2c.common.Roles;
+import com.awj.o2c.common.Specs;
+import com.awj.o2c.person.Address;
+import com.awj.o2c.production.Location;
+import com.awj.o2c.production.Product;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
-import java.util.*;
-import java.util.stream.Collectors;
+import java.util.Optional;
+import java.util.Set;
 import org.springframework.data.domain.Limit;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional(readOnly = true)
 public class SalesOrderService {
+  private static final Set<String> WESTERN_AREAS = Set.of("近畿", "中国", "四国", "九州・沖縄");
 
-  public record LineInput(
-      @NotBlank String productNumber,
-      @NotBlank String quantity,
-      String locationCode,
-      String unitPrice,
-      String unitPriceDiscount,
-      LocalDate dueDate) {}
-
-  public record SalesOrderInput(
-      @NotBlank String accountNumber,
-      String billToAddressCode,
-      String shipToAddressCode,
-      @NotBlank @Pattern(regexp = "EDI|WEB|SALES_REP|EMAIL_FAX") String orderChannel,
-      String purchaseOrderNumber,
-      @NotNull LocalDate orderDate,
-      LocalDate dueDate,
-      String comment,
-      @NotEmpty List<@Valid LineInput> lines) {}
-
-  public record Line(
-      int lineNumber,
-      String productNumber,
-      String locationCode,
-      String orderQty,
-      String shippedQty,
-      String cancelledQty,
-      String unitListPrice,
-      String unitPrice,
-      String specialOfferCode,
-      String unitPriceDiscount,
-      String lineTotal,
-      String taxCategoryCode,
-      String taxRate,
-      String lineStatus) {}
-
-  public record SalesOrder(
-      String salesOrderNumber,
-      String accountNumber,
-      String billToAddressCode,
-      String shipToAddressCode,
-      String territoryCode,
-      String salesPersonNumber,
-      String priceListCode,
-      String paymentTermCode,
-      String currencyCode,
-      String exchangeRateToJpy,
-      String orderChannel,
-      String purchaseOrderNumber,
-      LocalDate orderDate,
-      LocalDate dueDate,
-      String status,
-      String cancelReasonCode,
-      String subTotal,
-      String taxAmt,
-      String totalDue,
-      List<Line> lines,
-      @JsonUnwrapped Audit audit) {}
-
-  private final JdbcClient jdbc;
-  private final EntityManager em;
   private final SalesOrderRepository orders;
-  private final ShipmentRepository shipments;
+  private final CreditExposureRepository credit;
   private final PriceListItemRepository prices;
   private final SpecialOfferRepository specialOffers;
-  private final ContactPointRepository contactPoints;
-  private final Tx tx;
-  private final Refs refs;
+  private final SalesTaxRateRepository taxRates;
+  private final CurrencyRateService currencyRates;
+  private final References references;
   private final DataScope scope;
-  private final Outbox outbox;
 
   public SalesOrderService(
-      JdbcClient jdbc,
-      EntityManager em,
       SalesOrderRepository orders,
-      ShipmentRepository shipments,
+      CreditExposureRepository credit,
       PriceListItemRepository prices,
       SpecialOfferRepository specialOffers,
-      ContactPointRepository contactPoints,
-      Tx tx,
-      Refs refs,
-      DataScope scope,
-      Outbox outbox) {
-    this.jdbc = jdbc;
-    this.em = em;
+      SalesTaxRateRepository taxRates,
+      CurrencyRateService currencyRates,
+      References references,
+      DataScope scope) {
     this.orders = orders;
-    this.shipments = shipments;
+    this.credit = credit;
     this.prices = prices;
     this.specialOffers = specialOffers;
-    this.contactPoints = contactPoints;
-    this.tx = tx;
-    this.refs = refs;
+    this.taxRates = taxRates;
+    this.currencyRates = currencyRates;
+    this.references = references;
     this.scope = scope;
-    this.outbox = outbox;
   }
 
   // ------------------------------------------------------------------ 参照
 
-  private static SalesOrder order(SalesOrderHeaderEntity o, List<Line> lines) {
-    return new SalesOrder(
-        o.salesOrderNumber,
-        o.customer.accountNumber(),
-        o.billToAddress.addressCode(),
-        o.shipToAddress.addressCode(),
-        o.territory.territoryCode(),
-        o.salesPerson == null ? null : o.salesPerson.employee().employeeNumber(),
-        o.priceList.priceListCode(),
-        o.paymentTerm.paymentTermCode(),
-        o.currencyCode,
-        Money.str(o.exchangeRateToJpy),
-        o.orderChannel,
-        o.purchaseOrderNumber,
-        o.orderDate,
-        o.dueDate,
-        o.status,
-        o.cancelReasonCode,
-        Money.str(o.subTotal),
-        Money.str(o.taxAmt),
-        Money.str(o.totalDue),
-        lines,
-        o.audit());
+  private SalesOrder visible(Optional<SalesOrder> found, String salesOrderNumber) {
+    SalesOrder order =
+        found.orElseThrow(() -> ApiException.notFound("Sales order", salesOrderNumber));
+    scope.assertVisible(order.getTerritory(), "Sales order", salesOrderNumber);
+    return order;
   }
 
-  private static Line line(SalesOrderDetailEntity l) {
-    return new Line(
-        l.lineNumber,
-        l.product.productNumber(),
-        l.location.locationCode(),
-        Money.str(l.orderQty),
-        Money.str(l.shippedQty),
-        Money.str(l.cancelledQty),
-        Money.str(l.unitListPrice),
-        Money.str(l.unitPrice),
-        l.specialOffer.specialOfferCode(),
-        Money.str(l.unitPriceDiscount),
-        Money.str(l.lineTotal),
-        l.taxCategoryCode,
-        Money.str(l.taxRate),
-        l.lineStatus);
+  private SalesOrder find(String salesOrderNumber) {
+    return visible(orders.findBySalesOrderNumber(salesOrderNumber), salesOrderNumber);
   }
 
-  private List<SalesOrder> withLines(List<SalesOrderHeaderEntity> headers) {
-    if (headers.isEmpty()) return List.of();
-    Map<Long, List<Line>> lines =
-        orders.findLines(headers.stream().map(o -> o.id).toList()).stream()
-            .collect(
-                Collectors.groupingBy(
-                    l -> l.salesOrder.getId(),
-                    Collectors.mapping(SalesOrderService::line, Collectors.toList())));
-    return headers.stream().map(o -> order(o, lines.getOrDefault(o.id, List.of()))).toList();
+  public SalesOrderResponse get(String salesOrderNumber) {
+    return SalesOrderResponse.of(find(salesOrderNumber));
   }
 
-  private SalesOrderHeaderEntity lock(String salesOrderNumber, int expectedVersion) {
-    SalesOrderHeaderEntity o =
-        orders
-            .findForUpdateBySalesOrderNumber(salesOrderNumber)
-            .orElseThrow(() -> ApiException.notFound("Sales order", salesOrderNumber));
-    scope.assertVisible(o.territory.getId(), "Sales order", salesOrderNumber);
-    ETags.check(expectedVersion, o.audit().rowVersion(), "Sales order");
-    return o;
-  }
-
-  private SalesOrder load(String salesOrderNumber) {
-    tx.sync();
-    SalesOrderHeaderEntity o =
-        orders
-            .findBySalesOrderNumber(salesOrderNumber)
-            .orElseThrow(() -> ApiException.notFound("Sales order", salesOrderNumber));
-    scope.assertVisible(o.territory.getId(), "Sales order", salesOrderNumber);
-    return withLines(List.of(o)).getFirst();
-  }
-
-  public SalesOrder get(String salesOrderNumber) {
-    return tx.read(() -> load(salesOrderNumber));
-  }
-
-  public Page<SalesOrder> list(
-      OffsetDateTime since,
-      String cursor,
-      Integer limitParam,
+  public Page<SalesOrderResponse> list(
+      PageRequest page,
       String accountNumber,
-      String status,
+      SalesOrderStatus status,
       LocalDate from,
       LocalDate to) {
-    int limit = Cursor.limit(limitParam);
-    Cursor c = Cursor.decode(cursor);
-    return tx.read(() -> {
-      DataScope.Territories visible = scope.territories();
-      List<SalesOrderHeaderEntity> rows =
-          orders.findPage(
-              Cursor.since(since),
-              c.updatedAt(),
-              c.key(),
-              visible.unrestricted(),
-              visible.ids(),
-              accountNumber,
-              status,
-              from,
-              to,
-              Limit.of(limit + 1));
-      return Page.of(
-          withLines(rows), limit, o -> o.audit().updatedAt(), SalesOrder::salesOrderNumber);
-    });
+    return orders.findPage(
+        scope
+            .<SalesOrder>visible("territory")
+            .and(Specs.equal("customer.accountNumber", accountNumber))
+            .and(Specs.equal("status", status))
+            .and(Specs.atLeast("orderDate", from))
+            .and(Specs.atMost("orderDate", to)),
+        page,
+        "salesOrderNumber",
+        SalesOrder::getSalesOrderNumber,
+        SalesOrderResponse::of);
   }
 
   // ------------------------------------------------------------------ 作成
 
-  /** 注文が可能な場合に、得意先を返す。 */
-  private CustomerEntity orderingCustomer(String accountNumber) {
-    CustomerEntity cust = refs.customer(accountNumber);
-    scope.assertVisible(cust.territory().getId(), "Customer", accountNumber);
-    if (!cust.active())
-      throw ApiException.unprocessable("customer-inactive", "Customer is inactive");
-    if (cust.creditStatus().equals("BLOCKED")) {
-      throw ApiException.unprocessable("customer-blocked", "Customer is blocked for new orders");
-    }
-    if (!cust.priceList().currencyCode().equals(cust.currencyCode())) {
+  @Transactional
+  public SalesOrderResponse create(SalesOrderInput in) {
+    Customer customer = references.byKey(Customer.class, in.accountNumber(), "accountNumber");
+    scope.assertVisible(customer.getTerritory(), "Customer", in.accountNumber());
+    customer.assertCanOrder();
+    Address billTo = address(customer, "Billing", in.billToAddressCode());
+    Address shipTo = address(customer, "Shipping", in.shipToAddressCode());
+    TransactionCurrency currency =
+        currencyRates.transactionCurrency(customer.getCurrency(), in.orderDate());
+    SalesOrder order =
+        new SalesOrder(
+            DocumentNumbers.format("SO", in.orderDate(), orders.nextNumber()),
+            customer,
+            billTo,
+            shipTo,
+            currency,
+            in);
+    TaxTable taxes = taxRates.taxTable();
+    in.lines().forEach(line -> addLine(order, line, taxes));
+    return SalesOrderResponse.of(orders.saveAndFlush(order));
+  }
+
+  private void addLine(SalesOrder order, SalesOrderInput.Line line, TaxTable taxes) {
+    LocalDate orderDate = order.getOrderDate();
+    Product product = references.byKey(Product.class, line.productNumber(), "productNumber");
+    if (!product.isSellableOn(orderDate)) {
       throw ApiException.unprocessable(
-          "configuration", "Customer currency does not match its price list");
+          "not-sellable", line.productNumber() + " is not sellable on " + orderDate);
     }
-    return cust;
+    BigDecimal quantity = Decimals.positive("quantity", line.quantity());
+    order.addLine(
+        product,
+        location(order, line.locationCode()),
+        quantity,
+        price(order, product, quantity, line),
+        taxes.rateOn(order.getCustomer().taxCategoryOf(product), orderDate),
+        line.dueDate());
   }
 
-  public SalesOrder create(SalesOrderInput in) {
-    CustomerEntity cust = orderingCustomer(in.accountNumber());
-    SalesOrderHeaderEntity o = new SalesOrderHeaderEntity();
-    o.customer = cust;
-    o.billToAddress = address(cust.store().getId(), in.billToAddressCode(), "Billing");
-    o.shipToAddress = address(cust.store().getId(), in.shipToAddressCode(), "Shipping");
-    Refs.CurrencyRate rate = refs.currencyRate(cust.currencyCode(), in.orderDate());
-    o.currencyRate = rate.entity();
-    o.exchangeRateToJpy = rate.toJpy();
-    LocationEntity defaultLocation = defaultLocation(o.shipToAddress);
-
-    o.salesOrderNumber = refs.nextNumber("SO", in.orderDate(), "sales.sales_order_number_seq");
-    o.territory = cust.territory();
-    o.salesPerson = cust.store().salesPerson();
-    o.priceList = cust.priceList();
-    o.paymentTerm = cust.paymentTerm();
-    o.currencyCode = cust.currencyCode();
-    o.orderChannel = in.orderChannel();
-    o.purchaseOrderNumber = in.purchaseOrderNumber();
-    o.orderDate = in.orderDate();
-    o.dueDate = in.dueDate();
-    o.comment = in.comment();
-    em.persist(o);
-
-    List<SalesOrderDetailEntity> lines = new ArrayList<>();
-    for (LineInput li : in.lines()) {
-      SalesOrderDetailEntity line = newLine(o, li, defaultLocation);
-      line.lineNumber = lines.size() + 1;
-      em.persist(line);
-      lines.add(line);
-    }
-    setTotals(o, lines);
-    SalesOrder created = load(o.salesOrderNumber);
-    outbox.publish("SalesOrder", o.salesOrderNumber, "SalesOrderCreated", in.orderDate(), created);
-    return created;
-  }
-
-  /** 税額は税率ごとの合計に対して計算し、端数を切り捨てる。 */
-  private static void setTotals(SalesOrderHeaderEntity o, List<SalesOrderDetailEntity> lines) {
-    int minor = BusinessCalendar.minorUnit(o.currencyCode);
-    Map<BigDecimal, BigDecimal> taxable = new TreeMap<>();
-    lines.forEach(l -> taxable.merge(l.taxRate, l.lineTotal, BigDecimal::add));
-    o.subTotal = taxable.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
-    o.taxAmt =
-        taxable.entrySet().stream()
-            .map(e -> Money.tax(e.getValue(), e.getKey(), minor))
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-    o.totalDue = o.subTotal.add(o.taxAmt);
-  }
-
-  private SalesOrderDetailEntity newLine(
-      SalesOrderHeaderEntity o, LineInput li, LocationEntity defaultLocation) {
-    ProductEntity prod = sellableProduct(li.productNumber(), o.orderDate);
-    BigDecimal qty = Money.required("quantity", li.quantity());
-    if (qty.signum() <= 0) throw ApiException.badRequest("quantity must be positive");
-    SalesOrderDetailEntity l = new SalesOrderDetailEntity();
-    l.salesOrder = o;
-    l.product = prod;
-    l.unitMeasureCode = prod.unitMeasureCode();
-    l.orderQty = qty;
-    l.unitListPrice =
+  /** 価格表の価格に、最も有利な特売を適用する。交渉した価格には特売を適用しない。 */
+  private LinePrice price(
+      SalesOrder order, Product product, BigDecimal quantity, SalesOrderInput.Line line) {
+    LocalDate orderDate = order.getOrderDate();
+    BigDecimal listPrice =
         prices
-            .findUnitPrice(o.priceList.getId(), prod.getId(), o.orderDate)
+            .findEffective(order.getPriceList(), product, orderDate)
+            .map(PriceListItem::getUnitPrice)
             .orElseThrow(() ->
                 ApiException.unprocessable(
-                    "no-price", "No price for " + li.productNumber() + " on " + o.orderDate));
-    l.unitPrice = l.unitListPrice;
-    boolean negotiated = li.unitPrice() != null || li.unitPriceDiscount() != null;
-    l.specialOffer =
-        specialOffers
-            .findApplicable(prod.getId(), o.orderDate, qty, negotiated, Limit.of(1))
-            .getFirst();
-    l.unitPriceDiscount = l.specialOffer.discountPct();
-    if (negotiated) {
-      if (!mayOverridePrice()) {
-        throw ApiException.forbidden(
-            "Price override requires sales.manager and scope orders.price_override");
-      }
-      if (li.unitPrice() != null) l.unitPrice = Money.required("unitPrice", li.unitPrice());
-      if (li.unitPriceDiscount() != null)
-        l.unitPriceDiscount = Money.required("unitPriceDiscount", li.unitPriceDiscount());
+                    "no-price", "No price for " + line.productNumber() + " on " + orderDate));
+    if (!line.isNegotiated()) {
+      SpecialOffer offer =
+          specialOffers.findApplicable(product, orderDate, quantity, Limit.of(1)).getFirst();
+      return new LinePrice(listPrice, listPrice, offer.getDiscountPct(), offer);
     }
-    l.taxCategoryCode =
-        o.customer.taxTreatment().equals("EXPORT") ? "EXPORT" : prod.taxCategoryCode();
-    l.taxRate = orders.findTaxRate(l.taxCategoryCode, o.orderDate);
-    l.lineTotal =
-        Money.round(
-            qty.multiply(l.unitPrice).multiply(BigDecimal.ONE.subtract(l.unitPriceDiscount)),
-            BusinessCalendar.minorUnit(o.currencyCode));
-    l.location = li.locationCode() == null ? defaultLocation : refs.location(li.locationCode());
-    l.dueDate = li.dueDate() == null ? o.dueDate : li.dueDate();
-    return l;
-  }
-
-  private ProductEntity sellableProduct(String productNumber, LocalDate orderDate) {
-    ProductEntity prod = refs.product(productNumber);
-    if (orderDate.isBefore(prod.sellStartDate())
-        || (prod.sellEndDate() != null && orderDate.isAfter(prod.sellEndDate()))) {
-      throw ApiException.unprocessable(
-          "not-sellable", productNumber + " is not sellable on " + orderDate);
+    if (!mayOverridePrice()) {
+      throw ApiException.forbidden(
+          "Price override requires sales.manager and scope orders.price_override");
     }
-    return prod;
+    return new LinePrice(
+        listPrice,
+        line.unitPrice() == null ? listPrice : Decimals.required("unitPrice", line.unitPrice()),
+        line.unitPriceDiscount() == null
+            ? BigDecimal.ZERO
+            : Decimals.required("unitPriceDiscount", line.unitPriceDiscount()),
+        references.byKey(SpecialOffer.class, SpecialOffer.NO_DISCOUNT, "specialOfferCode"));
   }
 
   private static boolean mayOverridePrice() {
@@ -359,149 +168,51 @@ public class SalesOrderService {
             .anyMatch(a -> a.getAuthority().equals("SCOPE_orders.price_override"));
   }
 
-  private AddressEntity address(long storeId, String addressCode, String type) {
-    return contactPoints.findAddressesOfType(storeId, type, addressCode, Limit.of(1)).stream()
-        .findFirst()
+  private static Address address(Customer customer, String type, String addressCode) {
+    return customer
+        .getStore()
+        .findAddress(type, addressCode)
         .orElseThrow(() ->
             ApiException.unprocessable(
                 "unknown-reference",
                 "No " + type + " address" + (addressCode == null ? "" : " '" + addressCode + "'")));
   }
 
-  /** 西日本は関西から、それ以外 (輸出を含む) は関東から出荷する。 */
-  private LocationEntity defaultLocation(AddressEntity shipTo) {
-    String area = shipTo.stateProvince().areaName();
-    boolean west = area != null && Set.of("近畿", "中国", "四国", "九州・沖縄").contains(area);
-    return refs.location(west ? "WH-KANSAI" : "WH-KANTO");
+  /** 出荷元。指定がない場合、西日本へは関西から、それ以外 (輸出を含む) へは関東から出荷する。 */
+  private Location location(SalesOrder order, String locationCode) {
+    if (locationCode != null) {
+      return references.byKey(Location.class, locationCode, "locationCode");
+    }
+    String area = order.getShipToAddress().getStateProvince().getAreaName();
+    boolean western = area != null && WESTERN_AREAS.contains(area);
+    return references.byKey(Location.class, western ? "WH-KANSAI" : "WH-KANTO", "locationCode");
   }
 
   // ------------------------------------------------------------------ 操作
 
-  /** 与信の使用額 (JPY) = 売掛金の残高 + 出荷済みで未請求の金額 (出荷日の税率) + 受注残 (受注日の税率)。すべて税込。 */
-  private BigDecimal exposureJpy(long customerId) {
-    return jdbc.sql(
-            """
-            SELECT
-              COALESCE((SELECT sum((i.total_due - COALESCE((SELECT sum(a.applied_amount) FROM ar.receipt_application a
-                                                               WHERE a.invoice_id = i.invoice_id), 0)) * i.exchange_rate_to_jpy)
-                        FROM billing.invoice_header i WHERE i.customer_id = :c AND i.status = 'ISSUED'), 0)
-            + COALESCE((SELECT sum(sl.quantity * l.unit_price * (1 - l.unit_price_discount) * (1 + tr.tax_rate) * o.exchange_rate_to_jpy)
-                        FROM fulfillment.shipment_detail sl
-                        JOIN fulfillment.shipment_header s ON s.shipment_id = sl.shipment_id
-                        JOIN sales.sales_order_detail l ON l.sales_order_detail_id = sl.sales_order_detail_id
-                        JOIN sales.sales_tax_rate tr ON tr.tax_category_code = l.tax_category_code
-                          AND tr.start_date <= s.ship_date AND (tr.end_date IS NULL OR tr.end_date >= s.ship_date)
-                        JOIN sales.sales_order_header o ON o.sales_order_id = l.sales_order_id
-                        WHERE o.customer_id = :c AND s.status IN ('SHIPPED', 'DELIVERED')
-                          AND NOT EXISTS (SELECT 1 FROM billing.invoice_detail il JOIN billing.invoice_header i ON i.invoice_id = il.invoice_id
-                                          WHERE il.shipment_detail_id = sl.shipment_detail_id AND i.status <> 'VOID')), 0)
-            + COALESCE((SELECT sum((l.order_qty - l.shipped_qty - l.cancelled_qty)
-                                   * l.unit_price * (1 - l.unit_price_discount) * (1 + l.tax_rate) * o.exchange_rate_to_jpy)
-                        FROM sales.sales_order_detail l JOIN sales.sales_order_header o ON o.sales_order_id = l.sales_order_id
-                        WHERE o.customer_id = :c AND o.status IN ('CONFIRMED', 'PARTIALLY_SHIPPED')
-                          AND l.line_status <> 'CANCELLED'), 0)
-            """)
-        .param("c", customerId)
-        .query(BigDecimal.class)
-        .single();
+  @Transactional
+  public SalesOrderResponse confirm(String salesOrderNumber, int expectedVersion) {
+    SalesOrder order = find(salesOrderNumber);
+    ETags.check(expectedVersion, order, "Sales order");
+    order.confirm(credit.exposureJpy(order.getCustomer()));
+    return SalesOrderResponse.of(orders.saveAndFlush(order));
   }
 
-  public SalesOrder confirm(String salesOrderNumber, int expectedVersion) {
-    return tx.run(() -> {
-      SalesOrderHeaderEntity o = lock(salesOrderNumber, expectedVersion);
-      if (!o.status.equals("DRAFT"))
-        throw ApiException.invalidState("Only DRAFT orders can be confirmed");
-      CustomerEntity cust = o.customer;
-      BigDecimal exposure = exposureJpy(cust.getId());
-      BigDecimal thisOrder =
-          o.totalDue.multiply(o.exchangeRateToJpy).setScale(0, RoundingMode.HALF_UP);
-      boolean hold =
-          !cust.creditStatus().equals("ACTIVE")
-              || exposure.add(thisOrder).compareTo(cust.creditLimitJpy()) > 0;
-      o.status = hold ? "CREDIT_HOLD" : "CONFIRMED";
-      if (hold) {
-        outbox.publish(
-            "SalesOrder",
-            salesOrderNumber,
-            "SalesOrderCreditHeld",
-            null,
-            Outbox.payload(
-                "salesOrderNumber",
-                salesOrderNumber,
-                "accountNumber",
-                o.customer.accountNumber(),
-                "creditLimitJpy",
-                Money.str(cust.creditLimitJpy()),
-                "creditStatus",
-                cust.creditStatus(),
-                "exposureJpy",
-                Money.str(exposure.setScale(0, RoundingMode.HALF_UP)),
-                "orderAmountJpy",
-                Money.str(thisOrder)));
-      } else {
-        outbox.publish(
-            "SalesOrder",
-            salesOrderNumber,
-            "SalesOrderConfirmed",
-            null,
-            Outbox.payload(
-                "salesOrderNumber",
-                salesOrderNumber,
-                "accountNumber",
-                o.customer.accountNumber(),
-                "orderAmountJpy",
-                Money.str(thisOrder)));
-      }
-      return load(salesOrderNumber);
-    });
+  @Transactional
+  public SalesOrderResponse releaseCreditHold(String salesOrderNumber, int expectedVersion) {
+    SalesOrder order = find(salesOrderNumber);
+    ETags.check(expectedVersion, order, "Sales order");
+    order.releaseCreditHold(CurrentPrincipal.get().name());
+    return SalesOrderResponse.of(orders.saveAndFlush(order));
   }
 
-  public SalesOrder releaseCreditHold(String salesOrderNumber, int expectedVersion) {
-    CurrentPrincipal p = CurrentPrincipal.get();
-    return tx.run(() -> {
-      SalesOrderHeaderEntity o = lock(salesOrderNumber, expectedVersion);
-      if (!o.status.equals("CREDIT_HOLD"))
-        throw ApiException.invalidState("Order is not on credit hold");
-      if (o.audit().createdBy().equals(p.name())) {
-        throw ApiException.forbidden(
-            "Segregation of duties: the order's creator cannot release its credit hold");
-      }
-      o.status = "CONFIRMED";
-      outbox.publish(
-          "SalesOrder",
-          salesOrderNumber,
-          "SalesOrderCreditReleased",
-          null,
-          Outbox.payload(
-              "salesOrderNumber", salesOrderNumber, "accountNumber", o.customer.accountNumber()));
-      return load(salesOrderNumber);
-    });
-  }
-
-  public SalesOrder cancel(String salesOrderNumber, int expectedVersion, String reasonCode) {
-    return tx.run(() -> {
-      SalesOrderHeaderEntity o = lock(salesOrderNumber, expectedVersion);
-      if (!Set.of("DRAFT", "CREDIT_HOLD", "CONFIRMED").contains(o.status)) {
-        throw ApiException.invalidState(
-            "Only DRAFT, CREDIT_HOLD or CONFIRMED orders can be cancelled");
-      }
-      shipments.cancelOpen(o.id);
-      orders.cancelLines(o.id);
-      o.status = "CANCELLED";
-      o.cancelReasonCode = reasonCode;
-      outbox.publish(
-          "SalesOrder",
-          salesOrderNumber,
-          "SalesOrderCancelled",
-          null,
-          Outbox.payload(
-              "salesOrderNumber",
-              salesOrderNumber,
-              "accountNumber",
-              o.customer.accountNumber(),
-              "reasonCode",
-              reasonCode));
-      return load(salesOrderNumber);
-    });
+  @Transactional
+  public SalesOrderResponse cancel(
+      String salesOrderNumber, int expectedVersion, CancelReason reason) {
+    SalesOrder order =
+        visible(orders.findWithLockBySalesOrderNumber(salesOrderNumber), salesOrderNumber);
+    ETags.check(expectedVersion, order, "Sales order");
+    order.cancel(reason);
+    return SalesOrderResponse.of(orders.saveAndFlush(order));
   }
 }

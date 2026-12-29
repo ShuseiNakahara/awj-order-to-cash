@@ -1,262 +1,115 @@
 package com.awj.o2c.fulfillment;
 
-import com.awj.o2c.billing.InvoiceBuilder;
-import com.awj.o2c.billing.InvoiceNumberOf;
-import com.awj.o2c.billing.InvoiceRepository;
-import com.awj.o2c.common.*;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import jakarta.persistence.EntityManager;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
+import com.awj.o2c.billing.InvoiceService;
+import com.awj.o2c.common.ApiException;
+import com.awj.o2c.common.DataScope;
+import com.awj.o2c.common.Decimals;
+import com.awj.o2c.common.DocumentNumbers;
+import com.awj.o2c.common.ETags;
+import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
 import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.time.OffsetDateTime;
-import java.util.*;
-import java.util.stream.Collectors;
-import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional(readOnly = true)
 public class SalesReturnService {
-
-  public record ReturnLineInput(@NotNull Integer shipmentLineNumber, @NotBlank String quantity) {}
-
-  public record SalesReturnInput(
-      @NotBlank String shipmentNumber,
-      @NotBlank @Pattern(regexp = "DEFECTIVE|DAMAGED_IN_TRANSIT|WRONG_ITEM|EXCESS_STOCK|OTHER")
-          String reasonCode,
-      @NotNull LocalDate requestedDate,
-      @NotEmpty List<@Valid ReturnLineInput> lines) {}
-
-  public record ReceiveInput(
-      @NotNull LocalDate receivedDate,
-      @Pattern(regexp = "RESTOCK|SCRAP|RETURN_TO_VENDOR") String disposition) {}
-
-  public record ReturnLine(
-      int lineNumber,
-      int shipmentLineNumber,
-      String productNumber,
-      String quantity,
-      String disposition) {}
-
-  public record SalesReturn(
-      String returnNumber,
-      String accountNumber,
-      String shipmentNumber,
-      String salesOrderNumber,
-      String reasonCode,
-      String status,
-      LocalDate requestedDate,
-      LocalDate receivedDate,
-      String creditMemoNumber,
-      List<ReturnLine> lines,
-      @JsonUnwrapped Audit audit) {}
-
-  private final Refs refs;
-  private final EntityManager em;
   private final SalesReturnRepository returns;
   private final ShipmentRepository shipments;
-  private final InvoiceRepository invoices;
-  private final InvoiceBuilder invoiceBuilder;
-  private final Tx tx;
+  private final InvoiceService invoices;
   private final DataScope scope;
-  private final Outbox outbox;
 
   public SalesReturnService(
-      Refs refs,
-      EntityManager em,
       SalesReturnRepository returns,
       ShipmentRepository shipments,
-      InvoiceRepository invoices,
-      InvoiceBuilder invoiceBuilder,
-      Tx tx,
-      DataScope scope,
-      Outbox outbox) {
-    this.refs = refs;
-    this.em = em;
+      InvoiceService invoices,
+      DataScope scope) {
     this.returns = returns;
     this.shipments = shipments;
     this.invoices = invoices;
-    this.invoiceBuilder = invoiceBuilder;
-    this.tx = tx;
     this.scope = scope;
-    this.outbox = outbox;
   }
 
-  private static SalesReturn salesReturn(
-      SalesReturnHeaderEntity r, String creditMemoNumber, List<ReturnLine> lines) {
-    return new SalesReturn(
-        r.returnNumber,
-        r.customer.accountNumber(),
-        r.shipment.shipmentNumber(),
-        r.shipment.salesOrder().salesOrderNumber(),
-        r.reasonCode,
-        r.status,
-        r.requestedDate,
-        r.receivedDate,
-        creditMemoNumber,
-        lines,
-        r.audit());
+  private SalesReturn find(String returnNumber) {
+    SalesReturn salesReturn =
+        returns
+            .findByReturnNumber(returnNumber)
+            .orElseThrow(() -> ApiException.notFound("Sales return", returnNumber));
+    scope.assertVisible(salesReturn.getCustomer().getTerritory(), "Sales return", returnNumber);
+    return salesReturn;
   }
 
-  private static ReturnLine line(SalesReturnDetailEntity l) {
-    return new ReturnLine(
-        l.lineNumber,
-        l.shipmentDetail.lineNumber(),
-        l.shipmentDetail.product().productNumber(),
-        Money.str(l.quantity),
-        l.disposition);
+  private SalesReturn find(String returnNumber, int expectedVersion) {
+    SalesReturn salesReturn = find(returnNumber);
+    ETags.check(expectedVersion, salesReturn, "Sales return");
+    return salesReturn;
   }
 
-  private List<SalesReturn> withLines(List<SalesReturnHeaderEntity> headers) {
-    if (headers.isEmpty()) return List.of();
-    List<Long> ids = headers.stream().map(r -> r.id).toList();
-    Map<Long, String> creditMemos = InvoiceNumberOf.byId(invoices.findNumbersBySalesReturn(ids));
-    Map<Long, List<ReturnLine>> lines =
-        returns.findLines(ids).stream()
-            .collect(
-                Collectors.groupingBy(
-                    l -> l.salesReturn.getId(),
-                    Collectors.mapping(SalesReturnService::line, Collectors.toList())));
-    return headers.stream()
-        .map(r -> salesReturn(r, creditMemos.get(r.id), lines.getOrDefault(r.id, List.of())))
-        .toList();
+  public SalesReturnResponse get(String returnNumber) {
+    return SalesReturnResponse.of(find(returnNumber));
   }
 
-  private SalesReturnHeaderEntity visible(Optional<SalesReturnHeaderEntity> found, String number) {
-    SalesReturnHeaderEntity r =
-        found.orElseThrow(() -> ApiException.notFound("Sales return", number));
-    scope.assertVisible(r.customer.territory().getId(), "Sales return", number);
-    return r;
+  public Page<SalesReturnResponse> list(PageRequest page) {
+    return returns.findPage(
+        scope.visible("customer.territory"),
+        page,
+        "returnNumber",
+        SalesReturn::getReturnNumber,
+        SalesReturnResponse::of);
   }
 
-  /** 行ロックを取得し、まだ受け取っていない返品を返す。 */
-  private SalesReturnHeaderEntity lockRequested(String number, int expectedVersion) {
-    SalesReturnHeaderEntity r = visible(returns.findForUpdateByReturnNumber(number), number);
-    ETags.check(expectedVersion, r.audit().rowVersion(), "Sales return");
-    if (!r.status.equals("REQUESTED")) throw ApiException.invalidState("Return is " + r.status);
-    return r;
-  }
-
-  private SalesReturn load(String number) {
-    tx.sync();
-    return withLines(List.of(visible(returns.findByReturnNumber(number), number))).getFirst();
-  }
-
-  public SalesReturn get(String number) {
-    return tx.read(() -> load(number));
-  }
-
-  public Page<SalesReturn> list(OffsetDateTime since, String cursor, Integer limitParam) {
-    int limit = Cursor.limit(limitParam);
-    Cursor c = Cursor.decode(cursor);
-    return tx.read(() -> {
-      DataScope.Territories visible = scope.territories();
-      List<SalesReturnHeaderEntity> rows =
-          returns.findPage(
-              Cursor.since(since),
-              c.updatedAt(),
-              c.key(),
-              visible.unrestricted(),
-              visible.ids(),
-              Limit.of(limit + 1));
-      return Page.of(withLines(rows), limit, r -> r.audit().updatedAt(), SalesReturn::returnNumber);
-    });
-  }
-
-  public SalesReturn create(SalesReturnInput in) {
-    ShipmentHeaderEntity ship =
+  @Transactional
+  public SalesReturnResponse create(SalesReturnInput in) {
+    Shipment shipment =
         shipments
-            .findForUpdateByShipmentNumber(in.shipmentNumber())
-            .orElseThrow(() ->
-                ApiException.unprocessable(
-                    "unknown-reference", "Unknown shipmentNumber '" + in.shipmentNumber() + "'"));
-    scope.assertVisible(ship.salesOrder.territory().getId(), "Shipment", in.shipmentNumber());
-    if (!Set.of("SHIPPED", "DELIVERED").contains(ship.status)) {
+            .findWithLockByShipmentNumber(in.shipmentNumber())
+            .orElseThrow(
+                () -> ApiException.unknownReference("shipmentNumber", in.shipmentNumber()));
+    scope.assertVisible(shipment.getSalesOrder().getTerritory(), "Shipment", in.shipmentNumber());
+    if (!shipment.isShipped()) {
       throw ApiException.invalidState("Only shipped goods can be returned");
     }
-    if (in.requestedDate().isBefore(ship.shipDate)) {
+    if (in.requestedDate().isBefore(shipment.getShipDate())) {
       throw ApiException.unprocessable("dates", "requestedDate is before the ship date");
     }
-    String number =
-        refs.nextNumber("RT", in.requestedDate(), "fulfillment.sales_return_number_seq");
-    SalesReturnHeaderEntity created = new SalesReturnHeaderEntity();
-    created.returnNumber = number;
-    created.customer = ship.salesOrder.customer();
-    created.shipment = ship;
-    created.reasonCode = in.reasonCode();
-    created.requestedDate = in.requestedDate();
-    em.persist(created);
-    int lineNo = 0;
-    for (ReturnLineInput li : in.lines()) {
-      BigDecimal qty = Money.required("quantity", li.quantity());
-      if (qty.signum() <= 0) throw ApiException.badRequest("quantity must be positive");
-      ShipmentDetailEntity sl =
-          shipments
-              .findLine(ship.id, li.shipmentLineNumber())
+    SalesReturn salesReturn =
+        new SalesReturn(
+            DocumentNumbers.format("RT", in.requestedDate(), returns.nextNumber()),
+            shipment,
+            ReturnReason.valueOf(in.reasonCode()),
+            in.requestedDate());
+    for (SalesReturnInput.Line line : in.lines()) {
+      BigDecimal quantity = Decimals.positive("quantity", line.quantity());
+      salesReturn.addLine(
+          shipment
+              .findLine(line.shipmentLineNumber())
               .orElseThrow(() ->
                   ApiException.unprocessable(
                       "unknown-reference",
-                      "Unknown shipmentLineNumber " + li.shipmentLineNumber()));
-      BigDecimal returnable = sl.quantity.subtract(returns.sumReturnedQty(sl.id));
-      if (qty.compareTo(returnable) > 0) {
-        throw ApiException.unprocessable(
-            "over-return",
-            "Line "
-                + li.shipmentLineNumber()
-                + ": only "
-                + returnable.stripTrailingZeros().toPlainString()
-                + " can be returned");
-      }
-      SalesReturnDetailEntity line = new SalesReturnDetailEntity();
-      line.salesReturn = created;
-      line.lineNumber = ++lineNo;
-      line.shipmentDetail = sl;
-      line.quantity = qty;
-      em.persist(line);
+                      "Unknown shipmentLineNumber " + line.shipmentLineNumber())),
+          quantity);
     }
-    SalesReturn r = load(number);
-    outbox.publish("SalesReturn", number, "SalesReturnRequested", in.requestedDate(), r);
-    return r;
+    return SalesReturnResponse.of(returns.saveAndFlush(salesReturn));
   }
 
-  public SalesReturn receive(String number, int expectedVersion, ReceiveInput in) {
-    return tx.run(() -> {
-      SalesReturnHeaderEntity r = lockRequested(number, expectedVersion);
-      if (in.receivedDate().isBefore(r.requestedDate)) {
-        throw ApiException.unprocessable("dates", "receivedDate is before requestedDate");
-      }
-      r.status = "RECEIVED";
-      r.receivedDate = in.receivedDate();
-      returns.setDisposition(r.id, in.disposition() == null ? "RESTOCK" : in.disposition());
-      if (r.customer.paymentTerm().isPerShipment()) {
-        invoiceBuilder.issue(
-            "CREDIT_MEMO",
-            r.customer,
-            null,
-            null,
-            null,
-            in.receivedDate(),
-            List.of(),
-            returns.findLines(List.of(r.id)).stream().map(l -> l.id).toList(),
-            r);
-        r.status = "CLOSED";
-      }
-      SalesReturn received = load(number);
-      outbox.publish("SalesReturn", number, "SalesReturnReceived", in.receivedDate(), received);
-      return received;
-    });
+  /** 返品を受け取る。都度請求の得意先には、同時に赤伝を発行する。 */
+  @Transactional
+  public SalesReturnResponse receive(String returnNumber, int expectedVersion, ReceiveInput in) {
+    SalesReturn salesReturn = find(returnNumber, expectedVersion);
+    salesReturn.receive(
+        in.receivedDate(),
+        in.disposition() == null ? Disposition.RESTOCK : Disposition.valueOf(in.disposition()));
+    if (salesReturn.getCustomer().getPaymentTerm().isPerShipment()) {
+      invoices.creditReturn(salesReturn);
+    }
+    return SalesReturnResponse.of(returns.saveAndFlush(salesReturn));
   }
 
-  public SalesReturn reject(String number, int expectedVersion) {
-    return tx.run(() -> {
-      lockRequested(number, expectedVersion).status = "REJECTED";
-      SalesReturn r = load(number);
-      outbox.publish("SalesReturn", number, "SalesReturnRejected", null, r);
-      return r;
-    });
+  @Transactional
+  public SalesReturnResponse reject(String returnNumber, int expectedVersion) {
+    SalesReturn salesReturn = find(returnNumber, expectedVersion);
+    salesReturn.reject();
+    return SalesReturnResponse.of(returns.saveAndFlush(salesReturn));
   }
 }

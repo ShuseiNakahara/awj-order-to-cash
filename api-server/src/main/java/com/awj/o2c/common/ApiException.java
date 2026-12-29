@@ -34,6 +34,11 @@ public class ApiException extends RuntimeException {
     return new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, type, detail);
   }
 
+  /** 要求に含まれるコードの参照先が存在しない。 */
+  public static ApiException unknownReference(String field, String key) {
+    return unprocessable("unknown-reference", "Unknown " + field + " '" + key + "'");
+  }
+
   public static ApiException badRequest(String detail) {
     return new ApiException(HttpStatus.BAD_REQUEST, "bad-request", detail);
   }

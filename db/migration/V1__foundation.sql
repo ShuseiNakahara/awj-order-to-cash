@@ -2,7 +2,7 @@
 -- V1: 基盤
 --   * スキーマ。最初の 5 つは AdventureWorks のスキーマ (Person、HumanResources、
 --     Production、Purchasing、Sales) であり、残りは AdventureWorks にない業務を扱う。
---   * 共通のトリガー関数 (監査列と楽観ロック)
+--   * 監査列と主キーの規則
 --
 -- AdventureWorks との相違点とその理由は、すべて docs/database-design.md に記載している。
 --
@@ -11,7 +11,8 @@
 --   * ENUM 型を使用しない。ステータスの列は text と CHECK で定義する。
 --     CDC コネクタとレイクハウスの書き込み先で通常の文字列として扱え、
 --     ALTER TYPE を使用せずに値を追加できる。
---   * PL/pgSQL は、小さく決定的なトリガーにだけ使用する。
+--   * トリガーとストアドプロシージャを使用しない。業務の規則は API のドメインモデルで実装し、
+--     データベースは主キー、外部キー、一意制約、CHECK 制約、権限でデータの整合性を守る。
 -- =============================================================================
 
 CREATE SCHEMA person;
@@ -40,55 +41,15 @@ COMMENT ON SCHEMA integration IS 'イベント配信用の outbox と、API の�
 
 -- -----------------------------------------------------------------------------
 -- 監査列 (更新されるすべての業務テーブルに付ける。AdventureWorks にあるのは ModifiedDate だけである):
---   created_at  timestamptz  追加の処理時刻 (サーバーの時計、UTC)
---   created_by  text         実行者 (OIDC の "sub" またはサービスのクライアント ID)
---   updated_at  timestamptz  最後の更新の処理時刻 -> CDC と増分抽出のウォーターマーク
+--   created_at  timestamptz  追加の処理時刻 (UTC)
+--   created_by  text         実行者 (OIDC のユーザー名またはサービスのクライアント ID)
+--   updated_at  timestamptz  最後の更新の処理時刻 -> 増分抽出のウォーターマーク
 --   updated_by  text
---   row_version integer      楽観ロックの版数。HTTP の ETag として公開する
+--   row_version integer      楽観ロックの版数。更新ごとに 1 加算し、HTTP の ETag として公開する
 --
--- 共通関数は、AdventureWorks の dbo に相当する public に配置する。
+-- 値は API が設定する (JPA の @Version と Spring Data の監査)。既定値は、SQL で直接登録する初期データに使用する。
+-- 稼働中のデータを SQL で直接更新するときは、updated_at、updated_by、row_version も更新する (例: V6)。
+--
+-- 主キー: API が登録するテーブルの連番は、INCREMENT BY 50 とする。Hibernate がシーケンスを 1 回呼び出すごとに
+-- 50 件分の番号を確保し、INSERT をまとめて送信するためである。
 -- -----------------------------------------------------------------------------
-CREATE FUNCTION public.tg_touch_row()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $$
-DECLARE
-    -- プールされた同じセッションで以前に SET LOCAL を実行していると、
-    -- current_setting は NULL ではなく '' を返すため、NULLIF を使用する。
-    v_principal text := NULLIF(current_setting('app.principal', true), '');
-BEGIN
-    IF TG_OP = 'INSERT' THEN
-        NEW.created_at  := COALESCE(NEW.created_at, clock_timestamp());
-        NEW.updated_at  := NEW.created_at;
-        NEW.created_by  := COALESCE(NEW.created_by, v_principal, session_user);
-        NEW.updated_by  := NEW.created_by;
-        NEW.row_version := 1;
-    ELSE
-        NEW.created_at  := OLD.created_at;
-        NEW.created_by  := OLD.created_by;
-        NEW.updated_at  := clock_timestamp();
-        NEW.updated_by  := COALESCE(v_principal, session_user);
-        NEW.row_version := OLD.row_version + 1;
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-COMMENT ON FUNCTION public.tg_touch_row() IS
-'Maintains created_*/updated_*/row_version. The API sets the transaction-local GUC app.principal '
-'(SET LOCAL app.principal = <sub>) so that the acting user is recorded on every row and thus in every CDC event.';
-
--- テーブルに監査列とそのトリガーを追加する。
-CREATE FUNCTION public.add_audit(p_table regclass)
-RETURNS void
-LANGUAGE plpgsql
-AS $$
-BEGIN
-    EXECUTE format(
-        'ALTER TABLE %s ADD created_at timestamptz NOT NULL, ADD created_by text NOT NULL, '
-        'ADD updated_at timestamptz NOT NULL, ADD updated_by text NOT NULL, ADD row_version integer NOT NULL', p_table);
-    EXECUTE format(
-        'CREATE TRIGGER trg_touch_row BEFORE INSERT OR UPDATE ON %s '
-        'FOR EACH ROW EXECUTE FUNCTION public.tg_touch_row()', p_table);
-END;
-$$;

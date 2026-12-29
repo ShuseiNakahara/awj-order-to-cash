@@ -241,7 +241,7 @@ class SalesTermsIT extends IntegrationTestBase {
     assertThat(patch(SALES, path, before.etag(), map("name", "競合")).status()).isEqualTo(412);
   }
 
-  /** 監査列はトリガーだけが更新する。応答と ETag は、更新後のデータベースの値と一致する。 */
+  /** 監査列はデータベースに保存した値と一致する。応答と ETag は、更新後のデータベースの値と一致する。 */
   @Test
   void everyPatch_advancesTheVersionByOne_andReturnsTheStoredAuditColumns() throws Exception {
     setUp();

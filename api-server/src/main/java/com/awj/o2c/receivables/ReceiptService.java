@@ -1,422 +1,188 @@
 package com.awj.o2c.receivables;
 
-import com.awj.o2c.billing.InvoiceHeaderEntity;
+import com.awj.o2c.billing.Invoice;
 import com.awj.o2c.billing.InvoiceRepository;
-import com.awj.o2c.common.*;
-import com.awj.o2c.sales.CustomerEntity;
-import com.awj.o2c.sales.CustomerService;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import jakarta.persistence.EntityManager;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
+import com.awj.o2c.billing.InvoiceStatus;
+import com.awj.o2c.common.ApiException;
+import com.awj.o2c.common.BusinessCalendar;
+import com.awj.o2c.common.CurrentPrincipal;
+import com.awj.o2c.common.DataScope;
+import com.awj.o2c.common.Decimals;
+import com.awj.o2c.common.DocumentNumbers;
+import com.awj.o2c.common.ETags;
+import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
+import com.awj.o2c.common.PayerNames;
+import com.awj.o2c.common.References;
+import com.awj.o2c.common.Roles;
+import com.awj.o2c.common.Specs;
+import com.awj.o2c.sales.Currency;
+import com.awj.o2c.sales.Customer;
+import com.awj.o2c.sales.CustomerRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
-import java.time.temporal.ChronoUnit;
-import java.util.*;
-import java.util.stream.Collectors;
-import org.springframework.data.domain.Limit;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.domain.ScrollPosition;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Transactional(readOnly = true)
 public class ReceiptService {
-
-  /** この金額 (JPY 換算) を超える WRITE_OFF の消込には、finance.controller が必要である。 */
-  static final BigDecimal WRITE_OFF_LIMIT_JPY = new BigDecimal("10000");
-
-  public record ReceiptInput(
-      @NotNull LocalDate receiptDate,
-      @NotBlank @Pattern(regexp = "BANK_TRANSFER|ELECTRONIC_RECORD|CHECK|OFFSET")
-          String paymentMethod,
-      @NotBlank String bankAccountCode,
-      String bankStatementRef,
-      @NotBlank String payerName,
-      @NotBlank String currencyCode,
-      @NotBlank String amount) {}
-
-  public record ApplicationInput(
-      String invoiceNumber,
-      @NotBlank @Pattern(regexp = "INVOICE|CREDIT_MEMO|BANK_FEE|WRITE_OFF|ON_ACCOUNT|SUSPENSE")
-          String applicationType,
-      String appliedAmount,
-      @NotNull LocalDate appliedDate,
-      Long reversesApplicationId) {}
-
-  public record ApplyInput(@NotEmpty List<@Valid ApplicationInput> applications) {}
-
-  public record IdentifyInput(@NotBlank String accountNumber, Boolean registerPayerAlias) {}
-
-  public record Application(
-      long applicationId,
-      String invoiceNumber,
-      String applicationType,
-      String appliedAmount,
-      LocalDate appliedDate,
-      Long reversesApplicationId,
-      OffsetDateTime createdAt,
-      String createdBy) {}
-
-  public record Receipt(
-      String receiptNumber,
-      LocalDate receiptDate,
-      String paymentMethod,
-      String bankAccountCode,
-      String bankStatementRef,
-      String payerName,
-      String accountNumber,
-      String currencyCode,
-      String amount,
-      String unappliedAmount,
-      String status,
-      List<Application> applications,
-      @JsonUnwrapped Audit audit) {}
-
-  public record OpenItem(
-      String invoiceNumber,
-      String invoiceType,
-      String accountNumber,
-      LocalDate invoiceDate,
-      LocalDate dueDate,
-      String currencyCode,
-      String totalDue,
-      String openAmount,
-      int daysPastDue) {}
-
-  /** 入金額を充当する種別。BANK_FEE と WRITE_OFF は、入金を伴わずに請求残を減らす。 */
-  private static final Set<String> CASH_TYPES =
-      Set.of("INVOICE", "CREDIT_MEMO", "ON_ACCOUNT", "SUSPENSE");
-
-  private final Refs refs;
-  private final EntityManager em;
   private final ReceiptRepository receipts;
+  private final ReceiptApplicationRepository applications;
   private final InvoiceRepository invoices;
-  private final Tx tx;
+  private final CustomerRepository customers;
+  private final References references;
   private final DataScope scope;
-  private final Outbox outbox;
-  private final CustomerService customers;
 
   public ReceiptService(
-      Refs refs,
-      EntityManager em,
       ReceiptRepository receipts,
+      ReceiptApplicationRepository applications,
       InvoiceRepository invoices,
-      Tx tx,
-      DataScope scope,
-      Outbox outbox,
-      CustomerService customers) {
-    this.refs = refs;
-    this.em = em;
+      CustomerRepository customers,
+      References references,
+      DataScope scope) {
     this.receipts = receipts;
+    this.applications = applications;
     this.invoices = invoices;
-    this.tx = tx;
-    this.scope = scope;
-    this.outbox = outbox;
     this.customers = customers;
+    this.references = references;
+    this.scope = scope;
   }
 
-  private static Receipt receipt(ReceiptEntity r, List<ReceiptApplicationEntity> applications) {
-    BigDecimal cash =
-        applications.stream()
-            .filter(a -> CASH_TYPES.contains(a.applicationType))
-            .map(a -> a.appliedAmount)
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-    return new Receipt(
-        r.receiptNumber,
-        r.receiptDate,
-        r.paymentMethod,
-        r.bankAccountCode,
-        r.bankStatementRef,
-        r.payerName,
-        r.customer == null ? null : r.customer.accountNumber(),
-        r.currencyCode,
-        Money.str(r.amount),
-        Money.str(r.amount.subtract(cash)),
-        r.status,
-        applications.stream().map(ReceiptService::application).toList(),
-        r.audit());
+  private static Receipt found(Optional<Receipt> receipt, String receiptNumber) {
+    return receipt.orElseThrow(() -> ApiException.notFound("Receipt", receiptNumber));
   }
 
-  private static Application application(ReceiptApplicationEntity a) {
-    return new Application(
-        a.id,
-        a.invoice == null ? null : a.invoice.invoiceNumber(),
-        a.applicationType,
-        Money.str(a.appliedAmount),
-        a.appliedDate,
-        a.reversesApplication == null ? null : a.reversesApplication.getId(),
-        a.createdAt,
-        a.createdBy);
+  private void assertVisible(Receipt r) {
+    scope.assertVisible(
+        r.getCustomer() == null ? null : r.getCustomer().getTerritory(),
+        "Receipt",
+        r.getReceiptNumber());
   }
 
-  private List<Receipt> withApplications(List<ReceiptEntity> rows) {
-    if (rows.isEmpty()) return List.of();
-    Map<Long, List<ReceiptApplicationEntity>> applications =
-        receipts.findApplications(rows.stream().map(r -> r.id).toList()).stream()
-            .collect(Collectors.groupingBy(a -> a.receipt.getId()));
-    return rows.stream().map(r -> receipt(r, applications.getOrDefault(r.id, List.of()))).toList();
+  public ReceiptResponse get(String receiptNumber) {
+    Receipt receipt = found(receipts.findByReceiptNumber(receiptNumber), receiptNumber);
+    assertVisible(receipt);
+    return ReceiptResponse.of(receipt);
   }
 
-  private void assertVisible(ReceiptEntity r) {
-    DataScope.Territories visible = scope.territories();
-    if (!visible.unrestricted()
-        && (r.customer == null || !visible.includes(r.customer.territory().getId()))) {
-      throw ApiException.notFound("Receipt", r.receiptNumber);
+  public Page<ReceiptResponse> list(PageRequest page) {
+    return receipts.findPage(
+        scope.visible("customer.territory"),
+        page,
+        "receiptNumber",
+        Receipt::getReceiptNumber,
+        ReceiptResponse::of);
+  }
+
+  /** 入金を登録する。振込名義から得意先を 1 件に絞れる場合は、同時に特定する。 */
+  @Transactional
+  public ReceiptResponse create(ReceiptInput in) {
+    BigDecimal amount = Decimals.positive("amount", in.amount());
+    List<Customer> payers =
+        customers.findPayers(PayerNames.normalize(in.payerName()), in.currencyCode());
+    Receipt receipt =
+        new Receipt(
+            DocumentNumbers.format("RC", in.receiptDate(), receipts.nextNumber()),
+            in,
+            amount,
+            references.reference(Currency.class, in.currencyCode()),
+            payers.size() == 1 ? payers.getFirst() : null);
+    return ReceiptResponse.of(receipts.saveAndFlush(receipt));
+  }
+
+  @Transactional
+  public ReceiptResponse identify(String receiptNumber, int expectedVersion, IdentifyInput in) {
+    Receipt receipt = found(receipts.findByReceiptNumber(receiptNumber), receiptNumber);
+    ETags.check(expectedVersion, receipt, "Receipt");
+    if (receipt.isIdentified()) throw ApiException.invalidState("Receipt is already identified");
+    Customer customer =
+        customers
+            .findByAccountNumberAndCurrency(in.accountNumber(), receipt.getCurrency())
+            .orElseThrow(() ->
+                ApiException.unprocessable(
+                    "unknown-reference",
+                    "No customer '"
+                        + in.accountNumber()
+                        + "' with currency "
+                        + receipt.getCurrency().getCurrencyCode()));
+    receipt.identify(customer);
+    if (Boolean.TRUE.equals(in.registerPayerAlias())) {
+      customer.addPayerAlias(receipt.getPayerName());
     }
-  }
-
-  private ReceiptEntity lock(String number) {
-    return receipts
-        .findForUpdateByReceiptNumber(number)
-        .orElseThrow(() -> ApiException.notFound("Receipt", number));
-  }
-
-  private Receipt load(String number, boolean checkScope) {
-    tx.sync();
-    ReceiptEntity r =
-        receipts
-            .findByReceiptNumber(number)
-            .orElseThrow(() -> ApiException.notFound("Receipt", number));
-    if (checkScope) assertVisible(r);
-    return withApplications(List.of(r)).getFirst();
-  }
-
-  public Receipt get(String number) {
-    return tx.read(() -> load(number, true));
-  }
-
-  public Page<Receipt> list(OffsetDateTime since, String cursor, Integer limitParam) {
-    int limit = Cursor.limit(limitParam);
-    Cursor c = Cursor.decode(cursor);
-    return tx.read(() -> {
-      DataScope.Territories visible = scope.territories();
-      List<ReceiptEntity> rows =
-          receipts.findPage(
-              Cursor.since(since),
-              c.updatedAt(),
-              c.key(),
-              visible.unrestricted(),
-              visible.ids(),
-              Limit.of(limit + 1));
-      return Page.of(
-          withApplications(rows), limit, r -> r.audit().updatedAt(), Receipt::receiptNumber);
-    });
-  }
-
-  // ------------------------------------------------------------------ 作成
-
-  public Receipt create(ReceiptInput in) {
-    BigDecimal amount = Money.required("amount", in.amount());
-    if (amount.signum() <= 0) throw ApiException.badRequest("amount must be positive");
-    List<CustomerEntity> matches =
-        receipts.findPayers(PayerNames.normalize(in.payerName()), in.currencyCode());
-    String number = refs.nextNumber("RC", in.receiptDate(), "ar.receipt_number_seq");
-    ReceiptEntity created = new ReceiptEntity();
-    created.receiptNumber = number;
-    created.receiptDate = in.receiptDate();
-    created.paymentMethod = in.paymentMethod();
-    created.bankAccountCode = in.bankAccountCode();
-    created.bankStatementRef = in.bankStatementRef();
-    created.payerName = in.payerName();
-    created.customer = matches.size() == 1 ? matches.getFirst() : null;
-    created.currencyCode = in.currencyCode();
-    created.amount = amount;
-    created.status = created.customer == null ? "UNIDENTIFIED" : "UNAPPLIED";
-    em.persist(created);
-    Receipt r = load(number, false);
-    outbox.publish("Receipt", number, "ReceiptRegistered", in.receiptDate(), r);
-    return r;
-  }
-
-  public Receipt identify(String number, int expectedVersion, IdentifyInput in) {
-    return tx.run(() -> {
-      ReceiptEntity locked = lock(number);
-      ETags.check(expectedVersion, locked.audit().rowVersion(), "Receipt");
-      if (!locked.status.equals("UNIDENTIFIED"))
-        throw ApiException.invalidState("Receipt is already identified");
-      locked.customer =
-          receipts
-              .findCustomer(in.accountNumber(), locked.currencyCode)
-              .orElseThrow(() ->
-                  ApiException.unprocessable(
-                      "unknown-reference",
-                      "No customer '"
-                          + in.accountNumber()
-                          + "' with currency "
-                          + locked.currencyCode));
-      locked.status = "UNAPPLIED";
-      if (Boolean.TRUE.equals(in.registerPayerAlias())) {
-        customers.addAlias(locked.customer.getId(), locked.payerName);
-      }
-      Receipt r = load(number, true);
-      outbox.publish("Receipt", number, "ReceiptIdentified", null, r);
-      return r;
-    });
+    assertVisible(receipt);
+    return ReceiptResponse.of(receipts.saveAndFlush(receipt));
   }
 
   // ------------------------------------------------------------------ 消込
 
-  public Receipt apply(String number, ApplyInput in) {
-    CurrentPrincipal p = CurrentPrincipal.get();
-    ReceiptEntity locked = lock(number);
-    assertVisible(locked);
-    if (locked.status.equals("UNIDENTIFIED")) {
+  @Transactional
+  public ReceiptResponse apply(String receiptNumber, ApplyInput in) {
+    Receipt receipt = found(receipts.findWithLockByReceiptNumber(receiptNumber), receiptNumber);
+    assertVisible(receipt);
+    if (!receipt.isIdentified()) {
       throw ApiException.invalidState("Identify the customer before applying the receipt");
     }
-    List<Long> created = new ArrayList<>();
-    for (ApplicationInput a : in.applications()) {
-      ReceiptApplicationEntity e =
-          a.reversesApplicationId() == null ? settle(locked, a, p) : reverse(locked, a);
-      e.receipt = locked;
-      e.appliedDate = a.appliedDate();
-      e.createdBy = p.name();
-      em.persist(e);
-      created.add(e.id);
-    }
-    BigDecimal cash = receipts.sumApplied(locked.id, CASH_TYPES);
-    if (cash.compareTo(locked.amount) > 0) {
-      throw ApiException.unprocessable(
-          "over-application", "Applications exceed the receipt amount");
-    }
-    locked.status =
-        cash.signum() == 0
-            ? "UNAPPLIED"
-            : cash.compareTo(locked.amount) == 0 ? "APPLIED" : "PARTIALLY_APPLIED";
-    Receipt r = load(number, true);
-    List<Application> newApps =
-        r.applications().stream().filter(x -> created.contains(x.applicationId())).toList();
-    outbox.publish(
-        "Receipt",
-        number,
-        "ReceiptApplied",
-        in.applications().getFirst().appliedDate(),
-        Outbox.payload(
-            "receiptNumber",
-            number,
-            "accountNumber",
-            r.accountNumber(),
-            "status",
-            r.status(),
-            "applications",
-            newApps));
-    return r;
+    int before = receipt.getApplications().size();
+    in.applications().forEach(a -> apply(receipt, a));
+    receipt.applied(
+        List.copyOf(receipt.getApplications().subList(before, receipt.getApplications().size())));
+    return ReceiptResponse.of(receipts.saveAndFlush(receipt));
   }
 
-  /** 同じ入金の以前の消込を、符号を反転した金額の消込で取り消す。 */
-  private ReceiptApplicationEntity reverse(ReceiptEntity receipt, ApplicationInput a) {
-    ReceiptApplicationEntity o = em.find(ReceiptApplicationEntity.class, a.reversesApplicationId());
-    if (o == null)
-      throw ApiException.unprocessable(
-          "unknown-reference", "Unknown application " + a.reversesApplicationId());
-    if (!o.receipt.getId().equals(receipt.id))
-      throw ApiException.unprocessable("reversal", "Application belongs to another receipt");
-    if (o.reversesApplication != null || receipts.isReversed(o.id)) {
-      throw ApiException.unprocessable(
-          "reversal", "Application is already reversed or is itself a reversal");
-    }
-    ReceiptApplicationEntity e = new ReceiptApplicationEntity();
-    e.invoice = o.invoice;
-    e.applicationType = o.applicationType;
-    e.appliedAmount = o.appliedAmount.negate();
-    e.reversesApplication = o;
-    return e;
-  }
-
-  private ReceiptApplicationEntity settle(
-      ReceiptEntity receipt, ApplicationInput a, CurrentPrincipal p) {
-    BigDecimal amount = Money.required("appliedAmount", a.appliedAmount());
-    if (amount.signum() <= 0) throw ApiException.badRequest("appliedAmount must be positive");
-    ReceiptApplicationEntity e = new ReceiptApplicationEntity();
-    e.applicationType = a.applicationType();
-    if (!Set.of("ON_ACCOUNT", "SUSPENSE").contains(a.applicationType())) {
-      if (a.invoiceNumber() == null)
-        throw ApiException.badRequest(a.applicationType() + " requires invoiceNumber");
-      InvoiceHeaderEntity inv =
-          invoices
-              .findForUpdateByInvoiceNumber(a.invoiceNumber())
+  private void apply(Receipt receipt, ApplyInput.Application a) {
+    if (a.reversesApplicationId() != null) {
+      receipt.reverse(
+          applications
+              .findById(a.reversesApplicationId())
               .orElseThrow(() ->
                   ApiException.unprocessable(
-                      "unknown-reference", "Unknown invoiceNumber '" + a.invoiceNumber() + "'"));
-      boolean creditMemo = a.applicationType().equals("CREDIT_MEMO");
-      assertSettles(receipt, inv, creditMemo);
-      // 赤伝の請求残は負の値である。要求では、使用する金額を正の値で指定する
-      BigDecimal open = invoices.findOpenAmount(inv.getId());
-      if (creditMemo) open = open.negate();
-      if (amount.compareTo(open) > 0) {
-        throw ApiException.unprocessable(
-            "over-application",
-            (creditMemo ? "Credit memo " : "Invoice ")
-                + a.invoiceNumber()
-                + " has only "
-                + open.toPlainString()
-                + " open");
-      }
-      if (creditMemo) amount = amount.negate();
-      if (a.applicationType().equals("WRITE_OFF")
-          && amount.multiply(inv.exchangeRateToJpy()).compareTo(WRITE_OFF_LIMIT_JPY) > 0
-          && !p.hasAnyRole(Roles.FINANCE, Roles.ADMIN)) {
-        throw ApiException.forbidden(
-            "Write-offs above " + WRITE_OFF_LIMIT_JPY + " JPY require finance.controller");
-      }
-      e.invoice = inv;
+                      "unknown-reference", "Unknown application " + a.reversesApplicationId())),
+          a.appliedDate());
+      return;
     }
-    e.appliedAmount = amount;
-    return e;
-  }
-
-  private static void assertSettles(
-      ReceiptEntity receipt, InvoiceHeaderEntity inv, boolean creditMemo) {
-    if (!inv.customer().getId().equals(receipt.customer.getId())) {
-      throw ApiException.unprocessable("customer-mismatch", "Invoice belongs to another customer");
+    ApplicationType type = ApplicationType.valueOf(a.applicationType());
+    BigDecimal amount = Decimals.positive("appliedAmount", a.appliedAmount());
+    if (!type.settlesInvoice()) {
+      receipt.hold(type, amount, a.appliedDate());
+      return;
     }
-    if (!inv.status().equals("ISSUED")
-        || !inv.invoiceType().equals(creditMemo ? "CREDIT_MEMO" : "INVOICE")) {
-      throw ApiException.unprocessable(
-          "not-applicable",
-          creditMemo
-              ? "CREDIT_MEMO applications settle issued credit memos only"
-              : "Only issued invoices can be settled");
-    }
-    if (!inv.currencyCode().equals(receipt.currencyCode))
-      throw ApiException.unprocessable("currency", "Currency mismatch");
+    if (a.invoiceNumber() == null) throw ApiException.badRequest(type + " requires invoiceNumber");
+    receipt.settle(
+        invoices
+            .findWithLockByInvoiceNumber(a.invoiceNumber())
+            .orElseThrow(() -> ApiException.unknownReference("invoiceNumber", a.invoiceNumber())),
+        type,
+        amount,
+        a.appliedDate(),
+        CurrentPrincipal.get().hasAnyRole(Roles.FINANCE, Roles.ADMIN));
   }
 
   // -------------------------------------------------------- 未消込の請求書
 
-  public Map<String, Object> openItems(
+  /** 基準日の時点で残高がある請求書と赤伝を、番号の順に返す。 */
+  public Page<OpenItem> openItems(
       String accountNumber, LocalDate asOfParam, String cursor, Integer limitParam) {
-    int limit = Cursor.limit(limitParam);
+    int limit = PageRequest.limit(limitParam);
     LocalDate asOf = asOfParam == null ? BusinessCalendar.today() : asOfParam;
-    return tx.read(() -> {
-      DataScope.Territories visible = scope.territories();
-      List<OpenItem> rows =
-          receipts
-              .findOpenInvoices(
-                  asOf,
-                  accountNumber,
-                  cursor,
-                  visible.unrestricted(),
-                  visible.ids(),
-                  Limit.of(limit + 1))
-              .stream()
-              .map(i ->
-                  new OpenItem(
-                      i.invoiceNumber(),
-                      i.invoiceType(),
-                      i.accountNumber(),
-                      i.invoiceDate(),
-                      i.dueDate(),
-                      i.currencyCode(),
-                      Money.str(i.totalDue()),
-                      Money.str(i.openAmount()),
-                      (int) Math.max(0, ChronoUnit.DAYS.between(i.dueDate(), asOf))))
-              .toList();
-      Map<String, Object> page = new LinkedHashMap<>();
-      page.put("items", rows.size() > limit ? List.copyOf(rows.subList(0, limit)) : rows);
-      page.put("nextCursor", rows.size() > limit ? rows.get(limit - 1).invoiceNumber() : null);
-      return page;
-    });
+    Specification<Invoice> open =
+        scope
+            .<Invoice>visible("customer.territory")
+            .and(Specs.equal("status", InvoiceStatus.ISSUED))
+            .and(Specs.atMost("invoiceDate", asOf))
+            .and(Specs.equal("customer.accountNumber", accountNumber))
+            .and(Specs.after("invoiceNumber", cursor))
+            .and(OpenItem.openOn(asOf));
+    return Page.byKey(
+        invoices.findBy(
+            open,
+            q -> q.sortBy(Sort.by("invoiceNumber")).limit(limit).scroll(ScrollPosition.offset())),
+        i -> OpenItem.of(i, asOf),
+        Invoice::getInvoiceNumber);
   }
 }

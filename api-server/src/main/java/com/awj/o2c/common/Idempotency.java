@@ -4,33 +4,30 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
-import java.util.Optional;
 import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * リソースを作成する POST の Idempotency-Key を処理する。 キーの行は、業務データの変更と同じトランザクションで追加する。
+ * リソースを作成する POST の Idempotency-Key を処理する。キーの行は、業務データの変更と同じトランザクションで追加する。
  * 同じキーの要求が並行して届くと、先の要求がコミットするまで主キーで待機し、その応答を再送する。 業務データの変更が失敗するとキーの行もロールバックされるため、クライアントは再試行できる。
  */
 @Component
 public class Idempotency {
-  private final JdbcClient jdbc;
+  private final IdempotencyKeyRepository keys;
   private final ObjectMapper mapper;
-  private final Tx tx;
 
-  public Idempotency(JdbcClient jdbc, ObjectMapper mapper, Tx tx) {
-    this.jdbc = jdbc;
+  public Idempotency(IdempotencyKeyRepository keys, ObjectMapper mapper) {
+    this.keys = keys;
     this.mapper = mapper;
-    this.tx = tx;
   }
 
-  public record Created<T>(T body, String location, Long rowVersion) {}
+  public record Created<T>(T body, String location, Integer rowVersion) {}
 
+  @Transactional
   public <T> ResponseEntity<Object> create(
       String key,
       String method,
@@ -43,69 +40,32 @@ public class Idempotency {
     }
     String principal = CurrentPrincipal.get().name();
     String hash = sha256(mapper.writeValueAsString(request));
-    return tx.run(() -> {
-      int inserted =
-          jdbc.sql(
-                  """
-                  INSERT INTO integration.idempotency_key (idempotency_key, principal, request_method, request_path, request_hash)
-                  VALUES (:k, :p, :m, :path, :h) ON CONFLICT DO NOTHING
-                  """)
-              .param("k", key)
-              .param("p", principal)
-              .param("m", method)
-              .param("path", path)
-              .param("h", hash)
-              .update();
-      if (inserted == 0) {
-        return replay(key, principal, method, path, hash);
-      }
-      Created<T> created = action.get();
-      String json = mapper.writeValueAsString(created.body());
-      jdbc.sql(
-              """
-              UPDATE integration.idempotency_key SET response_status = :s, response_body = CAST(:b AS jsonb)
-              WHERE idempotency_key = :k AND principal = :p
-              """)
-          .param("s", status.value())
-          .param("b", json)
-          .param("k", key)
-          .param("p", principal)
-          .update();
-      ResponseEntity.BodyBuilder rb = ResponseEntity.status(status);
-      if (created.location() != null) rb.location(URI.create(created.location()));
-      if (created.rowVersion() != null) rb.eTag(ETags.of(created.rowVersion()));
-      return rb.body(created.body());
-    });
+    if (keys.insertIfAbsent(principal, key, method, path, hash) == 0) {
+      return replay(stored(principal, key), method, path, hash);
+    }
+    Created<T> created = action.get();
+    stored(principal, key).complete(status.value(), mapper.writeValueAsString(created.body()));
+    ResponseEntity.BodyBuilder response = ResponseEntity.status(status);
+    if (created.location() != null) response.location(URI.create(created.location()));
+    if (created.rowVersion() != null) response.eTag(ETags.of(created.rowVersion()));
+    return response.body(created.body());
+  }
+
+  private IdempotencyKey stored(String principal, String key) {
+    return keys.findById(new IdempotencyKey.Key(principal, key))
+        .orElseThrow(
+            () -> ApiException.conflict("idempotency", "Idempotency-Key is being processed"));
   }
 
   private ResponseEntity<Object> replay(
-      String key, String principal, String method, String path, String hash) {
-    record Stored(String method, String path, String hash, Integer status, String body) {}
-    Optional<Stored> stored =
-        jdbc.sql(
-                """
-                SELECT request_method, request_path, request_hash, response_status, response_body::text
-                FROM integration.idempotency_key WHERE idempotency_key = :k AND principal = :p
-                """)
-            .param("k", key)
-            .param("p", principal)
-            .query((rs, i) ->
-                new Stored(
-                    rs.getString(1),
-                    rs.getString(2),
-                    rs.getString(3),
-                    (Integer) rs.getObject(4),
-                    rs.getString(5)))
-            .optional();
-    Stored s =
-        stored.orElseThrow(
-            () -> ApiException.conflict("idempotency", "Idempotency-Key is being processed"));
-    if (!s.method().equals(method) || !s.path().equals(path) || !s.hash().equals(hash)) {
+      IdempotencyKey stored, String method, String path, String hash) {
+    if (!stored.matches(method, path, hash)) {
       throw ApiException.unprocessable(
           "idempotency-key-reused", "Idempotency-Key was already used with a different request");
     }
-    JsonNode body = mapper.readTree(s.body());
-    return ResponseEntity.status(s.status()).header("Idempotent-Replayed", "true").body(body);
+    return ResponseEntity.status(stored.getResponseStatus())
+        .header("Idempotent-Replayed", "true")
+        .body(mapper.readTree(stored.getResponseBody()));
   }
 
   static String sha256(String s) {

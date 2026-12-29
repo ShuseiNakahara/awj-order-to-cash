@@ -414,16 +414,22 @@ class OrderToCashFlowIT extends IntegrationTestBase {
           .isEqualTo(
               "DRAFT@it-sales-desk > CONFIRMED@it-sales-desk > "
                   + "PARTIALLY_SHIPPED@it-warehouse > SHIPPED@it-warehouse > CLOSED@it-billing");
-      rs =
-          c.createStatement()
-              .executeQuery(
-                  """
-                  SELECT string_agg(event_type, ',' ORDER BY occurred_at) FROM integration.outbox_event
-                  WHERE aggregate_id = '%s'\
-                  """
-                      .formatted(so));
+    }
+    assertThat(eventTypes(so)).containsExactly("SalesOrderCreated", "SalesOrderConfirmed");
+  }
+
+  private static List<String> eventTypes(String aggregateId) throws Exception {
+    try (Connection c = DriverManager.getConnection(dbUrl());
+        ResultSet rs =
+            c.createStatement()
+                .executeQuery(
+                    """
+                    SELECT coalesce(array_agg(event_type ORDER BY occurred_at), '{}')
+                    FROM integration.outbox_event WHERE aggregate_id = '%s'\
+                    """
+                        .formatted(aggregateId))) {
       rs.next();
-      assertThat(rs.getString(1)).isEqualTo("SalesOrderCreated,SalesOrderConfirmed");
+      return List.of((String[]) rs.getArray(1).getArray());
     }
   }
 
@@ -945,5 +951,21 @@ class OrderToCashFlowIT extends IntegrationTestBase {
         + ","
         + row.formatted("0.0800", taxableAt8, taxAt8)
         + "]";
+  }
+
+  @Test
+  void periodicBilling_closesTheOrder_whenTheSameRunAlsoIssuesACreditMemo() throws Exception {
+    String sfx = suffix();
+    String gel = products(sfx).get(1);
+    String cust = customer(sfx, "EOM_NEXT_EOM", "50000000");
+    String order = confirmedGelOrder(cust, gel, "2026-10-01").text("salesOrderNumber");
+    receiveReturn(ship(order, "2026-10-03", "10"), "2026-10-06", "1");
+
+    Res run = post(BILLING, "/billing-runs", map("closingDate", "2026-10-31"));
+
+    assertThat(run.status()).as(run.body().toString()).isEqualTo(202);
+    assertThat(get(BILLING, "/invoices?accountNumber=" + cust).body().get("items")).hasSize(2);
+    assertThat(get(SALES, "/sales-orders/" + order).text("status")).isEqualTo("CLOSED");
+    assertThat(eventTypes(run.text("runNumber"))).containsExactly("BillingRunCompleted");
   }
 }

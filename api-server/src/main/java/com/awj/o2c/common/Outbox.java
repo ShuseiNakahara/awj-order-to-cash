@@ -1,13 +1,14 @@
 package com.awj.o2c.common;
 
 import jakarta.persistence.EntityManager;
-import java.time.LocalDate;
-import java.util.Map;
 import org.slf4j.MDC;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
-/** 呼び出し元のトランザクションで、ドメインイベントを integration.outbox_event に書き込む。 */
+/** ドメインイベントを、業務データの変更と同じトランザクションで integration.outbox_event に保存する。 */
 @Component
 public class Outbox {
   private final EntityManager em;
@@ -18,26 +19,14 @@ public class Outbox {
     this.mapper = mapper;
   }
 
-  public void publish(
-      String aggregateType,
-      String aggregateId,
-      String eventType,
-      LocalDate businessDate,
-      Object payload) {
-    OutboxEventEntity e = new OutboxEventEntity();
-    e.aggregateType = aggregateType;
-    e.aggregateId = aggregateId;
-    e.eventType = eventType;
-    e.businessDate = businessDate;
-    e.principal = CurrentPrincipal.get().name();
-    e.traceId = MDC.get("traceId");
-    e.payload = mapper.writeValueAsString(payload);
-    em.persist(e);
-  }
-
-  public static Map<String, Object> payload(Object... kv) {
-    java.util.LinkedHashMap<String, Object> m = new java.util.LinkedHashMap<>();
-    for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], kv[i + 1]);
-    return m;
+  @EventListener
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void store(DomainEvent event) {
+    em.persist(
+        new OutboxEvent(
+            event,
+            mapper.writeValueAsString(event.payload()),
+            CurrentPrincipal.get().name(),
+            MDC.get("traceId")));
   }
 }

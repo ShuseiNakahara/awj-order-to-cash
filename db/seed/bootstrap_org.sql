@@ -6,7 +6,6 @@
 -- (全 37 サブカテゴリー) に NUTRITION (軽減税率) を加えたものである。
 -- =============================================================================
 BEGIN;
-SELECT set_config('app.principal', 'bootstrap', TRUE);
 
 INSERT INTO sales.sales_territory (territory_code, name, country_region_code, group_name) VALUES
     ('JP-EAST', '東日本', 'JP', '国内'),
