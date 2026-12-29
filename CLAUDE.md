@@ -6,6 +6,7 @@
 - main に直接 push しない。短命のブランチから PR を作る。
 - 設計上の重要な変更は、docs/decisions/ に ADR を追加する。
 - DB 設計は AdventureWorks に従う (docs/decisions/0002)。原典と異なる点と理由は docs/database-design.md に記載する。
+- API 設計は Google の AIP に従う。例外は、IETF の仕様か業務の要件がある場合に限る (docs/decisions/0010)。
 
 ## 構造
 

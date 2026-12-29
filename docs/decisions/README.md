@@ -14,6 +14,7 @@
 | [0007](0007-write-explanations-in-japanese.md)              | 説明を日本語で、開発と運用の文字列を英語で記述する                 |
 | [0008](0008-use-bpmn-for-business-process-diagrams.md)      | 業務フローの図に BPMN の基本記号を使用する                         |
 | [0009](0009-use-jpa-for-data-access.md)                     | データアクセスに Spring Data JPA を使用する                        |
+| [0010](0010-follow-google-aip-for-api-design.md)            | API の設計を Google の AIP に合わせる                              |
 
 新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
 
