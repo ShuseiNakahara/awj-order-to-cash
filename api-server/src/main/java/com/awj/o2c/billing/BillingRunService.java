@@ -48,6 +48,7 @@ public class BillingRunService {
   }
 
   /** 支払条件の締日が {@code closingDate} にあたる、すべての得意先の締め処理。1 つのトランザクションで同期的に実行する。 */
+  // shortcut: 請求書 895 件 (明細 約 2.9 万行) で約 17 秒かかる, クライアントのタイムアウト (30 秒) に近づいたら AIP-151 の非同期にする
   @Transactional
   public BillingRunResponse run(LocalDate closingDate) {
     billingRuns.lockExclusively();
