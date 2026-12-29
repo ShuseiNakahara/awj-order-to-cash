@@ -21,7 +21,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /** 受注のステータスの履歴。追加だけを行う。 */
 @Entity
-@SuppressWarnings("UnusedVariable") // 追加だけを行うため、値を読むのは Hibernate だけである
+@SuppressWarnings("unused") // 追加だけを行うため、値を読むのは Hibernate だけである
 @Immutable
 @EntityListeners(AuditingEntityListener.class)
 @Table(schema = "sales")

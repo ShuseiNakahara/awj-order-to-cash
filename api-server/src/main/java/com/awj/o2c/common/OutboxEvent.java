@@ -13,7 +13,7 @@ import org.hibernate.type.SqlTypes;
 
 /** Debezium が Kafka に送るイベント。event_version には、データベースの既定値を使用する。 */
 @Entity
-@SuppressWarnings("UnusedVariable") // 追加だけを行うため、値を読むのは Hibernate だけである
+@SuppressWarnings("unused") // 追加だけを行うため、値を読むのは Hibernate だけである
 @Immutable
 @Table(schema = "integration")
 public class OutboxEvent {
