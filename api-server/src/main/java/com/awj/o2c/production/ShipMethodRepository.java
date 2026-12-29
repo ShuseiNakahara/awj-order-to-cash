@@ -1,5 +1,5 @@
 package com.awj.o2c.production;
 
-import org.springframework.data.jpa.repository.JpaRepository;
+import com.awj.o2c.common.PagedRepository;
 
-public interface ShipMethodRepository extends JpaRepository<ShipMethod, Long> {}
+public interface ShipMethodRepository extends PagedRepository<ShipMethod, Long> {}

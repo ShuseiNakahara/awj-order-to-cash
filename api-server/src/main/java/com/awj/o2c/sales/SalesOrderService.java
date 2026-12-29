@@ -6,11 +6,12 @@ import com.awj.o2c.common.DataScope;
 import com.awj.o2c.common.Decimals;
 import com.awj.o2c.common.DocumentNumbers;
 import com.awj.o2c.common.ETags;
+import com.awj.o2c.common.Filter;
 import com.awj.o2c.common.Page;
 import com.awj.o2c.common.PageRequest;
 import com.awj.o2c.common.References;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.common.Roles;
-import com.awj.o2c.common.Specs;
 import com.awj.o2c.person.Address;
 import com.awj.o2c.production.Location;
 import com.awj.o2c.production.Product;
@@ -27,6 +28,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class SalesOrderService {
   private static final Set<String> WESTERN_AREAS = Set.of("近畿", "中国", "四国", "九州・沖縄");
+
+  private static final Filter<SalesOrder> FILTER =
+      new Filter<SalesOrder>()
+          .updateTime()
+          .equal(
+              "customer", "customer.accountNumber", v -> ResourceType.CUSTOMER.idOf(v, "customer"))
+          .equal("state", "status", SalesOrderStatus::valueOf)
+          .compare("orderDate", "orderDate", LocalDate::parse);
 
   private final SalesOrderRepository orders;
   private final CreditExposureRepository credit;
@@ -73,19 +82,10 @@ public class SalesOrderService {
     return SalesOrderResponse.of(find(salesOrderNumber));
   }
 
-  public Page<SalesOrderResponse> list(
-      PageRequest page,
-      String accountNumber,
-      SalesOrderStatus status,
-      LocalDate from,
-      LocalDate to) {
+  public Page<SalesOrderResponse> list(PageRequest page) {
     return orders.findPage(
-        scope
-            .<SalesOrder>visible("territory")
-            .and(Specs.equal("customer.accountNumber", accountNumber))
-            .and(Specs.equal("status", status))
-            .and(Specs.atLeast("orderDate", from))
-            .and(Specs.atMost("orderDate", to)),
+        ResourceType.SALES_ORDER,
+        scope.<SalesOrder>visible("territory").and(FILTER.parse(page.filter())),
         page,
         "salesOrderNumber",
         SalesOrder::getSalesOrderNumber,
@@ -96,11 +96,12 @@ public class SalesOrderService {
 
   @Transactional
   public SalesOrderResponse create(SalesOrderInput in) {
-    Customer customer = references.byKey(Customer.class, in.accountNumber(), "accountNumber");
-    scope.assertVisible(customer.getTerritory(), "Customer", in.accountNumber());
+    Customer customer =
+        references.byName(Customer.class, ResourceType.CUSTOMER, in.customer(), "customer");
+    scope.assertVisible(customer.getTerritory(), "Customer", customer.getAccountNumber());
     customer.assertCanOrder();
-    Address billTo = address(customer, "Billing", in.billToAddressCode());
-    Address shipTo = address(customer, "Shipping", in.shipToAddressCode());
+    Address billTo = address(customer, "Billing", in.billingAddressCode());
+    Address shipTo = address(customer, "Shipping", in.shippingAddressCode());
     TransactionCurrency currency =
         currencyRates.transactionCurrency(customer.getCurrency(), in.orderDate());
     SalesOrder order =
@@ -118,15 +119,16 @@ public class SalesOrderService {
 
   private void addLine(SalesOrder order, SalesOrderInput.Line line, TaxTable taxes) {
     LocalDate orderDate = order.getOrderDate();
-    Product product = references.byKey(Product.class, line.productNumber(), "productNumber");
+    Product product =
+        references.byName(Product.class, ResourceType.PRODUCT, line.product(), "product");
     if (!product.isSellableOn(orderDate)) {
       throw ApiException.unprocessable(
-          "not-sellable", line.productNumber() + " is not sellable on " + orderDate);
+          "not-sellable", line.product() + " is not sellable on " + orderDate);
     }
     BigDecimal quantity = Decimals.positive("quantity", line.quantity());
     order.addLine(
         product,
-        location(order, line.locationCode()),
+        location(order, line.location()),
         quantity,
         price(order, product, quantity, line),
         taxes.rateOn(order.getCustomer().taxCategoryOf(product), orderDate),
@@ -143,7 +145,7 @@ public class SalesOrderService {
             .map(PriceListItem::getUnitPrice)
             .orElseThrow(() ->
                 ApiException.unprocessable(
-                    "no-price", "No price for " + line.productNumber() + " on " + orderDate));
+                    "no-price", "No price for " + line.product() + " on " + orderDate));
     if (!line.isNegotiated()) {
       SpecialOffer offer =
           specialOffers.findApplicable(product, orderDate, quantity, Limit.of(1)).getFirst();
@@ -155,10 +157,13 @@ public class SalesOrderService {
     }
     return new LinePrice(
         listPrice,
-        line.unitPrice() == null ? listPrice : Decimals.required("unitPrice", line.unitPrice()),
-        line.unitPriceDiscount() == null
+        line.unitPrice() == null
+            ? listPrice
+            : Decimals.required(
+                "unitPrice", line.unitPrice(), order.getCurrency().getCurrencyCode()),
+        line.discountRate() == null
             ? BigDecimal.ZERO
-            : Decimals.required("unitPriceDiscount", line.unitPriceDiscount()),
+            : Decimals.required("discountRate", line.discountRate()),
         references.byKey(SpecialOffer.class, SpecialOffer.NO_DISCOUNT, "specialOfferCode"));
   }
 
@@ -179,13 +184,13 @@ public class SalesOrderService {
   }
 
   /** 出荷元。指定がない場合、西日本へは関西から、それ以外 (輸出を含む) へは関東から出荷する。 */
-  private Location location(SalesOrder order, String locationCode) {
-    if (locationCode != null) {
-      return references.byKey(Location.class, locationCode, "locationCode");
+  private Location location(SalesOrder order, String name) {
+    if (name != null) {
+      return references.byName(Location.class, ResourceType.LOCATION, name, "location");
     }
     String area = order.getShipToAddress().getStateProvince().getAreaName();
     boolean western = area != null && WESTERN_AREAS.contains(area);
-    return references.byKey(Location.class, western ? "WH-KANSAI" : "WH-KANTO", "locationCode");
+    return references.byKey(Location.class, western ? "WH-KANSAI" : "WH-KANTO", "location");
   }
 
   // ------------------------------------------------------------------ 操作

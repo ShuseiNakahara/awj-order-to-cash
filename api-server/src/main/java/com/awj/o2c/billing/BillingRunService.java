@@ -1,9 +1,13 @@
 package com.awj.o2c.billing;
 
 import com.awj.o2c.common.ApiException;
+import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.sales.CustomerRepository;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,6 +30,16 @@ public class BillingRunService {
     this.em = em;
   }
 
+  public Page<BillingRunResponse> list(PageRequest page) {
+    return billingRuns.findPageByKey(
+        ResourceType.BILLING_RUN,
+        Specification.unrestricted(),
+        page,
+        "runNumber",
+        BillingRun::getRunNumber,
+        BillingRunResponse::of);
+  }
+
   public BillingRunResponse get(String runNumber) {
     return billingRuns
         .findByRunNumber(runNumber)
@@ -33,10 +47,7 @@ public class BillingRunService {
         .orElseThrow(() -> ApiException.notFound("Billing run", runNumber));
   }
 
-  /**
-   * 支払条件の締日が {@code closingDate} にあたる、すべての得意先の締め処理。この版では 1 つのトランザクションで同期的に実行する。
-   * 非同期での実行に変わってもクライアントが対応できるように、API は 202 を返す。
-   */
+  /** 支払条件の締日が {@code closingDate} にあたる、すべての得意先の締め処理。1 つのトランザクションで同期的に実行する。 */
   @Transactional
   public BillingRunResponse run(LocalDate closingDate) {
     billingRuns.lockExclusively();

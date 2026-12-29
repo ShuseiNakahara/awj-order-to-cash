@@ -27,7 +27,7 @@ spring:
           issuer-uri: ${O2C_OIDC_ISSUER:http://localhost:8180/realms/awj}
           audiences: o2c-api
   jackson:
-    default-property-inclusion: always
+    default-property-inclusion: non_null # 値がない項目は応答から省略する
 
 server:
   port: ${PORT:8080}

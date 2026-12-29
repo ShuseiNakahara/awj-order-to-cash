@@ -88,8 +88,8 @@ public class Receipt extends AggregateRoot {
     this.receiptDate = in.receiptDate();
     this.paymentMethod = PaymentMethod.valueOf(in.paymentMethod());
     this.bankAccountCode = in.bankAccountCode();
-    this.bankStatementRef = in.bankStatementRef();
-    this.payerName = in.payerName();
+    this.bankStatementRef = in.bankStatementReference();
+    this.payerName = in.payer();
     this.amount = Decimals.amount(amount);
     this.currency = currency;
     this.customer = customer;

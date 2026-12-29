@@ -2,20 +2,27 @@ package com.awj.o2c.sales;
 
 import com.awj.o2c.common.ApiException;
 import com.awj.o2c.common.Decimals;
+import com.awj.o2c.common.Filter;
+import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
 import com.awj.o2c.common.References;
-import com.awj.o2c.common.Specs;
+import com.awj.o2c.common.ResourceType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional(readOnly = true)
 public class CurrencyRateService {
+  private static final Filter<CurrencyRate> FILTER =
+      new Filter<CurrencyRate>()
+          .equal("baseCurrencyCode", "fromCurrency.currencyCode", v -> v)
+          .compare("currencyRateDate", "currencyRateDate", LocalDate::parse);
+
   private final CurrencyRateRepository rates;
   private final References references;
 
@@ -24,40 +31,59 @@ public class CurrencyRateService {
     this.references = references;
   }
 
-  public List<CurrencyRateItem> list(String fromCurrencyCode, LocalDate from, LocalDate to) {
-    LocalDate today = LocalDate.now(ZoneOffset.UTC);
-    Specification<CurrencyRate> filter =
-        Specs.<CurrencyRate>equal("fromCurrency.currencyCode", fromCurrencyCode)
-            .and(Specs.atLeast("currencyRateDate", from == null ? today.minusDays(31) : from))
-            .and(Specs.atMost("currencyRateDate", to == null ? today.plusDays(1) : to));
-    return rates
-        .findBy(
-            filter,
-            q ->
-                q.sortBy(Sort.by("currencyRateDate", "fromCurrency.currencyCode"))
-                    .limit(5000)
-                    .all())
-        .stream()
-        .map(CurrencyRateItem::of)
-        .toList();
+  public Page<CurrencyRateResponse> list(PageRequest page) {
+    return rates.findPageByKey(
+        ResourceType.CURRENCY_RATE,
+        FILTER.parse(page.filter()),
+        page,
+        "id",
+        CurrencyRate::getId,
+        Long::valueOf,
+        CurrencyRateResponse::of);
   }
 
-  /** 同じ日付と通貨のレートがある場合は、値を置き換える。 */
+  public CurrencyRateResponse get(String id) {
+    return CurrencyRateId.parse(id)
+        .flatMap(this::find)
+        .map(CurrencyRateResponse::of)
+        .orElseThrow(() -> ApiException.notFound("Currency rate", id));
+  }
+
+  private Optional<CurrencyRate> find(CurrencyRateId id) {
+    return rates.findByCurrencyRateDateAndFromCurrency_CurrencyCodeAndToCurrency_CurrencyCode(
+        id.date(), id.baseCurrencyCode(), Currency.JPY);
+  }
+
   @Transactional
-  public void put(List<CurrencyRateItem> items) {
-    for (CurrencyRateItem item : items) {
-      Currency from = references.byCode(Currency.class, item.fromCurrencyCode(), "currencyCode");
-      Currency to = references.byCode(Currency.class, item.toCurrencyCode(), "currencyCode");
+  public List<CurrencyRateResponse> batchUpdate(CurrencyRateBatch batch) {
+    List<CurrencyRate> updated = new ArrayList<>();
+    for (CurrencyRateBatch.Update request : batch.requests()) {
+      CurrencyRateBatch.Rate in = request.currencyRate();
+      CurrencyRateId id =
+          CurrencyRateId.parse(ResourceType.CURRENCY_RATE.idOf(in.name(), "currencyRate.name"))
+              .orElseThrow(() ->
+                  ApiException.badRequest(
+                      "currencyRate.name must be like 'currencyRates/usd-jpy-2026-04-01'"));
       CurrencyRate rate =
-          rates
-              .findByCurrencyRateDateAndFromCurrencyAndToCurrency(item.currencyRateDate(), from, to)
-              .orElseGet(() -> new CurrencyRate(item.currencyRateDate(), from, to));
+          find(id)
+              .orElseGet(() -> {
+                if (!Boolean.TRUE.equals(batch.allowMissing())) {
+                  throw ApiException.notFound("Currency rate", id.toString());
+                }
+                return new CurrencyRate(
+                    id.date(), currency(id.baseCurrencyCode()), currency(Currency.JPY));
+              });
       rate.setRates(
-          Decimals.required("averageRate", item.averageRate()),
-          Decimals.required("endOfDayRate", item.endOfDayRate()));
-      rates.save(rate);
+          Decimals.required("averageRate", in.averageRate()),
+          Decimals.required("endOfDayRate", in.endOfDayRate()));
+      updated.add(rates.save(rate));
     }
     rates.flush();
+    return updated.stream().map(CurrencyRateResponse::of).toList();
+  }
+
+  private Currency currency(String code) {
+    return references.byCode(Currency.class, code, "currencyRate.name");
   }
 
   /** 指定日の伝票に使用する通貨と換算レート。 */

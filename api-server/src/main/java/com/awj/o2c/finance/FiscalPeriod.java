@@ -33,7 +33,12 @@ public class FiscalPeriod extends AggregateRoot {
     if (!isOpen()) throw ApiException.invalidState("Fiscal period is already closed");
     status = FiscalPeriodStatus.CLOSED;
     closedAt = BusinessCalendar.now();
-    raise(new FiscalPeriodClosed(fiscalYear, fiscalPeriod));
+    raise(new FiscalPeriodClosed(this));
+  }
+
+  /** 会計年度と期間の番号 (例: fy2026-p01)。 */
+  public String getCode() {
+    return "fy%04d-p%02d".formatted(fiscalYear, fiscalPeriod);
   }
 
   public boolean isOpen() {

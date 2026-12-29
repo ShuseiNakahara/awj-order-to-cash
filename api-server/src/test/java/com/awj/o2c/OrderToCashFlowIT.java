@@ -25,50 +25,46 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     assertThat(
             post(
                     ADMIN,
-                    "/products",
+                    "/products?productId=" + bike,
                     map(
-                        "productNumber",
-                        bike,
-                        "name",
+                        "displayName",
                         "ロード 150",
-                        "nameEn",
+                        "displayNameEn",
                         "Road-150",
                         "subcategoryCode",
                         "ROAD_BIKES",
                         "productLine",
                         "R",
-                        "class",
+                        "productClass",
                         "H",
                         "productModel",
                         map(
                             "productModelCode",
                             "IT-M-" + sfx,
-                            "name",
+                            "displayName",
                             "ロード 150",
-                            "nameEn",
+                            "displayNameEn",
                             "Road-150"),
                         "unitMeasureCode",
                         "EA",
                         "taxCategoryCode",
                         "STANDARD",
                         "listPrice",
-                        "398000",
+                        yen("398000"),
                         "standardCost",
-                        "215000",
-                        "sellStartDate",
+                        yen("215000"),
+                        "firstSellDate",
                         "2024-04-01"))
                 .status())
         .isEqualTo(201);
     assertThat(
             post(
                     ADMIN,
-                    "/products",
+                    "/products?productId=" + gel,
                     map(
-                        "productNumber",
-                        gel,
-                        "name",
+                        "displayName",
                         "エナジージェル",
-                        "nameEn",
+                        "displayNameEn",
                         "Energy Gel",
                         "subcategoryCode",
                         "ENERGY_GELS",
@@ -77,25 +73,25 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                         "taxCategoryCode",
                         "REDUCED",
                         "listPrice",
-                        "4320",
+                        yen("4320"),
                         "standardCost",
-                        "2100",
-                        "sellStartDate",
+                        yen("2100"),
+                        "firstSellDate",
                         "2024-04-01"))
                 .status())
         .isEqualTo(201);
     Res prices =
         post(
             SALES,
-            "/price-lists/PL-JP-DEALER/prices",
+            "/priceLists/PL-JP-DEALER/prices:revise",
             map(
-                "startDate",
+                "firstDate",
                 "2026-04-01",
-                "items",
+                "prices",
                 List.of(
-                    map("productNumber", bike, "unitPrice", "258700"),
-                    map("productNumber", gel, "unitPrice", "2808"))));
-    assertThat(prices.status()).isEqualTo(201);
+                    map("product", "products/" + bike, "unitPrice", yen("258700")),
+                    map("product", "products/" + gel, "unitPrice", yen("2808")))));
+    assertThat(prices.status()).isEqualTo(200);
     return List.of(bike, gel);
   }
 
@@ -104,20 +100,18 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     Res c =
         post(
             SALES,
-            "/customers",
+            "/customers?customerId=" + code,
             map(
-                "accountNumber",
-                code,
-                "name",
+                "title",
                 "株式会社テスト輪業" + sfx,
                 "customerSegment",
                 "SPECIALTY_DEALER",
-                "territoryCode",
-                "JP-EAST",
-                "salesPersonNumber",
-                "E0101",
-                "priceListCode",
-                "PL-JP-DEALER",
+                "salesTerritory",
+                "salesTerritories/JP-EAST",
+                "salesEmployee",
+                "employees/E0101",
+                "priceList",
+                "priceLists/PL-JP-DEALER",
                 "paymentTermCode",
                 term,
                 "currencyCode",
@@ -128,10 +122,10 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                 List.of(
                     map(
                         "contactType",
-                        "Purchasing Manager",
-                        "lastName",
+                        "PURCHASING_MANAGER",
+                        "familyName",
                         "架空",
-                        "firstName",
+                        "givenName",
                         "花子",
                         "emailAddress",
                         "buyer@example.com",
@@ -140,8 +134,8 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                 "addresses",
                 addresses(code, "13")));
     assertThat(c.status()).as(c.body().toString()).isEqualTo(201);
-    assertThat(c.text("creditLimitJpy")).isEqualTo("0");
-    Res limit = patch(CREDIT, "/customers/" + code, c.etag(), map("creditLimitJpy", creditLimit));
+    assertThat(c.text("creditLimit")).isEqualTo("0");
+    Res limit = patch(CREDIT, "/customers/" + code, c.etag(), map("creditLimit", yen(creditLimit)));
     assertThat(limit.status()).as(limit.body().toString()).isEqualTo(200);
     return code;
   }
@@ -155,8 +149,8 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     // ---- 受注 (冪等な作成)
     Map<String, Object> order =
         map(
-            "accountNumber",
-            cust,
+            "customer",
+            "customers/" + cust,
             "orderChannel",
             "WEB",
             "purchaseOrderNumber",
@@ -167,48 +161,48 @@ class OrderToCashFlowIT extends IntegrationTestBase {
             "2026-10-10",
             "lines",
             List.of(
-                map("productNumber", skus.get(0), "quantity", "2"),
-                map("productNumber", skus.get(1), "quantity", "10")));
+                map("product", "products/" + skus.get(0), "quantity", decimal("2")),
+                map("product", "products/" + skus.get(1), "quantity", decimal("10"))));
     String key = UUID.randomUUID().toString();
-    Res created = call(SALES, "POST", "/sales-orders", order, Map.of("Idempotency-Key", key));
+    Res created = call(SALES, "POST", "/salesOrders", order, Map.of("Idempotency-Key", key));
     assertThat(created.status()).as(created.body().toString()).isEqualTo(201);
-    String so = created.text("salesOrderNumber");
-    assertThat(created.text("status")).isEqualTo("DRAFT");
-    assertThat(created.text("subTotal")).isEqualTo("545480.00");
-    assertThat(created.text("taxAmt")).isEqualTo("53986.00"); // 51740 + floor(2246.4)
+    String so = created.id();
+    assertThat(created.text("state")).isEqualTo("DRAFT");
+    assertThat(created.text("subtotal")).isEqualTo("545480");
+    assertThat(created.text("taxAmount")).isEqualTo("53986"); // 51740 + floor(2246.4)
 
-    Res replay = call(SALES, "POST", "/sales-orders", order, Map.of("Idempotency-Key", key));
+    Res replay = call(SALES, "POST", "/salesOrders", order, Map.of("Idempotency-Key", key));
     assertThat(replay.status()).isEqualTo(201);
     assertThat(replay.header("Idempotent-Replayed")).isEqualTo("true");
-    assertThat(replay.text("salesOrderNumber")).isEqualTo(so);
+    assertThat(replay.id()).isEqualTo(so);
 
     Res reused =
         call(
             SALES,
             "POST",
-            "/sales-orders",
+            "/salesOrders",
             map(
-                "accountNumber",
-                cust,
+                "customer",
+                "customers/" + cust,
                 "orderChannel",
                 "WEB",
                 "orderDate",
                 "2026-10-01",
                 "lines",
-                List.of(map("productNumber", skus.get(0), "quantity", "1"))),
+                List.of(map("product", "products/" + skus.get(0), "quantity", decimal("1")))),
             Map.of("Idempotency-Key", key));
     assertThat(reused.status()).isEqualTo(422);
 
-    Res duplicatePo = post(SALES, "/sales-orders", order);
+    Res duplicatePo = post(SALES, "/salesOrders", order);
     assertThat(duplicatePo.status()).as("same customer PO twice").isEqualTo(409);
 
     // ---- 楽観ロック
-    assertThat(call(SALES, "POST", "/sales-orders/" + so + ":confirm", null, Map.of()).status())
+    assertThat(call(SALES, "POST", "/salesOrders/" + so + ":confirm", null, Map.of()).status())
         .isEqualTo(428);
-    assertThat(action(SALES, "/sales-orders/" + so + ":confirm", "\"99\"", null).status())
+    assertThat(action(SALES, "/salesOrders/" + so + ":confirm", "\"99\"", null).status())
         .isEqualTo(412);
-    Res confirmed = action(SALES, "/sales-orders/" + so + ":confirm", created.etag(), null);
-    assertThat(confirmed.text("status")).isEqualTo("CONFIRMED");
+    Res confirmed = action(SALES, "/salesOrders/" + so + ":confirm", created.etag(), null);
+    assertThat(confirmed.text("state")).isEqualTo("CONFIRMED");
 
     // ---- 分納と、受注数量を超える出荷の拒否
     Res over =
@@ -216,91 +210,90 @@ class OrderToCashFlowIT extends IntegrationTestBase {
             WAREHOUSE,
             "/shipments",
             map(
-                "salesOrderNumber",
-                so,
-                "locationCode",
-                "WH-KANTO",
+                "salesOrder",
+                "salesOrders/" + so,
+                "location",
+                "locations/WH-KANTO",
                 "plannedShipDate",
                 "2026-10-03",
                 "lines",
-                List.of(map("orderLineNumber", 1, "quantity", "3"))));
+                List.of(map("orderLineNumber", 1, "quantity", decimal("3")))));
     assertThat(over.status()).isEqualTo(422);
     Res sh1 =
         post(
             WAREHOUSE,
             "/shipments",
             map(
-                "salesOrderNumber",
-                so,
-                "locationCode",
-                "WH-KANTO",
+                "salesOrder",
+                "salesOrders/" + so,
+                "location",
+                "locations/WH-KANTO",
                 "plannedShipDate",
                 "2026-10-03",
                 "lines",
                 List.of(
-                    map("orderLineNumber", 1, "quantity", "1"),
-                    map("orderLineNumber", 2, "quantity", "10"))));
+                    map("orderLineNumber", 1, "quantity", decimal("1")),
+                    map("orderLineNumber", 2, "quantity", decimal("10")))));
     assertThat(sh1.status()).as(sh1.body().toString()).isEqualTo(201);
     Res shipped1 =
         action(
             WAREHOUSE,
-            "/shipments/" + sh1.text("shipmentNumber") + ":ship",
+            "/shipments/" + sh1.id() + ":ship",
             sh1.etag(),
             map(
                 "shipDate",
                 "2026-10-03",
-                "shippedAt",
+                "shipTime",
                 "2026-10-03T06:30:00Z",
-                "shipMethodCode",
-                "CARRIER_A"));
+                "shipMethod",
+                "shipMethods/CARRIER_A"));
     assertThat(shipped1.status()).as(shipped1.body().toString()).isEqualTo(200);
-    assertThat(get(SALES, "/sales-orders/" + so).text("status")).isEqualTo("PARTIALLY_SHIPPED");
+    assertThat(get(SALES, "/salesOrders/" + so).text("state")).isEqualTo("PARTIALLY_SHIPPED");
 
     Res sh2 =
         post(
             WAREHOUSE,
             "/shipments",
             map(
-                "salesOrderNumber",
-                so,
-                "locationCode",
-                "WH-KANTO",
+                "salesOrder",
+                "salesOrders/" + so,
+                "location",
+                "locations/WH-KANTO",
                 "plannedShipDate",
                 "2026-10-08",
                 "lines",
-                List.of(map("orderLineNumber", 1, "quantity", "1"))));
+                List.of(map("orderLineNumber", 1, "quantity", decimal("1")))));
     Res shipped2 =
         action(
             WAREHOUSE,
-            "/shipments/" + sh2.text("shipmentNumber") + ":ship",
+            "/shipments/" + sh2.id() + ":ship",
             sh2.etag(),
             map("shipDate", "2026-10-08"));
     assertThat(shipped2.status()).isEqualTo(200);
     Res delivered =
-        action(
-            WAREHOUSE,
-            "/shipments/" + sh2.text("shipmentNumber") + ":deliver",
-            shipped2.etag(),
-            map());
-    assertThat(delivered.text("status")).isEqualTo("DELIVERED");
-    assertThat(get(SALES, "/sales-orders/" + so).text("status")).isEqualTo("SHIPPED");
+        action(WAREHOUSE, "/shipments/" + sh2.id() + ":deliver", shipped2.etag(), map());
+    assertThat(delivered.text("state")).isEqualTo("DELIVERED");
+    assertThat(get(SALES, "/salesOrders/" + so).text("state")).isEqualTo("SHIPPED");
 
     // ---- 締め請求 (月末)
-    Res run = post(BILLING, "/billing-runs", map("closingDate", "2026-10-31"));
-    assertThat(run.status()).as(run.body().toString()).isEqualTo(202);
-    assertThat(run.text("status")).isEqualTo("COMPLETED");
-    JsonNode invoices = get(BILLING, "/invoices?accountNumber=" + cust).body().get("items");
+    Res run = post(BILLING, "/billingRuns", map("closingDate", "2026-10-31"));
+    assertThat(run.status()).as(run.body().toString()).isEqualTo(201);
+    assertThat(run.text("state")).isEqualTo("COMPLETED");
+    JsonNode invoices =
+        get(BILLING, "/invoices?filter=customer%3D%22customers/" + cust + "%22")
+            .body()
+            .get("invoices");
     assertThat(invoices).hasSize(1);
     JsonNode inv = invoices.get(0);
     assertThat(inv.get("invoiceType").asString()).isEqualTo("INVOICE");
-    assertThat(inv.get("billingPeriodEnd").asString()).isEqualTo("2026-10-31");
+    assertThat(inv.get("billingPeriod").get("lastDate").asString()).isEqualTo("2026-10-31");
     assertThat(inv.get("dueDate").asString()).isEqualTo("2026-11-30");
-    assertThat(inv.get("totalDue").asString()).isEqualTo("599466.00");
-    assertThat(inv.get("taxSummary")).hasSize(2);
+    assertThat(text(inv.get("totalDue"))).isEqualTo("599466");
+    assertThat(inv.get("taxSummaries")).hasSize(2);
     assertThat(inv.get("lines")).hasSize(3);
     assertThat(inv.get("issuerRegistrationNumber").asString()).startsWith("T");
-    assertThat(get(SALES, "/sales-orders/" + so).text("status")).isEqualTo("CLOSED");
-    String invoiceNumber = inv.get("invoiceNumber").asString();
+    assertThat(get(SALES, "/salesOrders/" + so).text("state")).isEqualTo("CLOSED");
+    String invoice = inv.get("name").asString();
 
     // ---- 入金: 振込名義は空白を含む半角カナで、振込手数料が差し引かれている
     Res rc =
@@ -314,31 +307,29 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                 "BANK_TRANSFER",
                 "bankAccountCode",
                 "MAIN-001",
-                "payerName",
+                "payer",
                 "ｶ) ﾃｽﾄﾘﾝｷﾞﾖｳ" + sfx,
-                "currencyCode",
-                "JPY",
                 "amount",
-                "598806"));
+                yen("598806")));
     assertThat(rc.status()).as(rc.body().toString()).isEqualTo(201);
-    assertThat(rc.text("status")).isEqualTo("UNAPPLIED");
-    assertThat(rc.text("accountNumber")).isEqualTo(cust);
-    String rcNo = rc.text("receiptNumber");
+    assertThat(rc.text("state")).isEqualTo("UNAPPLIED");
+    assertThat(rc.text("customer")).isEqualTo("customers/" + cust);
+    String rcNo = rc.id();
 
     Res overApply =
         post(
             AR,
-            "/receipts/" + rcNo + "/applications",
+            "/receipts/" + rcNo + ":apply",
             map(
                 "applications",
                 List.of(
                     map(
-                        "invoiceNumber",
-                        invoiceNumber,
+                        "invoice",
+                        invoice,
                         "applicationType",
                         "INVOICE",
                         "appliedAmount",
-                        "700000",
+                        yen("700000"),
                         "appliedDate",
                         "2026-11-30"))));
     assertThat(overApply.status()).isEqualTo(422);
@@ -346,39 +337,42 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     Res applied =
         post(
             AR,
-            "/receipts/" + rcNo + "/applications",
+            "/receipts/" + rcNo + ":apply",
             map(
                 "applications",
                 List.of(
                     map(
-                        "invoiceNumber",
-                        invoiceNumber,
+                        "invoice",
+                        invoice,
                         "applicationType",
                         "INVOICE",
                         "appliedAmount",
-                        "598806",
+                        yen("598806"),
                         "appliedDate",
                         "2026-11-30"),
                     map(
-                        "invoiceNumber",
-                        invoiceNumber,
+                        "invoice",
+                        invoice,
                         "applicationType",
                         "BANK_FEE",
                         "appliedAmount",
-                        "660",
+                        yen("660"),
                         "appliedDate",
                         "2026-11-30"))));
-    assertThat(applied.status()).as(applied.body().toString()).isEqualTo(201);
-    assertThat(applied.text("status")).isEqualTo("APPLIED");
-    assertThat(get(AR, "/receivables/open-items?accountNumber=" + cust).body().get("items"))
+    assertThat(applied.status()).as(applied.body().toString()).isEqualTo(200);
+    assertThat(applied.text("state")).isEqualTo("APPLIED");
+    assertThat(
+            get(AR, "/openItems?filter=customer%3D%22customers/" + cust + "%22")
+                .body()
+                .get("openItems"))
         .isEmpty();
 
     // ---- 追加だけによる訂正: 振込手数料の消込を取り消す
-    long feeId = applied.body().get("applications").get(1).get("applicationId").asLong();
+    String feeId = applied.body().get("applications").get(1).get("applicationId").asString();
     Res reversed =
         post(
             AR,
-            "/receipts/" + rcNo + "/applications",
+            "/receipts/" + rcNo + ":apply",
             map(
                 "applications",
                 List.of(
@@ -387,16 +381,22 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                         "BANK_FEE",
                         "appliedDate",
                         "2026-12-01",
-                        "reversesApplicationId",
+                        "reversedApplicationId",
                         feeId))));
-    assertThat(reversed.status()).as(reversed.body().toString()).isEqualTo(201);
+    assertThat(reversed.status()).as(reversed.body().toString()).isEqualTo(200);
     JsonNode open =
-        get(AR, "/receivables/open-items?accountNumber=" + cust + "&asOf=2026-12-31")
+        get(AR, "/openItems?filter=customer%3D%22customers/" + cust + "%22&asOf=2026-12-31")
             .body()
-            .get("items");
+            .get("openItems");
     assertThat(open).hasSize(1);
-    assertThat(open.get(0).get("openAmount").asString()).isEqualTo("660.00");
-    assertThat(open.get(0).get("daysPastDue").asInt()).isEqualTo(31);
+    assertThat(text(open.get(0).get("openAmount"))).isEqualTo("660");
+    assertThat(open.get(0).get("pastDueDays").asInt()).isEqualTo(31);
+    String openItem = "/" + open.get(0).get("name").asString();
+    assertThat(get(AR, openItem + "?asOf=2026-12-31").body()).isEqualTo(open.get(0));
+    assertThat(get(AR, openItem + "?asOf=2026-11-30").status()).as("settled").isEqualTo(404);
+    for (String name : List.of(run.text("name"), rc.text("name"), sh1.text("name"))) {
+      assertThat(get(ADMIN, "/" + name).text("name")).isEqualTo(name);
+    }
 
     // ---- 監査証跡: 行、履歴、outbox に操作者が記録される
     try (Connection c = DriverManager.getConnection(dbUrl())) {
@@ -442,50 +442,53 @@ class OrderToCashFlowIT extends IntegrationTestBase {
       Res o =
           post(
               SALES,
-              "/sales-orders",
+              "/salesOrders",
               map(
-                  "accountNumber",
-                  cust,
+                  "customer",
+                  "customers/" + cust,
                   "orderChannel",
                   "WEB",
                   "orderDate",
                   month + "-10",
                   "lines",
-                  List.of(map("productNumber", sku, "quantity", "5"))));
+                  List.of(map("product", "products/" + sku, "quantity", decimal("5")))));
       assertThat(o.status()).as(o.body().toString()).isEqualTo(201);
-      String number = o.text("salesOrderNumber");
-      action(SALES, "/sales-orders/" + number + ":confirm", o.etag(), null);
+      String number = o.id();
+      action(SALES, "/salesOrders/" + number + ":confirm", o.etag(), null);
       Res sh =
           post(
               WAREHOUSE,
               "/shipments",
               map(
-                  "salesOrderNumber",
-                  number,
-                  "locationCode",
-                  "WH-KANTO",
+                  "salesOrder",
+                  "salesOrders/" + number,
+                  "location",
+                  "locations/WH-KANTO",
                   "plannedShipDate",
                   month + "-11",
                   "lines",
-                  List.of(map("orderLineNumber", 1, "quantity", "5"))));
+                  List.of(map("orderLineNumber", 1, "quantity", decimal("5")))));
       Res shipped =
           action(
               WAREHOUSE,
-              "/shipments/" + sh.text("shipmentNumber") + ":ship",
+              "/shipments/" + sh.id() + ":ship",
               sh.etag(),
               map("shipDate", month + "-11"));
       assertThat(shipped.status()).as(shipped.body().toString()).isEqualTo(200);
       String closingDate = java.time.YearMonth.parse(month).atEndOfMonth().toString();
-      Res run = post(BILLING, "/billing-runs", map("closingDate", closingDate));
-      assertThat(run.status()).as(run.body().toString()).isEqualTo(202);
+      Res run = post(BILLING, "/billingRuns", map("closingDate", closingDate));
+      assertThat(run.status()).as(run.body().toString()).isEqualTo(201);
     }
-    JsonNode invoices = get(BILLING, "/invoices?accountNumber=" + cust).body().get("items");
+    JsonNode invoices =
+        get(BILLING, "/invoices?filter=customer%3D%22customers/" + cust + "%22")
+            .body()
+            .get("invoices");
     assertThat(invoices).hasSize(2);
     JsonNode second = invoices.get(1);
-    assertThat(second.get("billingPeriodStart").asString()).isEqualTo("2027-02-01");
-    assertThat(second.get("previousBilledAmount").asString()).isEqualTo("15163.00");
-    assertThat(second.get("receivedAmount").asString()).isEqualTo("0.00");
-    assertThat(second.get("carriedForwardAmount").asString()).isEqualTo("15163.00");
+    assertThat(second.get("billingPeriod").get("firstDate").asString()).isEqualTo("2027-02-01");
+    assertThat(text(second.get("previousBilledAmount"))).isEqualTo("15163");
+    assertThat(text(second.get("receivedAmount"))).isEqualTo("0");
+    assertThat(text(second.get("carriedForwardAmount"))).isEqualTo("15163");
   }
 
   @Test
@@ -496,83 +499,79 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     Res o =
         post(
             SALES,
-            "/sales-orders",
+            "/salesOrders",
             map(
-                "accountNumber",
-                cust,
+                "customer",
+                "customers/" + cust,
                 "orderChannel",
                 "SALES_REP",
                 "orderDate",
                 "2026-09-10",
                 "lines",
-                List.of(map("productNumber", skus.get(1), "quantity", "5"))));
-    action(SALES, "/sales-orders/" + o.text("salesOrderNumber") + ":confirm", o.etag(), null);
+                List.of(map("product", "products/" + skus.get(1), "quantity", decimal("5")))));
+    action(SALES, "/salesOrders/" + o.id() + ":confirm", o.etag(), null);
     Res sh =
         post(
             WAREHOUSE,
             "/shipments",
             map(
-                "salesOrderNumber",
-                o.text("salesOrderNumber"),
-                "locationCode",
-                "WH-KANSAI",
+                "salesOrder",
+                "salesOrders/" + o.id(),
+                "location",
+                "locations/WH-KANSAI",
                 "plannedShipDate",
                 "2026-09-11",
                 "lines",
-                List.of(map("orderLineNumber", 1, "quantity", "5"))));
+                List.of(map("orderLineNumber", 1, "quantity", decimal("5")))));
     Res shipped =
         action(
-            WAREHOUSE,
-            "/shipments/" + sh.text("shipmentNumber") + ":ship",
-            sh.etag(),
-            map("shipDate", "2026-09-11"));
-    assertThat(shipped.text("invoiceNumber")).startsWith("INV-202609-");
-    assertThat(get(SALES, "/sales-orders/" + o.text("salesOrderNumber")).text("status"))
-        .isEqualTo("CLOSED");
-    JsonNode inv = get(BILLING, "/invoices/" + shipped.text("invoiceNumber")).body();
+            WAREHOUSE, "/shipments/" + sh.id() + ":ship", sh.etag(), map("shipDate", "2026-09-11"));
+    assertThat(shipped.text("invoice")).startsWith("invoices/INV-202609-");
+    assertThat(get(SALES, "/salesOrders/" + o.id()).text("state")).isEqualTo("CLOSED");
+    JsonNode inv = get(BILLING, "/" + shipped.text("invoice")).body();
     assertThat(inv.get("dueDate").asString()).isEqualTo("2026-10-11");
-    assertThat(inv.get("totalDue").asString()).isEqualTo("15163.00"); // 14040 + floor(1123.2)
+    assertThat(text(inv.get("totalDue"))).isEqualTo("15163"); // 14040 + floor(1123.2)
 
     Res overReturn =
         post(
             SALES,
-            "/sales-returns",
+            "/salesReturns",
             map(
-                "shipmentNumber",
-                sh.text("shipmentNumber"),
+                "shipment",
+                "shipments/" + sh.id(),
                 "reasonCode",
                 "DEFECTIVE",
                 "requestedDate",
                 "2026-09-15",
                 "lines",
-                List.of(map("shipmentLineNumber", 1, "quantity", "6"))));
+                List.of(map("shipmentLineNumber", 1, "quantity", decimal("6")))));
     assertThat(overReturn.status()).isEqualTo(422);
     Res ret =
         post(
             SALES,
-            "/sales-returns",
+            "/salesReturns",
             map(
-                "shipmentNumber",
-                sh.text("shipmentNumber"),
+                "shipment",
+                "shipments/" + sh.id(),
                 "reasonCode",
                 "DEFECTIVE",
                 "requestedDate",
                 "2026-09-15",
                 "lines",
-                List.of(map("shipmentLineNumber", 1, "quantity", "2"))));
+                List.of(map("shipmentLineNumber", 1, "quantity", decimal("2")))));
     assertThat(ret.status()).as(ret.body().toString()).isEqualTo(201);
     Res received =
         action(
             WAREHOUSE,
-            "/sales-returns/" + ret.text("returnNumber") + ":receive",
+            "/salesReturns/" + ret.id() + ":receive",
             ret.etag(),
             map("receivedDate", "2026-09-18", "disposition", "SCRAP"));
     assertThat(received.status()).as(received.body().toString()).isEqualTo(200);
-    assertThat(received.text("status")).isEqualTo("CLOSED");
-    JsonNode cm = get(BILLING, "/invoices/" + received.text("creditMemoNumber")).body();
+    assertThat(received.text("state")).isEqualTo("CLOSED");
+    JsonNode cm = get(BILLING, "/" + received.text("creditMemoInvoice")).body();
     assertThat(cm.get("invoiceType").asString()).isEqualTo("CREDIT_MEMO");
-    assertThat(cm.get("totalDue").asString()).isEqualTo("-6065.00"); // -5616 + trunc(-449.28)
-    assertThat(cm.get("originalInvoiceNumber").asString()).isEqualTo(shipped.text("invoiceNumber"));
+    assertThat(text(cm.get("totalDue"))).isEqualTo("-6065"); // -5616 + trunc(-449.28)
+    assertThat(cm.get("originalInvoice").asString()).isEqualTo(shipped.text("invoice"));
 
     // ---- 赤伝相殺: 得意先が請求額から赤伝の額を差し引いて支払い、1 件の入金で両方を消し込む
     Res rc =
@@ -586,78 +585,79 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                 "BANK_TRANSFER",
                 "bankAccountCode",
                 "MAIN-001",
-                "payerName",
+                "payer",
                 "ｶ) ﾃｽﾄﾘﾝｷﾞﾖｳ" + sfx,
-                "currencyCode",
-                "JPY",
                 "amount",
-                "9098"));
-    String rcNo = rc.text("receiptNumber");
+                yen("9098")));
+    String rcNo = rc.id();
     Res tooMuchCredit =
         post(
             AR,
-            "/receipts/" + rcNo + "/applications",
+            "/receipts/" + rcNo + ":apply",
             map(
                 "applications",
                 List.of(
                     map(
-                        "invoiceNumber",
-                        cm.get("invoiceNumber").asString(),
+                        "invoice",
+                        cm.get("name").asString(),
                         "applicationType",
                         "CREDIT_MEMO",
                         "appliedAmount",
-                        "6066",
+                        yen("6066"),
                         "appliedDate",
                         "2026-10-09"))));
     assertThat(tooMuchCredit.status()).isEqualTo(422);
     Res wrongDoc =
         post(
             AR,
-            "/receipts/" + rcNo + "/applications",
+            "/receipts/" + rcNo + ":apply",
             map(
                 "applications",
                 List.of(
                     map(
-                        "invoiceNumber",
-                        shipped.text("invoiceNumber"),
+                        "invoice",
+                        shipped.text("invoice"),
                         "applicationType",
                         "CREDIT_MEMO",
                         "appliedAmount",
-                        "100",
+                        yen("100"),
                         "appliedDate",
                         "2026-10-09"))));
     assertThat(wrongDoc.status()).isEqualTo(422);
     Res netted =
         post(
             AR,
-            "/receipts/" + rcNo + "/applications",
+            "/receipts/" + rcNo + ":apply",
             map(
                 "applications",
                 List.of(
                     map(
-                        "invoiceNumber",
-                        shipped.text("invoiceNumber"),
+                        "invoice",
+                        shipped.text("invoice"),
                         "applicationType",
                         "INVOICE",
                         "appliedAmount",
-                        "15163",
+                        yen("15163"),
                         "appliedDate",
                         "2026-10-09"),
                     map(
-                        "invoiceNumber",
-                        cm.get("invoiceNumber").asString(),
+                        "invoice",
+                        cm.get("name").asString(),
                         "applicationType",
                         "CREDIT_MEMO",
                         "appliedAmount",
-                        "6065",
+                        yen("6065"),
                         "appliedDate",
                         "2026-10-09"))));
-    assertThat(netted.status()).as(netted.body().toString()).isEqualTo(201);
-    assertThat(netted.text("status")).isEqualTo("APPLIED");
-    assertThat(netted.body().get("applications").get(1).get("appliedAmount").asString())
-        .isEqualTo("-6065.00");
-    assertThat(netted.text("unappliedAmount")).isEqualTo("0.00");
-    assertThat(get(AR, "/receivables/open-items?accountNumber=" + cust).body().get("items"))
+    assertThat(netted.status()).as(netted.body().toString()).isEqualTo(200);
+    assertThat(netted.text("state")).isEqualTo("APPLIED");
+    assertThat(text(netted.body().get("applications").get(1).get("appliedAmount")))
+        .isEqualTo("-6065");
+    assertThat(netted.text("unappliedAmount")).isEqualTo("0");
+    assertThat(
+            get(AR, "/openItems?filter=customer%3D%22customers/" + cust + "%22")
+                .body()
+                .get("openItems"))
         .isEmpty();
 
     // ---- 仮受金: 目的が不明な入金を記録し、判明した後に 1 回の要求で前受金へ振り替える
@@ -672,25 +672,28 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                     "BANK_TRANSFER",
                     "bankAccountCode",
                     "MAIN-001",
-                    "payerName",
+                    "payer",
                     "ｶ) ﾃｽﾄﾘﾝｷﾞﾖｳ" + sfx,
-                    "currencyCode",
-                    "JPY",
                     "amount",
-                    "5000"))
-            .text("receiptNumber");
+                    yen("5000")))
+            .id();
     Map<String, Object> suspense =
-        map("applicationType", "SUSPENSE", "appliedAmount", "5000", "appliedDate", "2026-10-20");
-    Res held =
-        post(AR, "/receipts/" + unknown + "/applications", map("applications", List.of(suspense)));
-    assertThat(held.status()).as(held.body().toString()).isEqualTo(201);
-    assertThat(held.text("status")).isEqualTo("APPLIED");
-    assertThat(held.text("unappliedAmount")).isEqualTo("0.00");
-    long suspenseId = held.body().get("applications").get(0).get("applicationId").asLong();
+        map(
+            "applicationType",
+            "SUSPENSE",
+            "appliedAmount",
+            yen("5000"),
+            "appliedDate",
+            "2026-10-20");
+    Res held = post(AR, "/receipts/" + unknown + ":apply", map("applications", List.of(suspense)));
+    assertThat(held.status()).as(held.body().toString()).isEqualTo(200);
+    assertThat(held.text("state")).isEqualTo("APPLIED");
+    assertThat(held.text("unappliedAmount")).isEqualTo("0");
+    String suspenseId = held.body().get("applications").get(0).get("applicationId").asString();
     Res moved =
         post(
             AR,
-            "/receipts/" + unknown + "/applications",
+            "/receipts/" + unknown + ":apply",
             map(
                 "applications",
                 List.of(
@@ -699,18 +702,18 @@ class OrderToCashFlowIT extends IntegrationTestBase {
                         "SUSPENSE",
                         "appliedDate",
                         "2026-10-25",
-                        "reversesApplicationId",
+                        "reversedApplicationId",
                         suspenseId),
                     map(
                         "applicationType",
                         "ON_ACCOUNT",
                         "appliedAmount",
-                        "5000",
+                        yen("5000"),
                         "appliedDate",
                         "2026-10-25"))));
-    assertThat(moved.status()).as(moved.body().toString()).isEqualTo(201);
-    assertThat(moved.text("status")).isEqualTo("APPLIED");
-    assertThat(moved.text("unappliedAmount")).isEqualTo("0.00");
+    assertThat(moved.status()).as(moved.body().toString()).isEqualTo(200);
+    assertThat(moved.text("state")).isEqualTo("APPLIED");
+    assertThat(moved.text("unappliedAmount")).isEqualTo("0");
   }
 
   @Test
@@ -721,39 +724,36 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     Res o =
         post(
             SALES,
-            "/sales-orders",
+            "/salesOrders",
             map(
-                "accountNumber",
-                cust,
+                "customer",
+                "customers/" + cust,
                 "orderChannel",
                 "EDI",
                 "orderDate",
                 "2026-05-28",
                 "lines",
-                List.of(map("productNumber", skus.get(1), "quantity", "1"))));
-    action(SALES, "/sales-orders/" + o.text("salesOrderNumber") + ":confirm", o.etag(), null);
+                List.of(map("product", "products/" + skus.get(1), "quantity", decimal("1")))));
+    action(SALES, "/salesOrders/" + o.id() + ":confirm", o.etag(), null);
     // 2026年度の第2期 = 2026年5月
-    assertThat(action(FINANCE, "/fiscal-periods/2026/2:close", "\"0\"", null).status())
-        .isIn(204, 409);
+    assertThat(action(FINANCE, "/fiscalPeriods/fy2026-p02:close", "\"0\"", null).status())
+        .isIn(200, 409);
     Res sh =
         post(
             WAREHOUSE,
             "/shipments",
             map(
-                "salesOrderNumber",
-                o.text("salesOrderNumber"),
-                "locationCode",
-                "WH-KANTO",
+                "salesOrder",
+                "salesOrders/" + o.id(),
+                "location",
+                "locations/WH-KANTO",
                 "plannedShipDate",
                 "2026-05-29",
                 "lines",
-                List.of(map("orderLineNumber", 1, "quantity", "1"))));
+                List.of(map("orderLineNumber", 1, "quantity", decimal("1")))));
     Res shipped =
         action(
-            WAREHOUSE,
-            "/shipments/" + sh.text("shipmentNumber") + ":ship",
-            sh.etag(),
-            map("shipDate", "2026-05-31"));
+            WAREHOUSE, "/shipments/" + sh.id() + ":ship", sh.etag(), map("shipDate", "2026-05-31"));
     assertThat(shipped.text("shipDate")).isEqualTo("2026-05-31");
     assertThat(shipped.text("postingDate")).isEqualTo("2026-06-01");
   }
@@ -766,40 +766,35 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     Res o =
         post(
             SALES,
-            "/sales-orders",
+            "/salesOrders",
             map(
-                "accountNumber",
-                cust,
+                "customer",
+                "customers/" + cust,
                 "orderChannel",
                 "WEB",
                 "orderDate",
                 "2026-10-05",
                 "lines",
-                List.of(map("productNumber", skus.get(0), "quantity", "1"))));
-    Res held =
-        action(SALES, "/sales-orders/" + o.text("salesOrderNumber") + ":confirm", o.etag(), null);
-    assertThat(held.text("status")).isEqualTo("CREDIT_HOLD");
+                List.of(map("product", "products/" + skus.get(0), "quantity", decimal("1")))));
+    Res held = action(SALES, "/salesOrders/" + o.id() + ":confirm", o.etag(), null);
+    assertThat(held.text("state")).isEqualTo("CREDIT_HOLD");
     assertThat(
             post(
                     WAREHOUSE,
                     "/shipments",
                     map(
-                        "salesOrderNumber",
-                        o.text("salesOrderNumber"),
-                        "locationCode",
-                        "WH-KANTO",
+                        "salesOrder",
+                        "salesOrders/" + o.id(),
+                        "location",
+                        "locations/WH-KANTO",
                         "plannedShipDate",
                         "2026-10-06",
                         "lines",
-                        List.of(map("orderLineNumber", 1, "quantity", "1"))))
+                        List.of(map("orderLineNumber", 1, "quantity", decimal("1")))))
                 .status())
         .isEqualTo(409);
     assertThat(
-            action(
-                    SALES,
-                    "/sales-orders/" + o.text("salesOrderNumber") + ":release-credit-hold",
-                    held.etag(),
-                    null)
+            action(SALES, "/salesOrders/" + o.id() + ":releaseCreditHold", held.etag(), null)
                 .status())
         .as("sales lacks credit.approve")
         .isEqualTo(403);
@@ -807,60 +802,49 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     Res own =
         post(
             ADMIN,
-            "/sales-orders",
+            "/salesOrders",
             map(
-                "accountNumber",
-                cust,
+                "customer",
+                "customers/" + cust,
                 "orderChannel",
                 "WEB",
                 "orderDate",
                 "2026-10-05",
                 "lines",
-                List.of(map("productNumber", skus.get(0), "quantity", "1"))));
-    Res ownHeld =
-        action(
-            ADMIN, "/sales-orders/" + own.text("salesOrderNumber") + ":confirm", own.etag(), null);
+                List.of(map("product", "products/" + skus.get(0), "quantity", decimal("1")))));
+    Res ownHeld = action(ADMIN, "/salesOrders/" + own.id() + ":confirm", own.etag(), null);
     assertThat(
-            action(
-                    ADMIN,
-                    "/sales-orders/" + own.text("salesOrderNumber") + ":release-credit-hold",
-                    ownHeld.etag(),
-                    null)
+            action(ADMIN, "/salesOrders/" + own.id() + ":releaseCreditHold", ownHeld.etag(), null)
                 .status())
         .isEqualTo(403);
     Res released =
-        action(
-            CREDIT,
-            "/sales-orders/" + o.text("salesOrderNumber") + ":release-credit-hold",
-            held.etag(),
-            null);
+        action(CREDIT, "/salesOrders/" + o.id() + ":releaseCreditHold", held.etag(), null);
     assertThat(released.status()).isEqualTo(200);
-    assertThat(released.text("status")).isEqualTo("CONFIRMED");
+    assertThat(released.text("state")).isEqualTo("CONFIRMED");
     Res cancelled =
         action(
             CREDIT,
-            "/sales-orders/" + own.text("salesOrderNumber") + ":cancel",
+            "/salesOrders/" + own.id() + ":cancel",
             ownHeld.etag(),
             map("reasonCode", "CREDIT_REJECTED"));
-    assertThat(cancelled.text("status")).isEqualTo("CANCELLED");
+    assertThat(cancelled.text("state")).isEqualTo("CANCELLED");
   }
 
   private Res confirmedGelOrder(String cust, String gel, String orderDate) {
     Res o =
         post(
             SALES,
-            "/sales-orders",
+            "/salesOrders",
             map(
-                "accountNumber",
-                cust,
+                "customer",
+                "customers/" + cust,
                 "orderChannel",
                 "WEB",
                 "orderDate",
                 orderDate,
                 "lines",
-                List.of(map("productNumber", gel, "quantity", "10"))));
-    return action(
-        SALES, "/sales-orders/" + o.text("salesOrderNumber") + ":confirm", o.etag(), null);
+                List.of(map("product", "products/" + gel, "quantity", decimal("10")))));
+    return action(SALES, "/salesOrders/" + o.id() + ":confirm", o.etag(), null);
   }
 
   private String ship(String salesOrderNumber, String shipDate, String quantity) {
@@ -869,15 +853,15 @@ class OrderToCashFlowIT extends IntegrationTestBase {
             WAREHOUSE,
             "/shipments",
             map(
-                "salesOrderNumber",
-                salesOrderNumber,
-                "locationCode",
-                "WH-KANTO",
+                "salesOrder",
+                "salesOrders/" + salesOrderNumber,
+                "location",
+                "locations/WH-KANTO",
                 "plannedShipDate",
                 shipDate,
                 "lines",
-                List.of(map("orderLineNumber", 1, "quantity", quantity))));
-    String number = sh.text("shipmentNumber");
+                List.of(map("orderLineNumber", 1, "quantity", decimal(quantity)))));
+    String number = sh.id();
     Res shipped =
         action(WAREHOUSE, "/shipments/" + number + ":ship", sh.etag(), map("shipDate", shipDate));
     assertThat(shipped.status()).as(shipped.body().toString()).isEqualTo(200);
@@ -888,20 +872,20 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     Res ret =
         post(
             SALES,
-            "/sales-returns",
+            "/salesReturns",
             map(
-                "shipmentNumber",
-                shipmentNumber,
+                "shipment",
+                "shipments/" + shipmentNumber,
                 "reasonCode",
                 "DEFECTIVE",
                 "requestedDate",
                 date,
                 "lines",
-                List.of(map("shipmentLineNumber", 1, "quantity", quantity))));
+                List.of(map("shipmentLineNumber", 1, "quantity", decimal(quantity)))));
     Res received =
         action(
             WAREHOUSE,
-            "/sales-returns/" + ret.text("returnNumber") + ":receive",
+            "/salesReturns/" + ret.id() + ":receive",
             ret.etag(),
             map("receivedDate", date));
     assertThat(received.status()).as(received.body().toString()).isEqualTo(200);
@@ -915,37 +899,45 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     String cust = customer(sfx, "D20_NEXT_D10", "58000");
 
     Res order = confirmedGelOrder(cust, gel, "2027-03-25");
-    assertThat(order.text("status")).isEqualTo("CONFIRMED");
-    assertThat(order.text("taxAmt")).as("estimate at the order date").isEqualTo("2246.00");
-    String march = ship(order.text("salesOrderNumber"), "2027-03-31", "5");
-    String april = ship(order.text("salesOrderNumber"), "2027-04-01", "5");
+    assertThat(order.text("state")).isEqualTo("CONFIRMED");
+    assertThat(order.text("taxAmount")).as("estimate at the order date").isEqualTo("2246");
+    String march = ship(order.id(), "2027-03-31", "5");
+    String april = ship(order.id(), "2027-04-01", "5");
 
     // 出荷済みで未請求の 29,343.6 円 (14,040 × 1.08 + 14,040 × 1.01) と今回の 28,360 円は、限度額に収まる。
     // 4月の出荷も 8% で計算すると、限度額の 58,000 円を超える
-    assertThat(confirmedGelOrder(cust, gel, "2027-04-02").text("status")).isEqualTo("CONFIRMED");
+    assertThat(confirmedGelOrder(cust, gel, "2027-04-02").text("state")).isEqualTo("CONFIRMED");
 
     receiveReturn(march, "2027-04-10", "2");
     receiveReturn(april, "2027-04-10", "1");
 
-    Res run = post(BILLING, "/billing-runs", map("closingDate", "2027-04-20"));
-    assertThat(run.status()).as(run.body().toString()).isEqualTo(202);
-    JsonNode docs = get(BILLING, "/invoices?accountNumber=" + cust).body().get("items");
+    Res run = post(BILLING, "/billingRuns", map("closingDate", "2027-04-20"));
+    assertThat(run.status()).as(run.body().toString()).isEqualTo(201);
+    JsonNode docs =
+        get(BILLING, "/invoices?filter=customer%3D%22customers/" + cust + "%22")
+            .body()
+            .get("invoices");
     assertThat(docs).hasSize(2);
     for (JsonNode doc : docs) {
       boolean invoice = doc.get("invoiceType").asString().equals("INVOICE");
-      assertThat(doc.get("taxSummary").toString())
+      assertThat(doc.get("taxSummaries").toString())
           .isEqualTo(
               invoice
-                  ? taxSummary("14040.00", "140.00", "14040.00", "1123.00")
-                  : taxSummary("-2808.00", "-28.00", "-5616.00", "-449.00"));
-      assertThat(doc.get("totalDue").asString()).isEqualTo(invoice ? "29343.00" : "-8901.00");
+                  ? taxSummary("14040", "140", "14040", "1123")
+                  : taxSummary("-2808", "-28", "-5616", "-449"));
+      assertThat(text(doc.get("totalDue"))).isEqualTo(invoice ? "29343" : "-8901");
     }
   }
 
   private static String taxSummary(
       String taxableAt1, String taxAt1, String taxableAt8, String taxAt8) {
+    String yen = "{\"currencyCode\":\"JPY\",\"units\":\"%s\",\"nanos\":0}";
     String row =
-        "{\"taxCategoryCode\":\"REDUCED\",\"taxRate\":\"%s\",\"taxableAmount\":\"%s\",\"taxAmt\":\"%s\"}";
+        "{\"taxCategoryCode\":\"REDUCED\",\"taxRate\":{\"value\":\"%s\"},\"taxableAmount\":"
+            + yen
+            + ",\"taxAmount\":"
+            + yen
+            + "}";
     return "["
         + row.formatted("0.0100", taxableAt1, taxAt1)
         + ","
@@ -958,14 +950,98 @@ class OrderToCashFlowIT extends IntegrationTestBase {
     String sfx = suffix();
     String gel = products(sfx).get(1);
     String cust = customer(sfx, "EOM_NEXT_EOM", "50000000");
-    String order = confirmedGelOrder(cust, gel, "2026-10-01").text("salesOrderNumber");
+    String order = confirmedGelOrder(cust, gel, "2026-10-01").id();
     receiveReturn(ship(order, "2026-10-03", "10"), "2026-10-06", "1");
 
-    Res run = post(BILLING, "/billing-runs", map("closingDate", "2026-10-31"));
+    Res run = post(BILLING, "/billingRuns", map("closingDate", "2026-10-31"));
 
-    assertThat(run.status()).as(run.body().toString()).isEqualTo(202);
-    assertThat(get(BILLING, "/invoices?accountNumber=" + cust).body().get("items")).hasSize(2);
-    assertThat(get(SALES, "/sales-orders/" + order).text("status")).isEqualTo("CLOSED");
-    assertThat(eventTypes(run.text("runNumber"))).containsExactly("BillingRunCompleted");
+    assertThat(run.status()).as(run.body().toString()).isEqualTo(201);
+    assertThat(
+            get(BILLING, "/invoices?filter=customer%3D%22customers/" + cust + "%22")
+                .body()
+                .get("invoices"))
+        .hasSize(2);
+    assertThat(get(SALES, "/salesOrders/" + order).text("state")).isEqualTo("CLOSED");
+    assertThat(eventTypes(run.id())).containsExactly("BillingRunCompleted");
+  }
+
+  @Test
+  void exceptionalPaths_cancelShipment_rejectReturn_andIdentifyPayer() {
+    String sfx = suffix();
+    String gel = products(sfx).get(1);
+    String cust = customer(sfx, "NET30", "50000000");
+    String order = confirmedGelOrder(cust, gel, "2026-10-01").id();
+    Res planned =
+        post(
+            WAREHOUSE,
+            "/shipments",
+            map(
+                "salesOrder",
+                "salesOrders/" + order,
+                "location",
+                "locations/WH-KANTO",
+                "plannedShipDate",
+                "2026-10-02",
+                "lines",
+                List.of(map("orderLineNumber", 1, "quantity", decimal("10")))));
+    Res cancelled = action(WAREHOUSE, "/" + planned.text("name") + ":cancel", planned.etag(), null);
+    assertThat(cancelled.text("state")).isEqualTo("CANCELLED");
+
+    String shipment = ship(order, "2026-10-03", "10");
+    Res requested =
+        post(
+            SALES,
+            "/salesReturns",
+            map(
+                "shipment",
+                "shipments/" + shipment,
+                "reasonCode",
+                "OTHER",
+                "requestedDate",
+                "2026-10-05",
+                "lines",
+                List.of(map("shipmentLineNumber", 1, "quantity", decimal("1")))));
+    String salesReturn = "/" + requested.text("name");
+    assertThat(action(WAREHOUSE, salesReturn + ":reject", requested.etag(), null).text("state"))
+        .isEqualTo("REJECTED");
+    assertThat(get(ADMIN, salesReturn).text("state")).isEqualTo("REJECTED");
+
+    Res receipt =
+        post(
+            AR,
+            "/receipts",
+            map(
+                "receiptDate",
+                "2026-11-02",
+                "paymentMethod",
+                "BANK_TRANSFER",
+                "bankAccountCode",
+                "MAIN-001",
+                "payer",
+                "ﾌﾒｲ" + sfx,
+                "amount",
+                yen("1000")));
+    assertThat(receipt.text("state")).isEqualTo("UNIDENTIFIED");
+    assertThat(receipt.body().has("customer")).isFalse();
+    Res identified =
+        action(
+            AR,
+            "/" + receipt.text("name") + ":identify",
+            receipt.etag(),
+            map("customer", "customers/" + cust, "registerPayerAlias", true));
+    assertThat(identified.text("customer")).isEqualTo("customers/" + cust);
+    assertThat(get(ADMIN, "/customers/" + cust).body().get("payerAliases")).hasSize(2);
+    Map<String, Object> reversal =
+        map(
+            "applicationType",
+            "INVOICE",
+            "appliedDate",
+            "2026-11-02",
+            "reversedApplicationId",
+            "x");
+    assertThat(
+            post(AR, "/" + receipt.text("name") + ":apply", map("applications", List.of(reversal)))
+                .status())
+        .isEqualTo(422);
   }
 }

@@ -16,30 +16,39 @@ class TokenResponse(TypedDict):
     expires_in: NotRequired[int]
 
 
+class Money(TypedDict):
+    currencyCode: str
+    units: str
+    nanos: int
+
+
+class DecimalValue(TypedDict):
+    value: str
+
+
 class Page(TypedDict):
-    nextCursor: NotRequired[str | None]
+    nextPageToken: NotRequired[str]
 
 
 class Territory(TypedDict):
-    territoryCode: str
+    name: str
 
 
 class StateProvince(TypedDict):
-    stateProvinceKey: str
-    territoryCode: str
+    name: str
+    salesTerritory: str
 
 
 class Employee(TypedDict):
-    employeeNumber: str
-    territoryCode: NotRequired[str | None]
-    currentFlag: bool
+    name: str
+    salesTerritory: NotRequired[str]
+    active: bool
 
 
 class FiscalPeriod(TypedDict):
-    fiscalYear: int
-    fiscalPeriod: int
-    endDate: str
-    status: str
+    name: str
+    lastDate: str
+    state: str
 
 
 class ProductDoc(TypedDict):
@@ -47,73 +56,71 @@ class ProductDoc(TypedDict):
 
 
 class CustomerDoc(TypedDict):
-    name: str
+    title: str
 
 
 class SalesOrderLine(TypedDict):
     lineNumber: int
-    orderQty: str
-    shippedQty: str
-    cancelledQty: str
-    locationCode: str
+    quantity: DecimalValue
+    shippedQuantity: DecimalValue
+    cancelledQuantity: DecimalValue
+    location: str
 
 
 class SalesOrder(TypedDict):
-    salesOrderNumber: str
-    accountNumber: str
+    name: str
+    customer: str
     orderDate: str
-    status: str
-    currencyCode: str
-    totalDue: str
-    exchangeRateToJpy: str
+    state: str
+    totalDue: Money
+    jpyExchangeRate: DecimalValue
     lines: list[SalesOrderLine]
 
 
 class ShipmentLine(TypedDict):
     lineNumber: int
-    quantity: str
+    quantity: DecimalValue
 
 
 class Shipment(TypedDict):
-    shipmentNumber: str
-    status: str
-    invoiceNumber: NotRequired[str | None]
+    name: str
+    state: str
+    invoice: NotRequired[str]
     lines: list[ShipmentLine]
 
 
 class SalesReturn(TypedDict):
-    returnNumber: str
-    accountNumber: str
-    creditMemoNumber: NotRequired[str | None]
+    name: str
+    customer: str
+    creditMemoInvoice: NotRequired[str]
 
 
 class BillingRun(TypedDict):
-    runNumber: str
-    startedAt: str
+    name: str
+    startTime: str
 
 
 class Invoice(TypedDict):
-    invoiceNumber: str
+    name: str
     invoiceType: str
-    accountNumber: str
-    billingRunNumber: NotRequired[str | None]
+    customer: str
+    billingRun: NotRequired[str]
     invoiceDate: str
     dueDate: str
-    totalDue: str
+    totalDue: Money
 
 
 class Receipt(TypedDict):
-    receiptNumber: str
-    accountNumber: NotRequired[str | None]
-    currencyCode: str
-    unappliedAmount: str
+    name: str
+    customer: NotRequired[str]
+    unappliedAmount: Money
 
 
 class OpenItem(TypedDict):
-    invoiceNumber: str
+    invoice: str
     invoiceType: str
     dueDate: str
-    openAmount: str
+    openAmount: Money
 
 
 # ------------------------------------------------------ シミュレーションの状態
@@ -149,7 +156,7 @@ class Customer(TypedDict):
     ready: str
     pay: PayProfile
     sales: dict[str, int]
-    cms: list[list[str]]  # [赤伝番号, 金額]
+    cms: list[list[str]]  # [赤伝のリソース名, 金額]
     price_off: bool
 
 
@@ -163,10 +170,12 @@ class Product(TypedDict):
 
 
 class Payment(TypedDict):
-    items: list[list[str]]  # [請求書番号, 金額]
+    items: list[list[str]]  # [請求書のリソース名, 金額]
 
 
 class State(TypedDict):
+    """ID を持つ項目は、得意先と商品のキーを除き、リソース名 (例: salesOrders/SO-1) で保存する。"""
+
     run_id: str
     seed: int
     scale: float

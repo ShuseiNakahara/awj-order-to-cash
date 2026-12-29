@@ -71,6 +71,7 @@
 | ビジネスエンティティ     | business entity                 | AdventureWorks で、住所や連絡先を持つ対象 (店舗、人) に共通する ID                             |
 | ファクト                 | fact                            | 受注や出荷など、業務上の出来事と数値を記録するテーブル                                         |
 | ファンアウト             | fan-out                         | 結合により行が複製され、合計が過大になる現象                                                   |
+| リソース名               | resource name                   | API での対象の識別子。例: 得意先は `customers/C100001`                                         |
 | 処理時刻                 | processing time                 | データベースに記録した時刻                                                                     |
 | 半加算メジャー           | semi-additive measure           | 得意先別には合計できるが、日付方向には合計できない数値。残高が該当する                         |
 | 商品モデル               | product model                   | 色やサイズだけが異なる商品をまとめた単位                                                       |

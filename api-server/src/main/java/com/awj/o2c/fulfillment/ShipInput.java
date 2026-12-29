@@ -6,7 +6,7 @@ import java.time.OffsetDateTime;
 
 public record ShipInput(
     @NotNull LocalDate shipDate,
-    OffsetDateTime pickedAt,
-    OffsetDateTime shippedAt,
-    String shipMethodCode,
+    OffsetDateTime pickTime,
+    OffsetDateTime shipTime,
+    String shipMethod,
     String trackingNumber) {}

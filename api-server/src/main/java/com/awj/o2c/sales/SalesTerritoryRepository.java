@@ -1,5 +1,5 @@
 package com.awj.o2c.sales;
 
-import org.springframework.data.jpa.repository.JpaRepository;
+import com.awj.o2c.common.PagedRepository;
 
-public interface SalesTerritoryRepository extends JpaRepository<SalesTerritory, Long> {}
+public interface SalesTerritoryRepository extends PagedRepository<SalesTerritory, Long> {}

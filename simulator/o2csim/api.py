@@ -54,9 +54,6 @@ class Doc:
     def read(self, shape: type[T]) -> T:
         return cast(T, self.body)
 
-    def items(self, shape: type[T]) -> list[T]:
-        return self.read(dict[str, list[T]])["items"]
-
     def if_match(self) -> dict[str, str]:
         if self.etag is None:
             raise AssertionError("the resource has no ETag")
@@ -143,7 +140,7 @@ class Api:
         json: object = None,
         params: dict[str, str | int] | None = None,
         headers: dict[str, str] | None = None,
-        ok: tuple[int, ...] = (200, 201, 202, 204),
+        ok: tuple[int, ...] = (200, 201),
     ) -> Doc:
         url = self.base + path
         for attempt in (0, 1):
@@ -181,18 +178,21 @@ class Api:
         )
 
     def create(
-        self, desk: str, path: str, body: dict[str, Any], business_key: str
+        self,
+        desk: str,
+        path: str,
+        body: dict[str, Any],
+        business_key: str,
+        **params: str | int,
     ) -> Doc:
         return self.request(
             desk,
             "POST",
             path,
-            json=body,
+            json={k: v for k, v in body.items() if v is not None},
+            params=params,
             headers={"Idempotency-Key": self.key(business_key)},
         )
-
-    def put(self, desk: str, path: str, body: dict[str, Any]) -> Doc:
-        return self.request(desk, "PUT", path, json=body)
 
     def act(
         self,
@@ -203,16 +203,16 @@ class Api:
         *,
         skip_if: Callable[[dict[str, Any]], bool] | None = None,
     ) -> Doc | None:
-        """リソースを GET し、If-Match を付けて resource:action に POST する。skip_if が完了済みと判定した場合は None を返す。"""
+        """リソース (例: salesOrders/SO-1) を GET し、If-Match を付けて resource:action に POST する。skip_if が完了済みと判定した場合は None を返す。"""
         for attempt in (0, 1, 2):
-            cur = self.get(desk, resource)
+            cur = self.get(desk, f"/{resource}")
             if skip_if and skip_if(cur.read(dict[str, Any])):
                 return None
             try:
                 return self.request(
                     desk,
                     "POST",
-                    f"{resource}:{action}",
+                    f"/{resource}:{action}",
                     json=body if body is not None else {},
                     headers=cur.if_match(),
                 )
@@ -224,12 +224,12 @@ class Api:
 
     def patch(self, desk: str, resource: str, body: dict[str, Any]) -> Doc:
         for attempt in (0, 1, 2):
-            cur = self.get(desk, resource)
+            cur = self.get(desk, f"/{resource}")
             try:
                 return self.request(
                     desk,
                     "PATCH",
-                    resource,
+                    f"/{resource}",
                     json=body,
                     headers={
                         **cur.if_match(),
@@ -243,12 +243,14 @@ class Api:
         raise AssertionError("unreachable")
 
     def pages(
-        self, desk: str, path: str, shape: type[T], **params: str | int | None
+        self, desk: str, collection: str, shape: type[T], **params: str | int | None
     ) -> Iterator[T]:
-        cursor: str | None = None
+        token: str | None = None
         while True:
-            doc = self.get(desk, path, cursor=cursor, limit=200, **params)
-            yield from doc.items(shape)
-            cursor = doc.read(Page).get("nextCursor")
-            if cursor is None:
+            doc = self.get(
+                desk, f"/{collection}", pageToken=token, pageSize=200, **params
+            )
+            yield from doc.read(dict[str, list[T]])[collection]
+            token = doc.read(Page).get("nextPageToken")
+            if token is None:
                 return

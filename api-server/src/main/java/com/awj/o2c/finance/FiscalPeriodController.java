@@ -1,15 +1,16 @@
 package com.awj.o2c.finance;
 
-import java.util.Map;
-import org.springframework.http.ResponseEntity;
+import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@RequestMapping("/fiscalPeriods")
 public class FiscalPeriodController {
   private final FiscalPeriodService service;
 
@@ -17,17 +18,22 @@ public class FiscalPeriodController {
     this.service = service;
   }
 
-  @GetMapping("/fiscal-periods")
+  @GetMapping
   @PreAuthorize("hasAuthority('SCOPE_finance.read')")
-  public Map<String, Object> list(@RequestParam(required = false) Integer fiscalYear) {
-    return Map.of("items", service.list(fiscalYear));
+  public Page<FiscalPeriodResponse> list(PageRequest page) {
+    return service.list(page);
   }
 
-  @PostMapping("/fiscal-periods/{fiscalYear}/{fiscalPeriod}:close")
+  @GetMapping("/{fiscalPeriod}")
+  @PreAuthorize("hasAuthority('SCOPE_finance.read')")
+  public FiscalPeriodResponse get(@PathVariable String fiscalPeriod) {
+    return service.get(fiscalPeriod);
+  }
+
+  @PostMapping("/{fiscalPeriod}:close")
   @PreAuthorize(
       "hasAuthority('SCOPE_finance.close') and hasAnyRole('finance.controller','o2c.admin')")
-  public ResponseEntity<Void> close(@PathVariable int fiscalYear, @PathVariable int fiscalPeriod) {
-    service.close(fiscalYear, fiscalPeriod);
-    return ResponseEntity.noContent().build();
+  public FiscalPeriodResponse close(@PathVariable String fiscalPeriod) {
+    return service.close(fiscalPeriod);
   }
 }

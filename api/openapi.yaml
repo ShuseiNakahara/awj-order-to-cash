@@ -1089,11 +1089,10 @@ paths:
     post:
       tags: [Billing]
       operationId: createBillingRun
-      summary: 請求処理を開始する
+      summary: 請求処理を実行する
       description: |
         締め処理。指定した締日の支払条件を持つ得意先ごとに、`closingDate` までの未請求の出荷明細と
-        受領済みの返品から、締め請求の請求書を 1 件作成する。非同期で実行し、`Operation` を返す。
-        結果は `GET /operations/{operation}` で確認する。応答の時点で完了していることもある。
+        受領済みの返品から、締め請求の請求書を 1 件作成する。すべての請求書を作成してから応答する。
       security: [{ oidc: [billing.run] }]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1103,11 +1102,7 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/BillingRun" }
       responses:
-        "202":
-          description: 受け付けた請求処理の Operation
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Operation" }
+        "201": { $ref: "#/components/responses/BillingRunCreated" }
         default: { $ref: "#/components/responses/Problem" }
 
   /billingRuns/{billingRun}:
@@ -1123,23 +1118,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BillingRun" }
-        default: { $ref: "#/components/responses/Problem" }
-
-  /operations/{operation}:
-    parameters: [{ $ref: "#/components/parameters/Operation" }]
-    get:
-      tags: [Billing]
-      operationId: getOperation
-      summary: 非同期の操作の状態を取得する
-      description: |
-        非同期で実行する操作は請求処理だけである。一覧の取得、取消、削除はできない。
-      security: [{ oidc: [billing.read] }]
-      responses:
-        "200":
-          description: 操作の状態
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Operation" }
         default: { $ref: "#/components/responses/Problem" }
 
   /invoices:
@@ -1460,12 +1438,6 @@ components:
       required: true
       description: "請求処理の番号 (例: `BR-20270131-0001`)"
       schema: { type: string }
-    Operation:
-      name: operation
-      in: path
-      required: true
-      description: "操作の対象となる請求処理の番号 (例: `BR-20270131-0001`)"
-      schema: { type: string }
     Invoice:
       name: invoice
       in: path
@@ -1615,6 +1587,13 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/SalesReturn" }
+    BillingRunCreated:
+      description: 作成した請求処理
+      headers:
+        Location: { $ref: "#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/BillingRun" }
     Invoice:
       description: 請求書と、その明細および税率別の集計
       content:
@@ -1922,7 +1901,7 @@ components:
 
     TaxCategoryCode:
       type: string
-      enum: [STANDARD, REDUCED]
+      enum: [STANDARD, REDUCED, EXEMPT, EXPORT]
 
     Product:
       allOf:
@@ -1976,7 +1955,7 @@ components:
             weightUnitMeasureCode:
               { type: string, description: weight を指定する場合は必須 }
             unitMeasureCode: { type: string }
-            taxCategoryCode: { $ref: "#/components/schemas/TaxCategoryCode" }
+            taxCategoryCode: { type: string, enum: [STANDARD, REDUCED] }
             listPrice:
               $ref: "#/components/schemas/Money"
               description: 定価。通貨は JPY だけを指定できる
@@ -2312,7 +2291,6 @@ components:
       required: [reasonCode]
       properties:
         reasonCode: { $ref: "#/components/schemas/CancelReasonCode" }
-        note: { type: string }
 
     # --------------------------------------------------------- 出荷と返品
     Shipment:
@@ -2494,25 +2472,6 @@ components:
         invoiceCount: { type: integer, readOnly: true }
         startTime: { type: string, format: date-time, readOnly: true }
         completeTime: { type: string, format: date-time, readOnly: true }
-
-    Operation:
-      type: object
-      description: |
-        非同期の操作 (`google.longrunning.Operation`)。`done` が true になると、
-        成功した場合は `response`、失敗した場合は `error` を設定する。
-      required: [name, metadata, done]
-      properties:
-        name: { type: string, description: "形式: `operations/{operation}`" }
-        metadata:
-          type: object
-          required: [billingRun]
-          properties:
-            billingRun:
-              type: string
-              description: "対象の請求処理。形式: `billingRuns/{billingRun}`"
-        done: { type: boolean }
-        response: { $ref: "#/components/schemas/BillingRun" }
-        error: { $ref: "#/components/schemas/Problem" }
 
     InvoiceType:
       type: string

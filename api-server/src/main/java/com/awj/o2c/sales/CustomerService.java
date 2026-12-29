@@ -6,11 +6,14 @@ import com.awj.o2c.common.CurrentPrincipal;
 import com.awj.o2c.common.DataScope;
 import com.awj.o2c.common.Decimals;
 import com.awj.o2c.common.ETags;
+import com.awj.o2c.common.EnumNames;
+import com.awj.o2c.common.Filter;
+import com.awj.o2c.common.MergePatch;
 import com.awj.o2c.common.Page;
 import com.awj.o2c.common.PageRequest;
 import com.awj.o2c.common.References;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.common.Roles;
-import com.awj.o2c.common.Specs;
 import com.awj.o2c.finance.PaymentTerm;
 import com.awj.o2c.person.Address;
 import com.awj.o2c.person.AddressRepository;
@@ -24,13 +27,23 @@ import com.awj.o2c.person.StateProvince;
 import com.awj.o2c.person.StateProvinceRepository;
 import java.math.BigDecimal;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.node.ObjectNode;
 
 @Service
 @Transactional(readOnly = true)
 public class CustomerService {
+  private static final Filter<Customer> FILTER =
+      new Filter<Customer>()
+          .updateTime()
+          .equal(
+              "salesTerritory",
+              "territory.territoryCode",
+              v -> ResourceType.SALES_TERRITORY.idOf(v, "salesTerritory"));
+
   private final CustomerRepository customers;
   private final AddressRepository addresses;
   private final PersonRepository people;
@@ -38,6 +51,7 @@ public class CustomerService {
   private final SalesPersonRepository salesPeople;
   private final References references;
   private final DataScope scope;
+  private final MergePatch mergePatch;
 
   public CustomerService(
       CustomerRepository customers,
@@ -46,7 +60,8 @@ public class CustomerService {
       StateProvinceRepository stateProvinces,
       SalesPersonRepository salesPeople,
       References references,
-      DataScope scope) {
+      DataScope scope,
+      MergePatch mergePatch) {
     this.customers = customers;
     this.addresses = addresses;
     this.people = people;
@@ -54,6 +69,7 @@ public class CustomerService {
     this.salesPeople = salesPeople;
     this.references = references;
     this.scope = scope;
+    this.mergePatch = mergePatch;
   }
 
   private Customer find(String accountNumber) {
@@ -69,11 +85,10 @@ public class CustomerService {
     return CustomerResponse.of(find(accountNumber));
   }
 
-  public Page<CustomerResponse> list(PageRequest page, String territoryCode) {
+  public Page<CustomerResponse> list(PageRequest page) {
     return customers.findPage(
-        scope
-            .<Customer>visible("territory")
-            .and(Specs.equal("territory.territoryCode", territoryCode)),
+        ResourceType.CUSTOMER,
+        scope.<Customer>visible("territory").and(FILTER.parse(page.filter())),
         page,
         "accountNumber",
         Customer::getAccountNumber,
@@ -83,19 +98,19 @@ public class CustomerService {
   // ------------------------------------------------------------------ 作成
 
   @Transactional
-  public CustomerResponse create(CustomerInput in) {
+  public CustomerResponse create(String customerId, CustomerInput in) {
     BigDecimal creditLimit =
-        in.creditLimitJpy() == null
+        in.creditLimit() == null
             ? BigDecimal.ZERO
-            : Decimals.parse("creditLimitJpy", in.creditLimitJpy());
+            : Decimals.parse("creditLimit", in.creditLimit(), Currency.JPY);
     if (creditLimit.signum() != 0
         && !CurrentPrincipal.get().hasAnyRole(Roles.CREDIT, Roles.ADMIN)) {
-      throw ApiException.forbidden("Only credit.controller may set creditLimitJpy");
+      throw ApiException.forbidden("Only credit.controller may set creditLimit");
     }
     Customer.Terms terms =
         new Customer.Terms(
-            references.byKey(SalesTerritory.class, in.territoryCode(), "territoryCode"),
-            references.byKey(PriceList.class, in.priceListCode(), "priceListCode"),
+            salesTerritory(in.salesTerritory()),
+            priceList(in.priceList()),
             references.byCode(PaymentTerm.class, in.paymentTermCode(), "paymentTermCode"),
             references.byCode(Currency.class, in.currencyCode(), "currencyCode"),
             in.taxTreatment() == null
@@ -107,33 +122,33 @@ public class CustomerService {
                 : InvoiceDeliveryMethod.valueOf(in.invoiceDeliveryMethod()));
     Customer customer =
         new Customer(
-            in.accountNumber(),
+            ResourceType.newId("customerId", customerId),
             newStore(in),
-            in.parentAccountNumber() == null
-                ? null
-                : references.byKey(Customer.class, in.parentAccountNumber(), "accountNumber"),
+            references.byName(
+                Customer.class, ResourceType.CUSTOMER, in.parentCustomer(), "parentCustomer"),
             terms,
-            in.onboardedOn() == null ? BusinessCalendar.today() : in.onboardedOn());
+            in.onboardDate() == null ? BusinessCalendar.today() : in.onboardDate(),
+            !Boolean.FALSE.equals(in.active()));
     in.payerAliases().forEach(customer::addPayerAlias);
     return CustomerResponse.of(customers.saveAndFlush(customer));
   }
 
   private Store newStore(CustomerInput in) {
-    if (!Set.of("Billing", "Shipping")
+    if (!Set.of("BILLING", "SHIPPING")
         .equals(
             in.addresses().stream()
                 .flatMap(a -> a.addressTypes().stream())
                 .collect(Collectors.toSet()))) {
       throw ApiException.unprocessable(
-          "addresses", "A customer needs at least one Billing and one Shipping address");
+          "addresses", "A customer needs at least one BILLING and one SHIPPING address");
     }
     Store store =
         new Store(
-            in.name(),
-            in.nameKana(),
+            in.title(),
+            in.titleKana(),
             in.corporateNumber(),
             CustomerSegment.valueOf(in.customerSegment()),
-            salesPerson(in.salesPersonNumber()));
+            salesPerson(in.salesEmployee()));
     in.addresses().forEach(a -> addAddress(store, a));
     in.contacts().forEach(c -> addContact(store, c));
     return store;
@@ -144,21 +159,24 @@ public class CustomerService {
         addresses.save(
             new Address(
                 in.addressCode(),
-                in.addressName(),
+                in.addressee(),
                 in.postalCode(),
-                stateProvince(in.countryRegionCode(), in.stateProvinceCode()),
+                stateProvince(in.stateProvince()),
                 in.city(),
                 in.addressLine1(),
                 in.addressLine2()));
     in.addressTypes().stream()
         .distinct()
         .forEach(type ->
-            store.addAddress(address, references.byKey(AddressType.class, type, "addressTypes")));
+            store.addAddress(
+                address,
+                references.byKey(AddressType.class, EnumNames.toDatabase(type), "addressTypes")));
   }
 
   private void addContact(Store store, CustomerContact in) {
-    ContactType type = references.byKey(ContactType.class, in.contactType(), "contactType");
-    Person person = new Person(PersonType.SC, in.lastName(), in.firstName());
+    ContactType type =
+        references.byKey(ContactType.class, EnumNames.toDatabase(in.contactType()), "contactType");
+    Person person = new Person(PersonType.SC, in.familyName(), in.givenName());
     if (in.emailAddress() != null) person.addEmailAddress(in.emailAddress());
     if (in.phoneNumber() != null) {
       person.addPhone(
@@ -167,56 +185,79 @@ public class CustomerService {
     store.addContact(people.save(person), type);
   }
 
-  private StateProvince stateProvince(String countryRegionCode, String stateProvinceCode) {
+  private StateProvince stateProvince(String name) {
     return stateProvinces
-        .findByCountryRegion_CountryRegionCodeAndStateProvinceCode(
-            countryRegionCode, stateProvinceCode)
-        .orElseThrow(() ->
-            ApiException.unknownReference(
-                "state or province", countryRegionCode + "-" + stateProvinceCode));
+        .findByKey(ResourceType.STATE_PROVINCE.idOf(name, "stateProvince"))
+        .orElseThrow(() -> ApiException.unknownReference("stateProvince", name));
   }
 
-  private SalesPerson salesPerson(String employeeNumber) {
-    if (employeeNumber == null) return null;
+  private SalesTerritory salesTerritory(String name) {
+    return references.byName(
+        SalesTerritory.class, ResourceType.SALES_TERRITORY, name, "salesTerritory");
+  }
+
+  private PriceList priceList(String name) {
+    return references.byName(PriceList.class, ResourceType.PRICE_LIST, name, "priceList");
+  }
+
+  private SalesPerson salesPerson(String name) {
+    if (name == null) return null;
     return salesPeople
-        .findByEmployeeNumber(employeeNumber)
-        .orElseThrow(() -> ApiException.unknownReference("salesPersonNumber", employeeNumber));
+        .findByEmployeeNumber(ResourceType.EMPLOYEE.idOf(name, "salesEmployee"))
+        .orElseThrow(() -> ApiException.unknownReference("salesEmployee", name));
   }
 
   // ------------------------------------------------------------------ 変更
 
   @Transactional
-  public CustomerResponse update(String accountNumber, int expectedVersion, CustomerPatch patch) {
-    assertMayChange(patch);
+  public CustomerResponse update(String accountNumber, int expectedVersion, ObjectNode patch) {
     Customer customer = find(accountNumber);
     ETags.check(expectedVersion, customer, "Customer");
+    CustomerResponse current = CustomerResponse.of(customer);
+    CustomerPatch updated = mergePatch.apply(current, patch, CustomerPatch.class, "creditState");
+    assertMayChange(current, updated);
     customer.update(
         new Customer.Changes(
-            patch.name(),
-            optional(SalesTerritory.class, patch.territoryCode(), "territoryCode"),
-            salesPerson(patch.salesPersonNumber()),
-            optional(PriceList.class, patch.priceListCode(), "priceListCode"),
-            patch.paymentTermCode() == null
-                ? null
-                : references.byCode(PaymentTerm.class, patch.paymentTermCode(), "paymentTermCode"),
-            Decimals.parse("creditLimitJpy", patch.creditLimitJpy()),
-            patch.creditStatus() == null ? null : CreditStatus.valueOf(patch.creditStatus()),
-            patch.isActive()));
+            updated.title(),
+            salesTerritory(updated.salesTerritory()),
+            salesPerson(updated.salesEmployee()),
+            priceList(updated.priceList()),
+            references.byCode(PaymentTerm.class, updated.paymentTermCode(), "paymentTermCode"),
+            Decimals.required("creditLimit", updated.creditLimit(), Currency.JPY),
+            updated.active()));
     return CustomerResponse.of(customers.saveAndFlush(customer));
   }
 
-  private <T> T optional(Class<T> type, String key, String field) {
-    return key == null ? null : references.byKey(type, key, field);
-  }
-
-  private static void assertMayChange(CustomerPatch patch) {
+  private static void assertMayChange(CustomerResponse current, CustomerPatch updated) {
     CurrentPrincipal p = CurrentPrincipal.get();
-    if (patch.changesCredit() && !p.hasAnyRole(Roles.CREDIT, Roles.ADMIN)) {
-      throw ApiException.forbidden(
-          "Only credit.controller may change creditLimitJpy or creditStatus");
+    if (updated.changesCredit(current) && !p.hasAnyRole(Roles.CREDIT, Roles.ADMIN)) {
+      throw ApiException.forbidden("Only credit.controller may change creditLimit");
     }
-    if (patch.changesTerms() && !p.hasAnyRole(Roles.SALES_MANAGER, Roles.ADMIN)) {
+    if (updated.changesTerms(current) && !p.hasAnyRole(Roles.SALES_MANAGER, Roles.ADMIN)) {
       throw ApiException.forbidden("Only sales.manager may change commercial attributes");
     }
+  }
+
+  @Transactional
+  public CustomerResponse holdCredit(String accountNumber, int expectedVersion) {
+    return changeCredit(accountNumber, expectedVersion, Customer::holdCredit);
+  }
+
+  @Transactional
+  public CustomerResponse blockCredit(String accountNumber, int expectedVersion) {
+    return changeCredit(accountNumber, expectedVersion, Customer::blockCredit);
+  }
+
+  @Transactional
+  public CustomerResponse restoreCredit(String accountNumber, int expectedVersion) {
+    return changeCredit(accountNumber, expectedVersion, Customer::restoreCredit);
+  }
+
+  private CustomerResponse changeCredit(
+      String accountNumber, int expectedVersion, Consumer<Customer> transition) {
+    Customer customer = find(accountNumber);
+    ETags.check(expectedVersion, customer, "Customer");
+    transition.accept(customer);
+    return CustomerResponse.of(customers.saveAndFlush(customer));
   }
 }

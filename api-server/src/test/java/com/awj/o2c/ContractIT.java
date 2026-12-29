@@ -73,22 +73,24 @@ class ContractIT extends IntegrationTestBase {
   @Order(2)
   void recordedResponses_matchTheContract() throws Exception {
     // このクラスが最初に実行される場合にも、通信の記録を用意する
-    get(ADMIN, "/sales-territories");
+    get(ADMIN, "/salesTerritories");
     get(ADMIN, "/employees");
     get(ADMIN, "/locations");
-    get(ADMIN, "/fiscal-periods?fiscalYear=2026");
-    get(ADMIN, "/currency-rates");
+    get(ADMIN, "/fiscalPeriods?filter=fiscalYear%3D2026");
+    get(ADMIN, "/currencyRates");
     get(ADMIN, "/customers");
     get(ADMIN, "/products");
-    get(ADMIN, "/special-offers");
-    get(ADMIN, "/ship-methods");
-    get(ADMIN, "/state-provinces");
-    get(ADMIN, "/sales-orders");
+    get(ADMIN, "/specialOffers");
+    get(ADMIN, "/shipMethods");
+    get(ADMIN, "/stateProvinces");
+    get(ADMIN, "/salesOrders");
     get(ADMIN, "/shipments");
-    get(ADMIN, "/sales-returns");
+    get(ADMIN, "/salesReturns");
+    get(ADMIN, "/priceLists");
+    get(ADMIN, "/billingRuns");
     get(ADMIN, "/invoices");
     get(ADMIN, "/receipts");
-    get(ADMIN, "/receivables/open-items");
+    get(ADMIN, "/openItems");
     get(ADMIN, "/customers/DOES-NOT-EXIST");
 
     List<Template> templates = templates();

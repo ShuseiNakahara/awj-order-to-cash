@@ -4,36 +4,51 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.stream.Stream;
 
-/**
- * 10 進数の値。2 進浮動小数点数の誤差を避けるため、API では文字列で受け渡す。桁数は列の定義 (numeric)
- * に合わせる。そのため、保存する前のエンティティも、保存した後と同じ値を持つ。
- */
+/** 要求で指定された数値の検査と、列の定義 (numeric) に合わせた桁数への丸め。丸めにより、保存する前のエンティティも、保存した後と同じ値を持つ。 */
 public final class Decimals {
   private Decimals() {}
 
-  public static BigDecimal parse(String field, String value) {
+  public static BigDecimal parse(String field, Decimal value) {
+    return value == null ? null : value.toDecimal(field);
+  }
+
+  public static BigDecimal required(String field, Decimal value) {
+    return present(field, parse(field, value));
+  }
+
+  public static BigDecimal positive(String field, Decimal value) {
+    return positive(field, required(field, value));
+  }
+
+  /**
+   * 要求で指定された金額。
+   *
+   * @param currencyCode 指定できる通貨
+   */
+  public static BigDecimal parse(String field, Money value, String currencyCode) {
     if (value == null) return null;
-    try {
-      return new BigDecimal(value.trim());
-    } catch (NumberFormatException e) {
-      throw ApiException.badRequest(field + " must be a decimal string");
+    if (!currencyCode.equals(value.currencyCode())) {
+      throw ApiException.unprocessable("currency", field + " must be in " + currencyCode);
     }
+    return value.toDecimal(field);
   }
 
-  public static BigDecimal required(String field, String value) {
-    BigDecimal v = parse(field, value);
-    if (v == null) throw ApiException.badRequest(field + " is required");
-    return v;
+  public static BigDecimal required(String field, Money value, String currencyCode) {
+    return present(field, parse(field, value, currencyCode));
   }
 
-  public static BigDecimal positive(String field, String value) {
-    BigDecimal v = required(field, value);
-    if (v.signum() <= 0) throw ApiException.badRequest(field + " must be positive");
-    return v;
+  public static BigDecimal positive(String field, Money value, String currencyCode) {
+    return positive(field, required(field, value, currencyCode));
   }
 
-  public static String str(BigDecimal v) {
-    return v == null ? null : v.toPlainString();
+  private static BigDecimal present(String field, BigDecimal value) {
+    if (value == null) throw ApiException.badRequest(field + " is required");
+    return value;
+  }
+
+  private static BigDecimal positive(String field, BigDecimal value) {
+    if (value.signum() <= 0) throw ApiException.badRequest(field + " must be positive");
+    return value;
   }
 
   /** 円単位の金額。 */

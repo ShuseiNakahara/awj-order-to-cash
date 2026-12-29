@@ -34,8 +34,9 @@ public class StateProvince extends AggregateRoot {
   @JoinColumn(name = "territory_id")
   private SalesTerritory territory;
 
-  /** テリトリーの再編。 */
+  /** テリトリーの再編。現在と同じテリトリーの場合は何もしない。 */
   public void realign(SalesTerritory newTerritory) {
+    if (newTerritory.getTerritoryCode().equals(territory.getTerritoryCode())) return;
     territory = newTerritory;
     touch();
     raise(new StateProvinceRealigned(this));

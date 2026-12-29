@@ -1,14 +1,13 @@
 package com.awj.o2c.sales;
 
+import com.awj.o2c.common.PagedRepository;
 import java.time.LocalDate;
 import java.util.Optional;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
-public interface CurrencyRateRepository
-    extends JpaRepository<CurrencyRate, Long>, JpaSpecificationExecutor<CurrencyRate> {
-  Optional<CurrencyRate> findByCurrencyRateDateAndFromCurrencyAndToCurrency(
-      LocalDate currencyRateDate, Currency fromCurrency, Currency toCurrency);
+public interface CurrencyRateRepository extends PagedRepository<CurrencyRate, Long> {
+  Optional<CurrencyRate>
+      findByCurrencyRateDateAndFromCurrency_CurrencyCodeAndToCurrency_CurrencyCode(
+          LocalDate currencyRateDate, String fromCurrencyCode, String toCurrencyCode);
 
   /** 指定日以前で最新の換算レート。 */
   Optional<CurrencyRate>

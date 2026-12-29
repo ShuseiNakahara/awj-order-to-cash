@@ -1,58 +1,65 @@
 package com.awj.o2c.production;
 
 import com.awj.o2c.common.Audit;
-import com.awj.o2c.common.Decimals;
+import com.awj.o2c.common.Decimal;
+import com.awj.o2c.common.Money;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.sales.TaxCategory;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.LocalDate;
 
 public record ProductResponse(
-    String productNumber,
-    String janCode,
     String name,
-    String nameEn,
+    String janCode,
+    String displayName,
+    String displayNameEn,
     String categoryCode,
     String subcategoryCode,
-    String productModelCode,
+    Model productModel,
     String productLine,
-    @JsonProperty("class") String productClass,
+    String productClass,
     String style,
     String color,
     String size,
     String sizeUnitMeasureCode,
-    String weight,
+    Decimal weight,
     String weightUnitMeasureCode,
     String unitMeasureCode,
     TaxCategory taxCategoryCode,
-    String listPrice,
-    String standardCost,
-    LocalDate sellStartDate,
-    LocalDate sellEndDate,
+    Money listPrice,
+    Money standardCost,
+    LocalDate firstSellDate,
+    LocalDate lastSellDate,
     LocalDate discontinuedDate,
     @JsonUnwrapped Audit audit) {
 
+  public record Model(String productModelCode, String displayName, String displayNameEn) {
+    static Model of(ProductModel m) {
+      return m == null ? null : new Model(m.getProductModelCode(), m.getName(), m.getNameEn());
+    }
+  }
+
   static ProductResponse of(Product p) {
     return new ProductResponse(
-        p.getProductNumber(),
+        ResourceType.PRODUCT.nameOf(p.getProductNumber()),
         p.getJanCode(),
         p.getName(),
         p.getNameEn(),
         p.getProductSubcategory().getProductCategory().getCategoryCode(),
         p.getProductSubcategory().getSubcategoryCode(),
-        p.getProductModel() == null ? null : p.getProductModel().getProductModelCode(),
+        Model.of(p.getProductModel()),
         p.getProductLine(),
         p.getProductClass(),
         p.getStyle(),
         p.getColor(),
         p.getSize(),
         UnitMeasure.codeOf(p.getSizeUnitMeasure()),
-        Decimals.str(p.getWeight()),
+        Decimal.of(p.getWeight()),
         UnitMeasure.codeOf(p.getWeightUnitMeasure()),
         UnitMeasure.codeOf(p.getUnitMeasure()),
         p.getTaxCategory(),
-        Decimals.str(p.getListPrice()),
-        Decimals.str(p.getStandardCost()),
+        Money.yen(p.getListPrice()),
+        Money.yen(p.getStandardCost()),
         p.getSellStartDate(),
         p.getSellEndDate(),
         p.getDiscontinuedDate(),

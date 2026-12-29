@@ -2,8 +2,9 @@ package com.awj.o2c.sales;
 
 import com.awj.o2c.common.BusinessCalendar;
 import com.awj.o2c.common.DomainEvent;
+import com.awj.o2c.common.ResourceType;
+import com.awj.o2c.production.Product;
 import java.time.LocalDate;
-import java.util.List;
 
 interface SpecialOfferEvent extends DomainEvent {
   SpecialOffer specialOffer();
@@ -30,7 +31,7 @@ interface SpecialOfferEvent extends DomainEvent {
     }
   }
 
-  record SpecialOfferProductsAdded(SpecialOffer specialOffer, List<String> productNumbers)
+  record SpecialOfferProductAdded(SpecialOffer specialOffer, Product product)
       implements SpecialOfferEvent {
     @Override
     public LocalDate businessDate() {
@@ -40,7 +41,10 @@ interface SpecialOfferEvent extends DomainEvent {
     @Override
     public Object payload() {
       return DomainEvent.fields(
-          "specialOfferCode", specialOffer.getSpecialOfferCode(), "productNumbers", productNumbers);
+          "specialOffer",
+          ResourceType.SPECIAL_OFFER.nameOf(specialOffer.getSpecialOfferCode()),
+          "product",
+          ResourceType.PRODUCT.nameOf(product.getProductNumber()));
     }
   }
 }

@@ -6,7 +6,6 @@ import com.awj.o2c.common.Page;
 import com.awj.o2c.common.PageRequest;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -40,62 +39,61 @@ public class ReceivablesController {
         HttpStatus.CREATED,
         () -> {
           ReceiptResponse r = service.create(in);
-          return new Idempotency.Created<>(
-              r, "/api/v1/receipts/" + r.receiptNumber(), r.audit().rowVersion());
+          return new Idempotency.Created<>(r, r.name(), r.audit().rowVersion());
         });
   }
 
   @GetMapping("/receipts")
   @PreAuthorize("hasAuthority('SCOPE_receivables.read')")
-  public Page<ReceiptResponse> list(
-      @RequestParam(required = false) OffsetDateTime updatedSince,
-      @RequestParam(required = false) String cursor,
-      @RequestParam(required = false) Integer limit) {
-    return service.list(new PageRequest(updatedSince, cursor, limit));
+  public Page<ReceiptResponse> list(PageRequest page) {
+    return service.list(page);
   }
 
-  @GetMapping("/receipts/{receiptNumber}")
+  @GetMapping("/receipts/{receipt}")
   @PreAuthorize("hasAuthority('SCOPE_receivables.read')")
-  public ResponseEntity<ReceiptResponse> get(@PathVariable String receiptNumber) {
-    ReceiptResponse r = service.get(receiptNumber);
+  public ResponseEntity<ReceiptResponse> get(@PathVariable String receipt) {
+    ReceiptResponse r = service.get(receipt);
     return ResponseEntity.ok().eTag(ETags.of(r.audit().rowVersion())).body(r);
   }
 
-  @PostMapping("/receipts/{receiptNumber}:identify")
+  @PostMapping("/receipts/{receipt}:identify")
   @PreAuthorize("hasAuthority('SCOPE_receivables.write') and hasAnyRole('ar.clerk','o2c.admin')")
   public ResponseEntity<ReceiptResponse> identify(
-      @PathVariable String receiptNumber,
+      @PathVariable String receipt,
       @RequestHeader("If-Match") String ifMatch,
       @Valid @RequestBody IdentifyInput in) {
-    ReceiptResponse r = service.identify(receiptNumber, ETags.parseIfMatch(ifMatch), in);
+    ReceiptResponse r = service.identify(receipt, ETags.parseIfMatch(ifMatch), in);
     return ResponseEntity.ok().eTag(ETags.of(r.audit().rowVersion())).body(r);
   }
 
-  @PostMapping("/receipts/{receiptNumber}/applications")
+  @PostMapping("/receipts/{receipt}:apply")
   @PreAuthorize("hasAuthority('SCOPE_receivables.write') and hasAnyRole('ar.clerk','o2c.admin')")
   public ResponseEntity<Object> apply(
-      @PathVariable String receiptNumber,
+      @PathVariable String receipt,
       @RequestHeader("Idempotency-Key") String key,
       @Valid @RequestBody ApplyInput in) {
     return idempotency.create(
         key,
         "POST",
-        "/receipts/" + receiptNumber + "/applications",
+        "/receipts/" + receipt + ":apply",
         in,
-        HttpStatus.CREATED,
+        HttpStatus.OK,
         () -> {
-          ReceiptResponse r = service.apply(receiptNumber, in);
+          ReceiptResponse r = service.apply(receipt, in);
           return new Idempotency.Created<>(r, null, r.audit().rowVersion());
         });
   }
 
-  @GetMapping("/receivables/open-items")
+  @GetMapping("/openItems")
   @PreAuthorize("hasAuthority('SCOPE_receivables.read')")
-  public Page<OpenItem> openItems(
-      @RequestParam(required = false) String accountNumber,
-      @RequestParam(required = false) LocalDate asOf,
-      @RequestParam(required = false) String cursor,
-      @RequestParam(required = false) Integer limit) {
-    return service.openItems(accountNumber, asOf, cursor, limit);
+  public Page<OpenItem> openItems(PageRequest page) {
+    return service.openItems(page);
+  }
+
+  @GetMapping("/openItems/{openItem}")
+  @PreAuthorize("hasAuthority('SCOPE_receivables.read')")
+  public OpenItem openItem(
+      @PathVariable String openItem, @RequestParam(required = false) LocalDate asOf) {
+    return service.openItem(openItem, asOf);
   }
 }

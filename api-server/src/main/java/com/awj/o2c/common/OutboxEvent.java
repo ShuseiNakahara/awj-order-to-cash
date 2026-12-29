@@ -11,7 +11,7 @@ import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/** Debezium が Kafka に送るイベント。event_version には、データベースの既定値を使用する。 */
+/** Debezium が Kafka に送るイベント。 */
 @Entity
 @SuppressWarnings("unused") // 追加だけを行うため、値を読むのは Hibernate だけである
 @Immutable
@@ -21,6 +21,10 @@ public class OutboxEvent {
   private String aggregateType;
   private String aggregateId;
   private String eventType;
+
+  /** payload のスキーマの版。項目の名前か意味を変えるときに上げる。 */
+  private int eventVersion = 2;
+
   private Instant occurredAt;
   private LocalDate businessDate;
   private String principal;

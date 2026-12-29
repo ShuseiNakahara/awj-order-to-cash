@@ -4,7 +4,8 @@ import com.awj.o2c.common.BusinessCalendar;
 import com.awj.o2c.common.DomainEvent;
 import java.time.LocalDate;
 
-public record FiscalPeriodClosed(int fiscalYear, int fiscalPeriod) implements DomainEvent {
+/** 月次締め。内容は会計期間の表現と同じである。 */
+public record FiscalPeriodClosed(FiscalPeriod period) implements DomainEvent {
   @Override
   public String aggregateType() {
     return "FiscalPeriod";
@@ -12,7 +13,7 @@ public record FiscalPeriodClosed(int fiscalYear, int fiscalPeriod) implements Do
 
   @Override
   public String aggregateId() {
-    return fiscalYear + "-" + fiscalPeriod;
+    return period.getFiscalYear() + "-" + period.getFiscalPeriod();
   }
 
   @Override
@@ -22,6 +23,6 @@ public record FiscalPeriodClosed(int fiscalYear, int fiscalPeriod) implements Do
 
   @Override
   public Object payload() {
-    return DomainEvent.fields("fiscalYear", fiscalYear, "fiscalPeriod", fiscalPeriod);
+    return FiscalPeriodResponse.of(period);
   }
 }

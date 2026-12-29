@@ -1,10 +1,11 @@
 package com.awj.o2c.sales;
 
-import com.awj.o2c.common.ApiException;
+import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
 import com.awj.o2c.common.References;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.production.Product;
-import java.util.List;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,31 +20,42 @@ public class SpecialOfferService {
     this.references = references;
   }
 
-  private List<Product> products(List<String> productNumbers) {
-    return productNumbers.stream()
-        .map(number -> references.byKey(Product.class, number, "productNumber"))
-        .toList();
+  private Product product(String name) {
+    return references.byName(Product.class, ResourceType.PRODUCT, name, "product");
   }
 
-  public List<SpecialOfferResponse> list() {
-    return specialOffers.findAll(Sort.by("startDate", "specialOfferCode")).stream()
-        .map(SpecialOfferResponse::of)
-        .toList();
+  public Page<SpecialOfferResponse> list(PageRequest page) {
+    return specialOffers.findPageByKey(
+        ResourceType.SPECIAL_OFFER,
+        Specification.unrestricted(),
+        page,
+        "specialOfferCode",
+        SpecialOffer::getSpecialOfferCode,
+        SpecialOfferResponse::of);
+  }
+
+  public SpecialOfferResponse get(String specialOfferCode) {
+    return SpecialOfferResponse.of(find(specialOfferCode));
+  }
+
+  private SpecialOffer find(String specialOfferCode) {
+    return references.resource(SpecialOffer.class, specialOfferCode, "Special offer");
   }
 
   @Transactional
-  public SpecialOfferResponse create(SpecialOfferInput in) {
-    SpecialOffer created = new SpecialOffer(in, products(in.productNumbers()));
+  public SpecialOfferResponse create(String specialOfferId, SpecialOfferInput in) {
+    SpecialOffer created =
+        new SpecialOffer(
+            ResourceType.newId("specialOfferId", specialOfferId),
+            in,
+            in.products().stream().map(this::product).toList());
     return SpecialOfferResponse.of(specialOffers.saveAndFlush(created));
   }
 
   @Transactional
-  public SpecialOfferResponse addProducts(String code, List<String> productNumbers) {
-    SpecialOffer specialOffer =
-        specialOffers
-            .findBySpecialOfferCode(code)
-            .orElseThrow(() -> ApiException.notFound("Special offer", code));
-    specialOffer.addProducts(products(productNumbers));
+  public SpecialOfferResponse addProduct(String specialOfferCode, String product) {
+    SpecialOffer specialOffer = find(specialOfferCode);
+    specialOffer.addProduct(product(product));
     return SpecialOfferResponse.of(specialOffers.saveAndFlush(specialOffer));
   }
 }

@@ -5,6 +5,7 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -254,7 +255,12 @@ public abstract class IntegrationTestBase {
     }
 
     public String text(String field) {
-      return body.get(field).asString();
+      return IntegrationTestBase.text(body.get(field));
+    }
+
+    /** 応答のリソース名の ID。 */
+    public String id() {
+      return text("name").substring(text("name").lastIndexOf('/') + 1);
     }
   }
 
@@ -308,17 +314,50 @@ public abstract class IntegrationTestBase {
             "addressCode",
             accountNumber + "-HQ",
             "addressTypes",
-            List.of("Billing", "Shipping"),
-            "addressName",
+            List.of("BILLING", "SHIPPING"),
+            "addressee",
             "本店",
-            "countryRegionCode",
-            "JP",
-            "stateProvinceCode",
-            stateProvinceCode,
+            "stateProvince",
+            "stateProvinces/JP-" + stateProvinceCode,
             "city",
             "架空市",
             "addressLine1",
             "架空町1-1"));
+  }
+
+  protected static Map<String, Object> money(String currencyCode, String amount) {
+    BigDecimal value = new BigDecimal(amount);
+    return map(
+        "currencyCode",
+        currencyCode,
+        "units",
+        value.toBigInteger().toString(),
+        "nanos",
+        value.remainder(BigDecimal.ONE).movePointRight(9).intValueExact());
+  }
+
+  protected static Map<String, Object> yen(String amount) {
+    return money("JPY", amount);
+  }
+
+  protected static Map<String, Object> decimal(String value) {
+    return map("value", value);
+  }
+
+  /** 値の文字列。Money と Decimal は、末尾の 0 を除いた数値にする。 */
+  protected static String text(JsonNode node) {
+    if (node.has("units")) {
+      return plain(
+          new BigDecimal(node.get("units").asString())
+              .add(BigDecimal.valueOf(node.get("nanos").asLong(), 9)));
+    }
+    return node.has("value")
+        ? plain(new BigDecimal(node.get("value").asString()))
+        : node.asString();
+  }
+
+  private static String plain(BigDecimal value) {
+    return value.signum() == 0 ? "0" : value.stripTrailingZeros().toPlainString();
   }
 
   protected static Map<String, Object> map(Object... kv) {

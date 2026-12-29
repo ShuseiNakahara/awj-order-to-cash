@@ -7,7 +7,7 @@
 与信部門のクライアントが保留中の受注を解除する場合を例とします。
 
 ```text
-POST /api/v1/sales-orders/SO-202612-000123:release-credit-hold
+POST /api/v1/salesOrders/SO-202612-000123:releaseCreditHold
 Authorization: Bearer <sim-credit-desk のトークン>
 If-Match: "3"
 ```

@@ -41,9 +41,9 @@ def test_every_product_payload_uses_adventureworks_codes() -> None:
         for p in catalog.expand(f)
     ]
     assert {p["productLine"] for p in products} == {"R", "M", "T", "S", None}
-    assert {p["class"] for p in products} == {"H", "M", "L", None}
+    assert {p["productClass"] for p in products} == {"H", "M", "L", None}
     assert {p["style"] for p in products} == {"W", "M", "U", None}
-    assert len({p["productNumber"] for p in products}) == len(products)
+    assert len({p["_sku"] for p in products}) == len(products)
 
 
 def test_payer_stem_ignores_legal_form() -> None:

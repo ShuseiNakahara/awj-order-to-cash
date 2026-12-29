@@ -1,7 +1,8 @@
 package com.awj.o2c.billing;
 
-import com.awj.o2c.common.Decimals;
 import com.awj.o2c.common.DomainEvent;
+import com.awj.o2c.common.Money;
+import com.awj.o2c.common.ResourceType;
 import java.time.LocalDate;
 
 interface InvoiceEvent extends DomainEvent {
@@ -26,20 +27,18 @@ interface InvoiceEvent extends DomainEvent {
   default Object payload() {
     Invoice i = invoice();
     return DomainEvent.fields(
-        "invoiceNumber",
-        i.getInvoiceNumber(),
+        "invoice",
+        ResourceType.INVOICE.nameOf(i.getInvoiceNumber()),
         "invoiceType",
         i.getInvoiceType(),
-        "accountNumber",
-        i.getCustomer().getAccountNumber(),
+        "customer",
+        ResourceType.CUSTOMER.nameOf(i.getCustomer().getAccountNumber()),
         "invoiceDate",
         i.getInvoiceDate(),
         "dueDate",
         i.getDueDate(),
-        "currencyCode",
-        i.getCurrency().getCurrencyCode(),
         "totalDue",
-        Decimals.str(i.getTotals().totalDue()));
+        Money.of(i.getTotals().totalDue(), i.getCurrency().getCurrencyCode()));
   }
 
   record InvoiceIssued(Invoice invoice) implements InvoiceEvent {}

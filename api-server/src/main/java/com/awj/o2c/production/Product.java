@@ -4,6 +4,8 @@ import com.awj.o2c.common.AggregateRoot;
 import com.awj.o2c.common.ApiException;
 import com.awj.o2c.common.Decimals;
 import com.awj.o2c.common.EffectivePeriod;
+import com.awj.o2c.common.Money;
+import com.awj.o2c.sales.Currency;
 import com.awj.o2c.sales.SpecialOffer;
 import com.awj.o2c.sales.SpecialOfferProduct;
 import com.awj.o2c.sales.TaxCategory;
@@ -107,15 +109,16 @@ public class Product extends AggregateRoot {
    * @param noDiscount 特売を適用しない受注明細が参照する特売。すべての商品が属する
    */
   public Product(
+      String productNumber,
       ProductInput in,
       ProductSubcategory subcategory,
       ProductModel model,
       SpecialOffer noDiscount,
       Function<String, UnitMeasure> units) {
-    productNumber = in.productNumber();
+    this.productNumber = productNumber;
     janCode = in.janCode();
-    name = in.name();
-    nameEn = in.nameEn();
+    name = in.displayName();
+    nameEn = in.displayNameEn();
     productSubcategory = subcategory;
     productModel = model;
     productLine = in.productLine();
@@ -128,25 +131,38 @@ public class Product extends AggregateRoot {
     weightUnitMeasure = units.apply(in.weightUnitMeasureCode());
     unitMeasure = units.apply(in.unitMeasureCode());
     taxCategory = TaxCategory.valueOf(in.taxCategoryCode());
-    sellStartDate = in.sellStartDate();
-    changeStandardCost(Decimals.required("standardCost", in.standardCost()), sellStartDate);
-    changeListPrice(Decimals.required("listPrice", in.listPrice()), sellStartDate);
+    sellStartDate = in.firstSellDate();
+    sellEndDate = in.lastSellDate();
+    discontinuedDate = in.discontinuedDate();
+    changeStandardCost(
+        Decimals.required("standardCost", in.standardCost(), Currency.JPY), sellStartDate);
+    changeListPrice(Decimals.required("listPrice", in.listPrice(), Currency.JPY), sellStartDate);
     specialOffers.add(new SpecialOfferProduct(noDiscount, this));
     raise(new ProductEvent.ProductCreated(this));
   }
 
-  /** 指定された項目だけを変更する。 */
   public void update(ProductPatch patch) {
-    BigDecimal cost = Decimals.parse("standardCost", patch.standardCost());
-    BigDecimal price = Decimals.parse("listPrice", patch.listPrice());
-    if ((cost != null || price != null) && patch.effectiveDate() == null) {
-      throw ApiException.badRequest("effectiveDate is required with standardCost or listPrice");
+    name = patch.displayName();
+    sellEndDate = patch.lastSellDate();
+    discontinuedDate = patch.discontinuedDate();
+    touch();
+    raise(new ProductEvent.ProductUpdated(this));
+  }
+
+  /**
+   * 定価と標準原価を改定し、履歴に記録する。
+   *
+   * @param newListPrice 変更しない場合は null
+   * @param newStandardCost 変更しない場合は null
+   */
+  public void revisePrice(LocalDate effectiveDate, Money newListPrice, Money newStandardCost) {
+    BigDecimal price = Decimals.parse("listPrice", newListPrice, Currency.JPY);
+    BigDecimal cost = Decimals.parse("standardCost", newStandardCost, Currency.JPY);
+    if (price == null && cost == null) {
+      throw ApiException.badRequest("listPrice or standardCost is required");
     }
-    if (patch.name() != null) name = patch.name();
-    if (patch.sellEndDate() != null) sellEndDate = patch.sellEndDate();
-    if (patch.discontinuedDate() != null) discontinuedDate = patch.discontinuedDate();
-    if (cost != null) changeStandardCost(cost, patch.effectiveDate());
-    if (price != null) changeListPrice(price, patch.effectiveDate());
+    if (cost != null) changeStandardCost(cost, effectiveDate);
+    if (price != null) changeListPrice(price, effectiveDate);
     touch();
     raise(new ProductEvent.ProductUpdated(this));
   }

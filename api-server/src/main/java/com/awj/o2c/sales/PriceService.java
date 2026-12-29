@@ -7,6 +7,7 @@ import com.awj.o2c.common.EffectivePeriod;
 import com.awj.o2c.common.Page;
 import com.awj.o2c.common.PageRequest;
 import com.awj.o2c.common.References;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.common.Specs;
 import com.awj.o2c.production.Product;
 import com.awj.o2c.production.ProductRepository;
@@ -16,8 +17,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import org.springframework.data.domain.ScrollPosition;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,65 +40,87 @@ public class PriceService {
     this.references = references;
   }
 
-  private PriceList priceList(String code) {
-    return references.byKey(PriceList.class, code, "priceListCode");
+  private PriceList find(String priceListCode) {
+    return references.resource(PriceList.class, priceListCode, "Price list");
   }
 
-  /** 指定日に有効な価格を、商品番号の順に返す。 */
-  public Page<PriceResponse> list(
-      String priceListCode, LocalDate asOf, String cursor, Integer limitParam) {
-    PriceList priceList = priceList(priceListCode);
-    int limit = PageRequest.limit(limitParam);
-    LocalDate date = asOf == null ? BusinessCalendar.today() : asOf;
+  public Page<PriceListResponse> priceLists(PageRequest page) {
+    return priceLists.findPageByKey(
+        ResourceType.PRICE_LIST,
+        Specification.unrestricted(),
+        page,
+        "priceListCode",
+        PriceList::getPriceListCode,
+        PriceListResponse::of);
+  }
+
+  public PriceListResponse priceList(String priceListCode) {
+    return PriceListResponse.of(find(priceListCode));
+  }
+
+  /** asOf の日付に有効な価格を、商品番号の順に返す。 */
+  public Page<PriceResponse> list(String priceListCode, PageRequest page) {
+    LocalDate date = page.asOf() == null ? BusinessCalendar.today() : page.asOf();
     Specification<PriceListItem> effective =
-        Specs.<PriceListItem>equal("priceList", priceList)
+        Specs.<PriceListItem>equal("priceList", find(priceListCode))
             .and(Specs.atMost("startDate", date))
             .and(
                 Specs.<PriceListItem, LocalDate>atLeast("endDate", date)
-                    .or(Specs.isNull("endDate")))
-            .and(Specs.after("product.productNumber", cursor));
-    return Page.byKey(
-        prices.findBy(
-            effective,
-            q ->
-                q.sortBy(Sort.by("product.productNumber"))
-                    .limit(limit)
-                    .scroll(ScrollPosition.offset())),
-        PriceResponse::of,
-        i -> i.getProduct().getProductNumber());
+                    .or(Specs.isNull("endDate")));
+    return prices.findPageByKey(
+        ResourceType.PRICE,
+        effective,
+        page,
+        "product.productNumber",
+        i -> i.getProduct().getProductNumber(),
+        PriceResponse::of);
+  }
+
+  public PriceResponse get(String priceListCode, String productNumber, LocalDate asOf) {
+    PriceList priceList = find(priceListCode);
+    Product product = references.resource(Product.class, productNumber, "Price");
+    return prices
+        .findEffective(priceList, product, asOf == null ? BusinessCalendar.today() : asOf)
+        .map(PriceResponse::of)
+        .orElseThrow(() -> ApiException.notFound("Price", productNumber));
   }
 
   /** 開始日から新しい価格を適用し、直前の期間をその前日で終了する。 */
   @Transactional
   public List<PriceResponse> revise(String priceListCode, PriceRevisionInput in) {
-    PriceList priceList = priceList(priceListCode);
+    PriceList priceList = find(priceListCode);
+    String currencyCode = priceList.getCurrency().getCurrencyCode();
     Map<String, Product> byNumber =
         products
             .findByProductNumberIn(
-                in.items().stream().map(PriceRevisionInput.Item::productNumber).distinct().toList())
+                in.prices().stream().map(PriceService::productNumber).distinct().toList())
             .stream()
             .collect(Collectors.toMap(Product::getProductNumber, Function.identity()));
     Map<Product, PriceListItem> latest =
         prices.findLatest(priceList, byNumber.values()).stream()
             .collect(Collectors.toMap(PriceListItem::getProduct, Function.identity()));
     Map<String, PriceListItem> revised = new TreeMap<>();
-    for (PriceRevisionInput.Item item : in.items()) {
-      Product product = byNumber.get(item.productNumber());
-      if (product == null)
-        throw ApiException.unknownReference("productNumber", item.productNumber());
+    for (PriceRevisionInput.Price item : in.prices()) {
+      String productNumber = productNumber(item);
+      Product product = byNumber.get(productNumber);
+      if (product == null) throw ApiException.unknownReference("product", item.product());
       PriceListItem price =
           EffectivePeriod.succeed(
               latest.get(product),
-              in.startDate(),
-              Decimals.price(Decimals.required("unitPrice", item.unitPrice())),
-              "price already exists for " + item.productNumber(),
-              () -> new PriceListItem(priceList, product, in.startDate()));
+              in.firstDate(),
+              Decimals.price(Decimals.required("unitPrice", item.unitPrice(), currencyCode)),
+              "price already exists for " + productNumber,
+              () -> new PriceListItem(priceList, product, in.firstDate()));
       latest.put(product, price);
-      revised.put(item.productNumber(), price);
+      revised.put(productNumber, price);
     }
     prices.saveAll(revised.values());
-    priceList.revised(in.startDate(), List.copyOf(revised.values()));
+    priceList.revised(in.firstDate(), List.copyOf(revised.values()));
     priceLists.saveAndFlush(priceList);
     return revised.values().stream().map(PriceResponse::of).toList();
+  }
+
+  private static String productNumber(PriceRevisionInput.Price price) {
+    return ResourceType.PRODUCT.idOf(price.product(), "product");
   }
 }

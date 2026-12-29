@@ -1,5 +1,5 @@
 package com.awj.o2c.sales;
 
-import org.springframework.data.jpa.repository.JpaRepository;
+import com.awj.o2c.common.PagedRepository;
 
-public interface PriceListRepository extends JpaRepository<PriceList, Long> {}
+public interface PriceListRepository extends PagedRepository<PriceList, Long> {}

@@ -1,6 +1,7 @@
 package com.awj.o2c.sales;
 
 import com.awj.o2c.common.AggregateRoot;
+import com.awj.o2c.common.ApiException;
 import com.awj.o2c.common.Decimals;
 import com.awj.o2c.production.Product;
 import jakarta.persistence.CascadeType;
@@ -15,7 +16,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import org.hibernate.annotations.NaturalId;
@@ -52,31 +53,33 @@ public class SpecialOffer extends AggregateRoot {
 
   protected SpecialOffer() {}
 
-  public SpecialOffer(SpecialOfferInput in, List<Product> products) {
-    specialOfferCode = in.specialOfferCode();
+  public SpecialOffer(String specialOfferCode, SpecialOfferInput in, Collection<Product> products) {
+    this.specialOfferCode = specialOfferCode;
     description = in.description();
-    discountPct = Decimals.price(Decimals.required("discountPct", in.discountPct()));
-    type = in.type();
+    discountPct = Decimals.price(Decimals.required("discountRate", in.discountRate()));
+    type = in.offerType();
     category = in.category();
-    startDate = in.startDate();
-    endDate = in.endDate();
-    minQty = in.minQty() == null ? 0 : in.minQty();
-    maxQty = in.maxQty();
-    add(products);
+    startDate = in.firstDate();
+    endDate = in.lastDate();
+    minQty = in.minQuantity() == null ? 0 : in.minQuantity();
+    maxQty = in.maxQuantity();
+    for (Product p : Set.copyOf(products)) this.products.add(new SpecialOfferProduct(this, p));
     raise(new SpecialOfferEvent.SpecialOfferCreated(this));
   }
 
-  /** 対象の商品を追加する。登録済みの商品は無視する。 */
-  public void addProducts(List<Product> added) {
-    add(added);
-    raise(
-        new SpecialOfferEvent.SpecialOfferProductsAdded(
-            this, added.stream().map(Product::getProductNumber).toList()));
-  }
-
-  private void add(List<Product> added) {
-    Set<Product> existing = new HashSet<>(getProducts());
-    for (Product p : added) if (existing.add(p)) products.add(new SpecialOfferProduct(this, p));
+  /** 対象の商品を追加する。 */
+  public void addProduct(Product product) {
+    if (getProducts().contains(product)) {
+      throw ApiException.conflict(
+          "duplicate",
+          "Product '"
+              + product.getProductNumber()
+              + "' is already in special offer '"
+              + specialOfferCode
+              + "'");
+    }
+    products.add(new SpecialOfferProduct(this, product));
+    raise(new SpecialOfferEvent.SpecialOfferProductAdded(this, product));
   }
 
   public Long getId() {

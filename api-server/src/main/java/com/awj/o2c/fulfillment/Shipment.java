@@ -121,7 +121,7 @@ public class Shipment extends AggregateRoot {
       ShipMethod shipMethod,
       String trackingNumber) {
     if (pickedAt.isAfter(shippedAt))
-      throw ApiException.unprocessable("dates", "pickedAt is after shippedAt");
+      throw ApiException.unprocessable("dates", "pickTime is after shipTime");
     status = ShipmentStatus.SHIPPED;
     this.shipDate = shipDate;
     this.postingDate = postingDate;
@@ -148,7 +148,7 @@ public class Shipment extends AggregateRoot {
   public void deliver(Instant at) {
     if (status != ShipmentStatus.SHIPPED) throw ApiException.invalidState("Shipment is " + status);
     if (at.isBefore(shippedAt))
-      throw ApiException.unprocessable("dates", "deliveredAt is before shippedAt");
+      throw ApiException.unprocessable("dates", "deliverTime is before shipTime");
     status = ShipmentStatus.DELIVERED;
     deliveredAt = at;
     raise(new ShipmentEvent.ShipmentDelivered(this));
