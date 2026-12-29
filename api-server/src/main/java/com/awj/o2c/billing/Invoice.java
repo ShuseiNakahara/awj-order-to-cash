@@ -12,7 +12,6 @@ import com.awj.o2c.receivables.ReceiptApplication;
 import com.awj.o2c.sales.Currency;
 import com.awj.o2c.sales.Customer;
 import com.awj.o2c.sales.DocumentTotals;
-import com.awj.o2c.sales.SalesOrder;
 import com.awj.o2c.sales.TaxCategory;
 import com.awj.o2c.sales.TaxTable;
 import com.awj.o2c.sales.TransactionCurrency;
@@ -40,16 +39,13 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.hibernate.annotations.NaturalId;
 
 /**
- * 請求書と赤伝。赤伝の金額は負の値である。税率は出荷日で決まり、返品には元の出荷日の税率を適用する。 消費税は適格請求書の規則に従い、明細ごとではなく、1 枚につき税率ごとに 1
+ * 請求書と赤伝。赤伝の金額は負の値である。税率は出荷日で決まり、返品には元の出荷日の税率を適用する。消費税は適格請求書の規則に従い、明細ごとではなく、1 枚につき税率ごとに 1
  * 回だけ端数を切り捨てる。
  */
 @Entity
@@ -236,14 +232,6 @@ public class Invoice extends AggregateRoot {
             .flatMap(l -> l.getShipmentDetail().getInvoice().stream())
             .max(Comparator.comparing(Invoice::getId))
             .orElse(null);
-  }
-
-  /** 請求した商品の受注。 */
-  Set<SalesOrder> getSalesOrders() {
-    return lines.stream()
-        .filter(l -> l.getShipmentDetail() != null)
-        .map(l -> l.getShipmentDetail().getShipment().getSalesOrder())
-        .collect(Collectors.toCollection(LinkedHashSet::new));
   }
 
   /** 新しい消込を、保存する前から関連に含める。 */

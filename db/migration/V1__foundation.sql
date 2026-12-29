@@ -40,7 +40,8 @@ COMMENT ON SCHEMA ar IS '売掛金: 入金と消込。';
 COMMENT ON SCHEMA integration IS 'イベント配信用の outbox と、API の冪等キー。';
 
 -- -----------------------------------------------------------------------------
--- 監査列 (更新されるすべての業務テーブルに付ける。AdventureWorks にあるのは ModifiedDate だけである):
+-- 監査列 (AdventureWorks にあるのは ModifiedDate だけである)。person.business_entity を継承するテーブルと、
+-- 親の行に従属する値のテーブルには付けず、継承元または親の行だけに付ける:
 --   created_at  timestamptz  追加の処理時刻 (UTC)
 --   created_by  text         実行者 (OIDC のユーザー名またはサービスのクライアント ID)
 --   updated_at  timestamptz  最後の更新の処理時刻 -> 増分抽出のウォーターマーク

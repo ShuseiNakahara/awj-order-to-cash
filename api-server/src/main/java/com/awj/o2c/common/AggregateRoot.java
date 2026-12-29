@@ -8,7 +8,7 @@ import org.springframework.data.domain.AfterDomainEventPublication;
 import org.springframework.data.domain.DomainEvents;
 
 /**
- * 集約ルート。登録したドメインイベントは、リポジトリの save の後に Spring Data が発行し、{@link Outbox} が保存する。 events と clearEvents
+ * 集約ルート。登録したドメインイベントは、リポジトリの save の後に Spring Data が発行し、{@link Outbox} が保存する。events と clearEvents
  * は、遅延読み込みのプロキシが上書きできるように protected にする。パッケージプライベートにすると、プロキシの save でイベントが失われる。
  */
 @MappedSuperclass

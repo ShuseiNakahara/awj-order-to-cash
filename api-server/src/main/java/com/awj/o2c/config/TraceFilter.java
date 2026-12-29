@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * W3C の traceparent ヘッダーからトレース ID を取得し、ない場合は生成する。 トレース ID は、ログと outbox イベントのために MDC の "traceId"
+ * W3C の traceparent ヘッダーからトレース ID を取得し、ない場合は生成する。トレース ID は、ログと outbox イベントのために MDC の "traceId"
  * に設定し、X-Trace-Id で返す。
  */
 @Component

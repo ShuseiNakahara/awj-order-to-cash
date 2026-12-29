@@ -34,7 +34,7 @@ public class JpaConfig {
   }
 
   /**
-   * save を persist だけで実装する。標準の実装は、保存済みのエンティティを merge し、新しい明細を複製する。 このアプリケーションは、切り離したエンティティを保存しない。
+   * save を persist だけで実装する。標準の実装は、保存済みのエンティティを merge し、新しい明細を複製する。このアプリケーションは、切り離したエンティティを保存しない。
    */
   static class PersistingRepository<T, ID> extends SimpleJpaRepository<T, ID> {
     private final EntityManager em;

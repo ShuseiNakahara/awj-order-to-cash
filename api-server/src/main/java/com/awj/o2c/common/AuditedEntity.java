@@ -12,8 +12,8 @@ import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
- * 監査列と楽観ロックの版数を持つエンティティ。値は、エンティティを INSERT または UPDATE するときに Hibernate と Spring Data が設定する。 版数は HTTP
- * の ETag として公開する。
+ * 監査列と楽観ロックの版数を持つエンティティ。値は、エンティティを INSERT または UPDATE するときに Hibernate と Spring Data が設定する。版数は HTTP の
+ * ETag として公開する。
  */
 @MappedSuperclass
 @EntityListeners(AuditingEntityListener.class)

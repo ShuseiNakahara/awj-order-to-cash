@@ -8,8 +8,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Component;
 
 /**
- * 行単位のデータ参照範囲。営業系のロールが {@code sales.rep} だけの利用者は、担当テリトリーの得意先とその伝票だけを参照できる。 担当テリトリーは、login_id がトークンの
- * subject と一致する営業担当者の、現在のテリトリーである。 有効なスコープを持つその他の利用者は、すべての行を参照できる。対応する従業員がいない sales.rep
+ * 行単位のデータ参照範囲。営業系のロールが {@code sales.rep} だけの利用者は、担当テリトリーの得意先とその伝票だけを参照できる。担当テリトリーは、login_id がトークンの
+ * subject と一致する営業担当者の、現在のテリトリーである。有効なスコープを持つその他の利用者は、すべての行を参照できる。対応する従業員がいない sales.rep
  * は、どの行も参照できない。
  */
 @Component

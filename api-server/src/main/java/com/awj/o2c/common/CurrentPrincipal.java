@@ -9,7 +9,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 /**
- * 認証された呼び出し元。{@code name} は created_by / updated_by と outbox イベントに記録する値である。 IdP のユーザー名 (レルム内で不変)
+ * 認証された呼び出し元。{@code name} は created_by / updated_by と outbox イベントに記録する値である。IdP のユーザー名 (レルム内で不変)
  * を使用し、ない場合は subject を使用する。
  */
 public record CurrentPrincipal(String name, String subject, Set<String> roles) {

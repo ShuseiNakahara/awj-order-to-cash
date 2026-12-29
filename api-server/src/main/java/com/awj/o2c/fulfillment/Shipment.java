@@ -178,10 +178,6 @@ public class Shipment extends AggregateRoot {
     return status == ShipmentStatus.SHIPPED || status == ShipmentStatus.DELIVERED;
   }
 
-  public boolean isInvoiced() {
-    return lines.stream().allMatch(l -> l.getInvoice().isPresent());
-  }
-
   /** 請求書の番号。まだ請求していない場合は null を返す。 */
   public String getInvoiceNumber() {
     return lines.stream()

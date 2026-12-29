@@ -36,8 +36,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 実際の PostgreSQL、HTTP 通信、RS256 で署名した JWT を使用するテストの基底クラス。 データベースは新しく作成し、本番用の Flyway
- * スクリプトを適用して、最小権限のロール o2c_app で接続する。 JWT は本番用のセキュリティ設定で検証する (Keycloak と異なるのは、鍵の取得元だけである)。
+ * 実際の PostgreSQL、HTTP 通信、RS256 で署名した JWT を使用するテストの基底クラス。データベースは新しく作成し、本番用の Flyway
+ * スクリプトを適用して、最小権限のロール o2c_app で接続する。JWT は本番用のセキュリティ設定で検証する (Keycloak と異なるのは、鍵の取得元だけである)。
  *
  * <p>O2C_TEST_PG が必要である (既定値は jdbc:postgresql://localhost:54329/postgres?user=postgres)。
  */

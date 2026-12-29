@@ -24,7 +24,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 /**
- * ステートレスな OAuth2 リソースサーバー。 発行者、audience (o2c-api)、有効期限は、application.yml の設定に基づいて Spring Security
+ * ステートレスな OAuth2 リソースサーバー。発行者、audience (o2c-api)、有効期限は、application.yml の設定に基づいて Spring Security
  * が検証する。
  *
  * <p>権限は次の 2 種類であり、エンドポイントは両方を要求する (コントローラーの @PreAuthorize を参照)。

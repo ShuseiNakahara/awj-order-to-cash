@@ -5,7 +5,7 @@ import java.math.RoundingMode;
 import java.util.stream.Stream;
 
 /**
- * 10 進数の値。2 進浮動小数点数の誤差を避けるため、API では文字列で受け渡す。 桁数は列の定義 (numeric)
+ * 10 進数の値。2 進浮動小数点数の誤差を避けるため、API では文字列で受け渡す。桁数は列の定義 (numeric)
  * に合わせる。そのため、保存する前のエンティティも、保存した後と同じ値を持つ。
  */
 public final class Decimals {

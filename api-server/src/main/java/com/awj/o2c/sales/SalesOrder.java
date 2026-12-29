@@ -230,12 +230,9 @@ public class SalesOrder extends AggregateRoot {
     if (status != next) become(next);
   }
 
-  /** すべて出荷し、すべての出荷明細を請求した受注を完了する。 */
-  public void closeIfInvoiced() {
-    if (status == SalesOrderStatus.SHIPPED
-        && shipments.stream().filter(Shipment::isShipped).allMatch(Shipment::isInvoiced)) {
-      become(SalesOrderStatus.CLOSED);
-    }
+  /** すべての出荷明細を請求した受注を完了する。 */
+  public void close() {
+    become(SalesOrderStatus.CLOSED);
   }
 
   public Optional<SalesOrderDetail> findLine(int lineNumber) {

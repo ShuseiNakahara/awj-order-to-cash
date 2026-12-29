@@ -15,6 +15,7 @@ import com.awj.o2c.fulfillment.ShipmentDetailRepository;
 import com.awj.o2c.sales.CurrencyRateService;
 import com.awj.o2c.sales.Customer;
 import com.awj.o2c.sales.SalesOrder;
+import com.awj.o2c.sales.SalesOrderRepository;
 import com.awj.o2c.sales.SalesTaxRateRepository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class InvoiceService {
   private final InvoiceRepository invoices;
+  private final SalesOrderRepository orders;
   private final ShipmentDetailRepository shipmentDetails;
   private final SalesReturnRepository salesReturns;
   private final SalesTaxRateRepository taxRates;
@@ -36,6 +38,7 @@ public class InvoiceService {
 
   public InvoiceService(
       InvoiceRepository invoices,
+      SalesOrderRepository orders,
       ShipmentDetailRepository shipmentDetails,
       SalesReturnRepository salesReturns,
       SalesTaxRateRepository taxRates,
@@ -43,6 +46,7 @@ public class InvoiceService {
       CurrencyRateService currencyRates,
       DataScope scope) {
     this.invoices = invoices;
+    this.orders = orders;
     this.shipmentDetails = shipmentDetails;
     this.salesReturns = salesReturns;
     this.taxRates = taxRates;
@@ -150,6 +154,6 @@ public class InvoiceService {
 
   private void save(Invoice invoice) {
     invoices.save(invoice);
-    invoice.getSalesOrders().forEach(SalesOrder::closeIfInvoiced);
+    orders.findFullyInvoicedBy(invoice).forEach(SalesOrder::close);
   }
 }

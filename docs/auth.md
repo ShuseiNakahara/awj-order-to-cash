@@ -112,8 +112,8 @@ API は起動時に OpenAPI 契約の `security` を読み込み、スコープ�
 
 ## 監査証跡
 
-- API はトランザクションの開始時に、利用者名を設定変数 `app.principal` に格納する。利用者名はトークンの `preferred_username` (存在しない場合は `sub`) とする
-- トリガーが `app.principal` の値を `created_by`、`updated_by`、状態履歴の `changed_by` に記録する。値が未設定の場合は DB の接続ユーザー名を記録するため、SQL による直接操作を識別できる
+- API は、利用者名を `created_by`、`updated_by`、状態履歴の `changed_by` に記録する。利用者名はトークンの `preferred_username` (存在しない場合は `sub`) とする
+- SQL で直接登録した行の `created_by` と `updated_by` は、既定値により DB の接続ユーザー名になる。SQL で更新する場合は、`updated_at`、`updated_by`、`row_version` も明示的に変更する
 - outbox のイベントは利用者名と `trace_id` (W3C Trace Context) を含み、API のリクエストと照合できる
 
 CDC の登録・更新イベントは、行の一部として変更者を含みます。削除イベントは削除者を含みません。行に残存する `updated_by` は、最終更新者を示します。
