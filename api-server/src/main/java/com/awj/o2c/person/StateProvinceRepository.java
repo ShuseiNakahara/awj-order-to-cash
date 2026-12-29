@@ -1,12 +1,16 @@
 package com.awj.o2c.person;
 
-import java.util.List;
+import com.awj.o2c.common.PagedRepository;
 import java.util.Optional;
-import org.springframework.data.jpa.repository.JpaRepository;
 
-public interface StateProvinceRepository extends JpaRepository<StateProvince, Long> {
+public interface StateProvinceRepository extends PagedRepository<StateProvince, Long> {
   Optional<StateProvince> findByCountryRegion_CountryRegionCodeAndStateProvinceCode(
       String countryRegionCode, String stateProvinceCode);
 
-  List<StateProvince> findAllByOrderByCountryRegion_CountryRegionCodeAscStateProvinceCodeAsc();
+  /** 国コードと都道府県・州コードをつないだ {@code key} (例: JP-13) で検索する。 */
+  default Optional<StateProvince> findByKey(String key) {
+    int hyphen = key.indexOf('-');
+    return findByCountryRegion_CountryRegionCodeAndStateProvinceCode(
+        key.substring(0, Math.max(hyphen, 0)), key.substring(hyphen + 1));
+  }
 }

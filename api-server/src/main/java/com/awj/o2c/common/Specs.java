@@ -27,10 +27,9 @@ public final class Specs {
         : (root, query, cb) -> cb.lessThanOrEqualTo(path(root, attribute), value);
   }
 
-  public static <T> Specification<T> after(String attribute, String value) {
-    return value == null
-        ? Specification.unrestricted()
-        : (root, query, cb) -> cb.greaterThan(path(root, attribute), value);
+  public static <T, V extends Comparable<? super V>> Specification<T> after(
+      String attribute, V value) {
+    return (root, query, cb) -> cb.greaterThan(path(root, attribute), value);
   }
 
   public static <T> Specification<T> isNull(String attribute) {

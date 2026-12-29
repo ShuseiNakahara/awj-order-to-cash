@@ -1,61 +1,65 @@
 package com.awj.o2c.receivables;
 
 import com.awj.o2c.common.Audit;
-import com.awj.o2c.common.Decimals;
+import com.awj.o2c.common.Money;
+import com.awj.o2c.common.ResourceType;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
 public record ReceiptResponse(
-    String receiptNumber,
+    String name,
     LocalDate receiptDate,
     PaymentMethod paymentMethod,
     String bankAccountCode,
-    String bankStatementRef,
-    String payerName,
-    String accountNumber,
-    String currencyCode,
-    String amount,
-    String unappliedAmount,
-    ReceiptStatus status,
+    String bankStatementReference,
+    String payer,
+    String customer,
+    Money amount,
+    Money unappliedAmount,
+    ReceiptStatus state,
     List<Application> applications,
     @JsonUnwrapped Audit audit) {
 
   public record Application(
-      long applicationId,
-      String invoiceNumber,
+      String applicationId,
+      String invoice,
       ApplicationType applicationType,
-      String appliedAmount,
+      Money appliedAmount,
       LocalDate appliedDate,
-      Long reversesApplicationId,
-      Instant createdAt,
-      String createdBy) {
+      String reversedApplicationId,
+      Instant createTime,
+      String creator) {
     static Application of(ReceiptApplication a) {
       return new Application(
-          a.getId(),
-          a.getInvoice() == null ? null : a.getInvoice().getInvoiceNumber(),
+          a.getId().toString(),
+          a.getInvoice() == null
+              ? null
+              : ResourceType.INVOICE.nameOf(a.getInvoice().getInvoiceNumber()),
           a.getApplicationType(),
-          Decimals.str(a.getAppliedAmount()),
+          Money.of(a.getAppliedAmount(), a.getReceipt().getCurrency().getCurrencyCode()),
           a.getAppliedDate(),
-          a.getReversesApplication() == null ? null : a.getReversesApplication().getId(),
+          a.getReversesApplication() == null ? null : a.getReversesApplication().getId().toString(),
           a.getCreatedAt(),
           a.getCreatedBy());
     }
   }
 
   static ReceiptResponse of(Receipt r) {
+    String currencyCode = r.getCurrency().getCurrencyCode();
     return new ReceiptResponse(
-        r.getReceiptNumber(),
+        ResourceType.RECEIPT.nameOf(r.getReceiptNumber()),
         r.getReceiptDate(),
         r.getPaymentMethod(),
         r.getBankAccountCode(),
         r.getBankStatementRef(),
         r.getPayerName(),
-        r.getCustomer() == null ? null : r.getCustomer().getAccountNumber(),
-        r.getCurrency().getCurrencyCode(),
-        Decimals.str(r.getAmount()),
-        Decimals.str(r.getUnappliedAmount()),
+        r.getCustomer() == null
+            ? null
+            : ResourceType.CUSTOMER.nameOf(r.getCustomer().getAccountNumber()),
+        Money.of(r.getAmount(), currencyCode),
+        Money.of(r.getUnappliedAmount(), currencyCode),
         r.getStatus(),
         r.getApplications().stream().map(Application::of).toList(),
         Audit.of(r));

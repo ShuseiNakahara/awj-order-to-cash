@@ -2,6 +2,7 @@ package com.awj.o2c.sales;
 
 import com.awj.o2c.common.Idempotency;
 import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.util.Map;
@@ -18,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/price-lists/{priceListCode}/prices")
+@RequestMapping("/priceLists")
 public class PriceController {
   private final PriceService service;
   private final Idempotency idempotency;
@@ -30,28 +31,44 @@ public class PriceController {
 
   @GetMapping
   @PreAuthorize("hasAuthority('SCOPE_products.read')")
-  public Page<PriceResponse> list(
-      @PathVariable String priceListCode,
-      @RequestParam(required = false) LocalDate asOf,
-      @RequestParam(required = false) String cursor,
-      @RequestParam(required = false) Integer limit) {
-    return service.list(priceListCode, asOf, cursor, limit);
+  public Page<PriceListResponse> priceLists(PageRequest page) {
+    return service.priceLists(page);
   }
 
-  @PostMapping
+  @GetMapping("/{priceList}")
+  @PreAuthorize("hasAuthority('SCOPE_products.read')")
+  public PriceListResponse priceList(@PathVariable String priceList) {
+    return service.priceList(priceList);
+  }
+
+  @GetMapping("/{priceList}/prices")
+  @PreAuthorize("hasAuthority('SCOPE_products.read')")
+  public Page<PriceResponse> list(@PathVariable String priceList, PageRequest page) {
+    return service.list(priceList, page);
+  }
+
+  @GetMapping("/{priceList}/prices/{price}")
+  @PreAuthorize("hasAuthority('SCOPE_products.read')")
+  public PriceResponse get(
+      @PathVariable String priceList,
+      @PathVariable String price,
+      @RequestParam(required = false) LocalDate asOf) {
+    return service.get(priceList, price, asOf);
+  }
+
+  @PostMapping("/{priceList}/prices:revise")
   @PreAuthorize("hasAuthority('SCOPE_products.write') and hasAnyRole('sales.manager','o2c.admin')")
   public ResponseEntity<Object> revise(
-      @PathVariable String priceListCode,
+      @PathVariable String priceList,
       @RequestHeader("Idempotency-Key") String key,
       @Valid @RequestBody PriceRevisionInput in) {
     return idempotency.create(
         key,
         "POST",
-        "/price-lists/" + priceListCode + "/prices",
+        "/priceLists/" + priceList + "/prices:revise",
         in,
-        HttpStatus.CREATED,
+        HttpStatus.OK,
         () ->
-            new Idempotency.Created<>(
-                Map.of("items", service.revise(priceListCode, in)), null, null));
+            new Idempotency.Created<>(Map.of("prices", service.revise(priceList, in)), null, null));
   }
 }

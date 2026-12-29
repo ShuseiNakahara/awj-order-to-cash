@@ -1,11 +1,8 @@
 package com.awj.o2c.production;
 
+import jakarta.validation.constraints.NotBlank;
 import java.time.LocalDate;
 
+/** 商品の、更新できる項目。 */
 public record ProductPatch(
-    String name,
-    String listPrice,
-    String standardCost,
-    LocalDate effectiveDate,
-    LocalDate sellEndDate,
-    LocalDate discontinuedDate) {}
+    @NotBlank String displayName, LocalDate lastSellDate, LocalDate discontinuedDate) {}

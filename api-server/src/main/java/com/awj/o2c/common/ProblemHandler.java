@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +16,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -128,6 +130,12 @@ public class ProblemHandler {
 
   @ExceptionHandler(Exception.class)
   ResponseEntity<ProblemDetail> unexpected(Exception e, HttpServletRequest req) {
+    // 必須のクエリ引数がない場合など、Spring がステータスを決めたエラー
+    if (e instanceof ErrorResponse error) {
+      HttpStatus status = HttpStatus.valueOf(error.getStatusCode().value());
+      String type = status.getReasonPhrase().toLowerCase(Locale.ROOT).replace(' ', '-');
+      return problem(status, type, error.getBody().getDetail(), req);
+    }
     log.error("unhandled error on {} {}", req.getMethod(), req.getRequestURI(), e);
     return problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal", "Unexpected error", req);
   }

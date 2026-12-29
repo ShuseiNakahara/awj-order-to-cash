@@ -2,34 +2,37 @@ package com.awj.o2c.humanresources;
 
 import com.awj.o2c.common.Audit;
 import com.awj.o2c.common.BusinessCalendar;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.sales.SalesPerson;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.LocalDate;
 
 public record EmployeeResponse(
-    String employeeNumber,
-    String lastName,
-    String firstName,
+    String name,
+    String familyName,
+    String givenName,
     String emailAddress,
-    String departmentName,
+    String department,
     String jobTitle,
-    String managerEmployeeNumber,
-    String territoryCode,
+    String managerEmployee,
+    String salesTerritory,
     LocalDate hireDate,
-    boolean currentFlag,
+    boolean active,
     @JsonUnwrapped Audit audit) {
 
   static EmployeeResponse of(Employee e) {
     return new EmployeeResponse(
-        e.getEmployeeNumber(),
+        ResourceType.EMPLOYEE.nameOf(e.getEmployeeNumber()),
         e.getLastName(),
         e.getFirstName(),
         e.getEmailAddress(),
         e.departmentOn(BusinessCalendar.today()).map(Department::getName).orElse(null),
         e.getJobTitle(),
-        e.getManager() == null ? null : e.getManager().getEmployeeNumber(),
+        e.getManager() == null
+            ? null
+            : ResourceType.EMPLOYEE.nameOf(e.getManager().getEmployeeNumber()),
         e instanceof SalesPerson s && s.getTerritory() != null
-            ? s.getTerritory().getTerritoryCode()
+            ? ResourceType.SALES_TERRITORY.nameOf(s.getTerritory().getTerritoryCode())
             : null,
         e.getHireDate(),
         e.isCurrent(),

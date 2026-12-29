@@ -1,19 +1,20 @@
 package com.awj.o2c.billing;
 
+import com.awj.o2c.common.ResourceType;
 import java.time.Instant;
 import java.time.LocalDate;
 
 public record BillingRunResponse(
-    String runNumber,
+    String name,
     LocalDate closingDate,
-    BillingRunStatus status,
+    BillingRunStatus state,
     int invoiceCount,
-    Instant startedAt,
-    Instant completedAt) {
+    Instant startTime,
+    Instant completeTime) {
 
   static BillingRunResponse of(BillingRun r) {
     return new BillingRunResponse(
-        r.getRunNumber(),
+        ResourceType.BILLING_RUN.nameOf(r.getRunNumber()),
         r.getClosingDate(),
         r.getStatus(),
         r.getInvoiceCount(),

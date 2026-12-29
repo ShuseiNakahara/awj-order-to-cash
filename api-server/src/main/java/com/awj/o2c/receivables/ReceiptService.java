@@ -10,10 +10,12 @@ import com.awj.o2c.common.DataScope;
 import com.awj.o2c.common.Decimals;
 import com.awj.o2c.common.DocumentNumbers;
 import com.awj.o2c.common.ETags;
+import com.awj.o2c.common.Filter;
 import com.awj.o2c.common.Page;
 import com.awj.o2c.common.PageRequest;
 import com.awj.o2c.common.PayerNames;
 import com.awj.o2c.common.References;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.common.Roles;
 import com.awj.o2c.common.Specs;
 import com.awj.o2c.sales.Currency;
@@ -23,8 +25,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.domain.ScrollPosition;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +32,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class ReceiptService {
+  private static final Filter<Receipt> FILTER = new Filter<Receipt>().updateTime();
+  private static final Filter<Invoice> OPEN_ITEM_FILTER =
+      new Filter<Invoice>()
+          .equal(
+              "customer", "customer.accountNumber", v -> ResourceType.CUSTOMER.idOf(v, "customer"));
+
   private final ReceiptRepository receipts;
   private final ReceiptApplicationRepository applications;
   private final InvoiceRepository invoices;
@@ -73,7 +79,8 @@ public class ReceiptService {
 
   public Page<ReceiptResponse> list(PageRequest page) {
     return receipts.findPage(
-        scope.visible("customer.territory"),
+        ResourceType.RECEIPT,
+        scope.<Receipt>visible("customer.territory").and(FILTER.parse(page.filter())),
         page,
         "receiptNumber",
         Receipt::getReceiptNumber,
@@ -83,15 +90,15 @@ public class ReceiptService {
   /** 入金を登録する。振込名義から得意先を 1 件に絞れる場合は、同時に特定する。 */
   @Transactional
   public ReceiptResponse create(ReceiptInput in) {
-    BigDecimal amount = Decimals.positive("amount", in.amount());
-    List<Customer> payers =
-        customers.findPayers(PayerNames.normalize(in.payerName()), in.currencyCode());
+    String currencyCode = in.amount().currencyCode();
+    BigDecimal amount = Decimals.positive("amount", in.amount(), currencyCode);
+    List<Customer> payers = customers.findPayers(PayerNames.normalize(in.payer()), currencyCode);
     Receipt receipt =
         new Receipt(
             DocumentNumbers.format("RC", in.receiptDate(), receipts.nextNumber()),
             in,
             amount,
-            references.reference(Currency.class, in.currencyCode()),
+            references.reference(Currency.class, currencyCode),
             payers.size() == 1 ? payers.getFirst() : null);
     return ReceiptResponse.of(receipts.saveAndFlush(receipt));
   }
@@ -103,12 +110,13 @@ public class ReceiptService {
     if (receipt.isIdentified()) throw ApiException.invalidState("Receipt is already identified");
     Customer customer =
         customers
-            .findByAccountNumberAndCurrency(in.accountNumber(), receipt.getCurrency())
+            .findByAccountNumberAndCurrency(
+                ResourceType.CUSTOMER.idOf(in.customer(), "customer"), receipt.getCurrency())
             .orElseThrow(() ->
                 ApiException.unprocessable(
                     "unknown-reference",
                     "No customer '"
-                        + in.accountNumber()
+                        + in.customer()
                         + "' with currency "
                         + receipt.getCurrency().getCurrencyCode()));
     receipt.identify(customer);
@@ -136,27 +144,30 @@ public class ReceiptService {
   }
 
   private void apply(Receipt receipt, ApplyInput.Application a) {
-    if (a.reversesApplicationId() != null) {
+    if (a.reversedApplicationId() != null) {
       receipt.reverse(
-          applications
-              .findById(a.reversesApplicationId())
+          Optional.of(a.reversedApplicationId())
+              .filter(id -> id.matches("[0-9]{1,18}"))
+              .flatMap(id -> applications.findById(Long.valueOf(id)))
               .orElseThrow(() ->
-                  ApiException.unprocessable(
-                      "unknown-reference", "Unknown application " + a.reversesApplicationId())),
+                  ApiException.unknownReference(
+                      "reversedApplicationId", a.reversedApplicationId())),
           a.appliedDate());
       return;
     }
     ApplicationType type = ApplicationType.valueOf(a.applicationType());
-    BigDecimal amount = Decimals.positive("appliedAmount", a.appliedAmount());
+    BigDecimal amount =
+        Decimals.positive(
+            "appliedAmount", a.appliedAmount(), receipt.getCurrency().getCurrencyCode());
     if (!type.settlesInvoice()) {
       receipt.hold(type, amount, a.appliedDate());
       return;
     }
-    if (a.invoiceNumber() == null) throw ApiException.badRequest(type + " requires invoiceNumber");
+    if (a.invoice() == null) throw ApiException.badRequest(type + " requires invoice");
     receipt.settle(
         invoices
-            .findWithLockByInvoiceNumber(a.invoiceNumber())
-            .orElseThrow(() -> ApiException.unknownReference("invoiceNumber", a.invoiceNumber())),
+            .findWithLockByInvoiceNumber(ResourceType.INVOICE.idOf(a.invoice(), "invoice"))
+            .orElseThrow(() -> ApiException.unknownReference("invoice", a.invoice())),
         type,
         amount,
         a.appliedDate(),
@@ -166,23 +177,30 @@ public class ReceiptService {
   // -------------------------------------------------------- 未消込の請求書
 
   /** 基準日の時点で残高がある請求書と赤伝を、番号の順に返す。 */
-  public Page<OpenItem> openItems(
-      String accountNumber, LocalDate asOfParam, String cursor, Integer limitParam) {
-    int limit = PageRequest.limit(limitParam);
+  public Page<OpenItem> openItems(PageRequest page) {
+    LocalDate asOf = page.asOf() == null ? BusinessCalendar.today() : page.asOf();
+    return invoices.findPageByKey(
+        ResourceType.OPEN_ITEM,
+        open(asOf).and(OPEN_ITEM_FILTER.parse(page.filter())),
+        page,
+        "invoiceNumber",
+        Invoice::getInvoiceNumber,
+        i -> OpenItem.of(i, asOf));
+  }
+
+  public OpenItem openItem(String invoiceNumber, LocalDate asOfParam) {
     LocalDate asOf = asOfParam == null ? BusinessCalendar.today() : asOfParam;
-    Specification<Invoice> open =
-        scope
-            .<Invoice>visible("customer.territory")
-            .and(Specs.equal("status", InvoiceStatus.ISSUED))
-            .and(Specs.atMost("invoiceDate", asOf))
-            .and(Specs.equal("customer.accountNumber", accountNumber))
-            .and(Specs.after("invoiceNumber", cursor))
-            .and(OpenItem.openOn(asOf));
-    return Page.byKey(
-        invoices.findBy(
-            open,
-            q -> q.sortBy(Sort.by("invoiceNumber")).limit(limit).scroll(ScrollPosition.offset())),
-        i -> OpenItem.of(i, asOf),
-        Invoice::getInvoiceNumber);
+    return invoices
+        .findOne(open(asOf).and(Specs.equal("invoiceNumber", invoiceNumber)))
+        .map(i -> OpenItem.of(i, asOf))
+        .orElseThrow(() -> ApiException.notFound("Open item", invoiceNumber));
+  }
+
+  private Specification<Invoice> open(LocalDate asOf) {
+    return scope
+        .<Invoice>visible("customer.territory")
+        .and(Specs.equal("status", InvoiceStatus.ISSUED))
+        .and(Specs.atMost("invoiceDate", asOf))
+        .and(OpenItem.openOn(asOf));
   }
 }

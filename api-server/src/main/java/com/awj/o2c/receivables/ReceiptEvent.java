@@ -1,6 +1,7 @@
 package com.awj.o2c.receivables;
 
 import com.awj.o2c.common.DomainEvent;
+import com.awj.o2c.common.ResourceType;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -50,11 +51,11 @@ interface ReceiptEvent extends DomainEvent {
     @Override
     public Object payload() {
       return DomainEvent.fields(
-          "receiptNumber",
-          receipt.getReceiptNumber(),
-          "accountNumber",
-          receipt.getCustomer().getAccountNumber(),
-          "status",
+          "receipt",
+          ResourceType.RECEIPT.nameOf(receipt.getReceiptNumber()),
+          "customer",
+          ResourceType.CUSTOMER.nameOf(receipt.getCustomer().getAccountNumber()),
+          "state",
           receipt.getStatus(),
           "applications",
           added.stream().map(ReceiptResponse.Application::of).toList());

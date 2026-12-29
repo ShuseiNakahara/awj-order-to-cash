@@ -652,17 +652,17 @@ def expand(f: Family) -> list[dict[str, Any]]:
         sku, ja, en = _variant(f, color, size)
         out.append(
             {
-                "productNumber": sku,
-                "name": ja,
-                "nameEn": en,
+                "_sku": sku,
+                "displayName": ja,
+                "displayNameEn": en,
                 "subcategoryCode": f.subcategory,
                 "productLine": f.product_line,
-                "class": f.cls,
+                "productClass": f.cls,
                 "style": f.style,
                 "productModel": {
                     "productModelCode": f.code,
-                    "name": f.name_ja,
-                    "nameEn": f.name_en,
+                    "displayName": f.name_ja,
+                    "displayNameEn": f.name_en,
                 },
                 "color": color,
                 "size": size,
@@ -671,9 +671,10 @@ def expand(f: Family) -> list[dict[str, Any]]:
                 else None,
                 "unitMeasureCode": f.uom,
                 "taxCategoryCode": f.tax,
-                "weight": None if f.weight_kg is None else f"{f.weight_kg:.2f}",
+                "weight": None
+                if f.weight_kg is None
+                else {"value": f"{f.weight_kg:.2f}"},
                 "weightUnitMeasureCode": None if f.weight_kg is None else "KG",
-                "listPrice": str(f.list_price),
                 "_family": f.code,
                 "_demand": f.demand / len(combos) ** 0.5,
             }

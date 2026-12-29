@@ -6,8 +6,10 @@ import com.awj.o2c.common.DataScope;
 import com.awj.o2c.common.Decimals;
 import com.awj.o2c.common.DocumentNumbers;
 import com.awj.o2c.common.ETags;
+import com.awj.o2c.common.Filter;
 import com.awj.o2c.common.Page;
 import com.awj.o2c.common.PageRequest;
+import com.awj.o2c.common.ResourceType;
 import java.math.BigDecimal;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class SalesReturnService {
+  private static final Filter<SalesReturn> FILTER = new Filter<SalesReturn>().updateTime();
+
   private final SalesReturnRepository returns;
   private final ShipmentRepository shipments;
   private final InvoiceService invoices;
@@ -52,7 +56,8 @@ public class SalesReturnService {
 
   public Page<SalesReturnResponse> list(PageRequest page) {
     return returns.findPage(
-        scope.visible("customer.territory"),
+        ResourceType.SALES_RETURN,
+        scope.<SalesReturn>visible("customer.territory").and(FILTER.parse(page.filter())),
         page,
         "returnNumber",
         SalesReturn::getReturnNumber,
@@ -61,12 +66,12 @@ public class SalesReturnService {
 
   @Transactional
   public SalesReturnResponse create(SalesReturnInput in) {
+    String shipmentNumber = ResourceType.SHIPMENT.idOf(in.shipment(), "shipment");
     Shipment shipment =
         shipments
-            .findWithLockByShipmentNumber(in.shipmentNumber())
-            .orElseThrow(
-                () -> ApiException.unknownReference("shipmentNumber", in.shipmentNumber()));
-    scope.assertVisible(shipment.getSalesOrder().getTerritory(), "Shipment", in.shipmentNumber());
+            .findWithLockByShipmentNumber(shipmentNumber)
+            .orElseThrow(() -> ApiException.unknownReference("shipment", in.shipment()));
+    scope.assertVisible(shipment.getSalesOrder().getTerritory(), "Shipment", shipmentNumber);
     if (!shipment.isShipped()) {
       throw ApiException.invalidState("Only shipped goods can be returned");
     }

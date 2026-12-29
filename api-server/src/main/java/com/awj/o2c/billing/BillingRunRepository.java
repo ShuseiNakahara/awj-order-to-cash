@@ -1,10 +1,10 @@
 package com.awj.o2c.billing;
 
+import com.awj.o2c.common.PagedRepository;
 import java.util.Optional;
-import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
-public interface BillingRunRepository extends JpaRepository<BillingRun, Long> {
+public interface BillingRunRepository extends PagedRepository<BillingRun, Long> {
   Optional<BillingRun> findByRunNumber(String runNumber);
 
   /** 締め処理を同時に 1 つだけ実行するためのロック。トランザクションの終了とともに解放される。 */

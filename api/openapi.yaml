@@ -1,24 +1,72 @@
 openapi: 3.1.0
 info:
   title: Adventure Works Japan — Order-to-Cash API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     O2C 基幹システムの API ファーストの契約。すべての機能は、GUI や CLI より先にここで定義する。
-    実装 (Spring Boot / FastAPI など) は、このファイルから生成するか、このファイルに照らして検証する。
+    設計は、Google の [AIP](https://google.aip.dev/) (2026年11月20日時点の `b78e92a`) に従う。
+    決定の経緯は ADR-0010 に記載している。
 
-    ## 規約
-    * リソースは **業務キー** (`salesOrderNumber`、`accountNumber`、`productNumber`) で指定し、
-      サロゲートキーは使用しない。
-    * リソースを作成する `POST` には `Idempotency-Key` (UUID) が必要である。
+    ## リソース
+    * リソースは `name` (例: `salesOrders/SO-202701-000123`) で識別する。URL は、サーバーの URL に
+      `/` と `name` を続けたものである。ほかのリソースも、`customer: "customers/C000001"` のように
+      リソース名で参照する。サロゲートキーは使用しない。
+    * 得意先、商品、特売の ID は、作成時に `customerId` などのクエリ引数で指定する。英大文字で始まり、
+      英大文字か数字で終わる 2〜63 文字で、途中には英大文字、数字、`-`、`_` を使用できる。
+      受注、出荷、返品、請求処理、請求書、入金の ID は、API が伝票番号として採番する (63 文字以内)。
+    * 1 つのリソースには、要求と応答で同じスキーマを使用する。`readOnly` の項目は API が設定し、
+      要求で指定しても無視する。`required` は、`readOnly` でない項目では作成時に必須であること、
+      `readOnly` の項目では応答に必ず含むことを示す。
+    * 値がない項目は、`null` ではなく、応答から省略する。`0` と `false` と空の配列は省略しない。
+    * enum と `state` には、将来、値を追加することがある。未知の値を受け取っても処理できるようにする。
+
+    ## 操作
+    * 状態遷移は、`state` の更新ではなく専用の操作 (`:confirm`、`:cancel`) で行う。
+      これにより、遷移ごとに認可と監査を行える。現在の状態から遷移できない場合は 409 を返す。
+    * リソースを作成する `POST` と、`Idempotency-Key` を引数に持つ操作には、UUID のキーが必要である。
       24 時間以内に再送すると、最初の応答を返す。
-    * 更新には `If-Match: "<rowVersion>"` が必要である (楽観ロック)。現在の版数は `ETag` で返す。
+    * `If-Match` を引数に持つ操作には、取得時の `ETag` の値が必要である (楽観ロック)。
+      一致しない場合は 412、ヘッダーがない場合は 428 を返す。
+    * `PATCH` は JSON Merge Patch (RFC 7396) である。`null` は項目の削除を表し、削除できる項目だけに
+      指定できる。更新できない項目に現在と異なる値を指定すると 400 を返す。
     * エラーは `application/problem+json` (RFC 9457) で返す。
-    * 一覧はカーソルでページを分割する。`updatedSince` と `cursor` により、API から取り込むツールが
-      増分抽出を行える。結果は (`updatedAt`, キー) の順に並び、カーソルはページをまたいでも安定している。
+
+    ## 一覧
+    * すべての一覧をページに分割する。応答に `nextPageToken` がある場合は、その値を `pageToken` に
+      指定して次のページを取得する。`nextPageToken` がないページが最後である。
+      1 ページの件数は、途中のページでも `pageSize` より少ないことがある。
+    * `pageToken` を使用する間は、`pageSize` 以外の引数を変えない。変えた場合は 400 を返す。
+    * 並び順は規定しない。`pageToken` の内容にも依存しないこと。取得中に更新された行は、
+      重複または欠落することがある。`updateTime` で増分抽出を行う場合は、基準時刻を数分戻して取得し、
+      `name` で重複を排除する。
+    * `filter` は AIP-160 の構文のうち、`項目 演算子 値` の比較と、比較をつなぐ `AND` だけを受け付ける。
+      文字列、日付、日時の値は二重引用符で囲む。
+      例: `updateTime >= "2027-01-23T00:00:00Z" AND state = "CONFIRMED"`。
+      使用できる項目と演算子は一覧ごとに記載する。それ以外を指定すると 400 を返す。
+
+    ## 値
     * 業務日付 (`orderDate`、`shipDate` など) は Asia/Tokyo の `date`、
-      システムの日時は RFC 3339 の UTC である。
-    * 状態遷移は、`status` の PATCH ではなく専用の操作 (`:confirm`、`:cancel`) で行う。
-      これにより、遷移ごとに認可と監査を行える。
+      `createTime` などの日時は RFC 3339 の UTC である。
+    * 期間は `firstDate` と `lastDate` で表し、`lastDate` の当日を含む。
+    * 金額は `Money`、数量、率、重量は `Decimal` で表す。2 進浮動小数点数の誤差を避けるため、
+      どちらも数値を文字列で表す。
+
+    ## AIP と異なる点
+    次の項目は、ADR-0010 で定めた例外である。
+
+    * IETF の仕様に従うもの: エラーとステータスコード、`ETag` と `If-Match`、JSON Merge Patch、
+      `Idempotency-Key`、`date` 形式の業務日付、参照できないリソースへの 404
+    * 業務の要件によるもの: ロール `sales.rep` の利用者に返す一覧の範囲、英大文字のリソース ID、
+      `asOf`、取消の消込を追加する方式
+
+    この契約では、次の例外を追加する。理由はすべて業務の要件である。
+
+    * ID に `_` を使用できる (AIP-122)。`CARRIER_A` のような、業務で使用するコードをそのまま使うため。
+    * 伝票の ID を利用者が指定できない (AIP-133)。伝票番号は、発行元が一元的に採番するため。
+    * 省略時に API が決めた値を、`effectiveUnitPrice` のような別の項目に分けない (AIP-129)。
+      受注の単価、割引率、出荷元、住所は、決定した値だけを取引条件として記録するため。
+    * 請求書の明細と入金の消込には、件数の上限を設けない (AIP-144)。締め請求では期間中のすべての出荷を
+      1 枚の請求書に記載し、消込は取消も含めてすべて残すため。
   license:
     name: MIT
     identifier: MIT
@@ -35,7 +83,7 @@ tags:
   - name: Organization
     description: 販売テリトリー、都道府県・州、従業員
   - name: Finance
-    description: 為替レート
+    description: 為替レートと、会計期間の月次締め
   - name: Sales orders
     description: 受注の登録から確定または取消まで
   - name: Fulfillment
@@ -44,11 +92,9 @@ tags:
     description: 請求処理と請求書
   - name: Receivables
     description: 入金、請求書への消込、未消込の請求書
-  - name: Operations
-    description: 会計期間と月次締め
 
 paths:
-  # ----------------------------------------------------------- 得意先と組織
+  # -------------------------------------------------------------- 得意先と組織
   /customers:
     get:
       tags: [Customers]
@@ -56,53 +102,56 @@ paths:
       summary: 得意先の一覧を取得する
       security: [{ oidc: [customers.read] }]
       parameters:
-        - $ref: "#/components/parameters/UpdatedSince"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
-        - { name: territoryCode, in: query, schema: { type: string } }
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+            * `salesTerritory`: `=`
+          schema: { type: string }
       responses:
         "200":
           description: 得意先の一覧の 1 ページ
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CustomerPage" }
+              schema: { $ref: "#/components/schemas/ListCustomersResponse" }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Customers]
       operationId: createCustomer
       summary: 得意先を作成する
+      description: |
+        `creditLimit` に 0 以外を指定するには、ロール `credit.controller` も必要である。
       security: [{ oidc: [customers.write] }]
-      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      parameters:
+        - name: customerId
+          in: query
+          required: true
+          description: |
+            得意先コード (例: `C000001`)。すでに存在する場合は 409 を返す。
+          schema: { $ref: "#/components/schemas/ResourceId" }
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CustomerInput" }
+            schema: { $ref: "#/components/schemas/Customer" }
       responses:
-        "201":
-          description: 作成した得意先
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-            Location: { schema: { type: string } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Customer" }
+        "201": { $ref: "#/components/responses/CustomerCreated" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /customers/{accountNumber}:
-    parameters: [{ $ref: "#/components/parameters/AccountNumber" }]
+  /customers/{customer}:
+    parameters: [{ $ref: "#/components/parameters/Customer" }]
     get:
       tags: [Customers]
       operationId: getCustomer
       summary: 得意先を取得する
       security: [{ oidc: [customers.read] }]
       responses:
-        "200":
-          description: 得意先
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Customer" }
+        "200": { $ref: "#/components/responses/Customer" }
         default: { $ref: "#/components/responses/Problem" }
     patch:
       tags: [Customers]
@@ -110,108 +159,141 @@ paths:
       summary: 得意先を更新する
       description: |
         属性を上書きする (データソース側では SCD タイプ 1)。属性の保存先にかかわらず、変更のたびに
-        版数が増える。`creditLimitJpy` または `creditStatus` の変更には、ロール `credit.controller` も必要である。
+        版数が増える。`creditLimit` の変更には、ロール `credit.controller` も必要である。
       security: [{ oidc: [customers.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
           application/merge-patch+json:
             schema: { $ref: "#/components/schemas/CustomerPatch" }
       responses:
-        "200":
-          description: 更新後の得意先
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Customer" }
+        "200": { $ref: "#/components/responses/Customer" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /sales-territories:
+  /customers/{customer}:holdCredit:
+    parameters: [{ $ref: "#/components/parameters/Customer" }]
+    post:
+      tags: [Customers]
+      operationId: holdCustomerCredit
+      summary: 得意先の与信を保留する
+      description: |
+        ACTIVE または BLOCKED -> ON_HOLD。以降、この得意先の受注を確定すると CREDIT_HOLD になる。
+        ロール `credit.controller` が必要である。
+      security: [{ oidc: [customers.write] }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/Customer" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /customers/{customer}:blockCredit:
+    parameters: [{ $ref: "#/components/parameters/Customer" }]
+    post:
+      tags: [Customers]
+      operationId: blockCustomerCredit
+      summary: 得意先との取引を停止する
+      description: |
+        ACTIVE または ON_HOLD -> BLOCKED。以降、この得意先の受注を登録できない。
+        ロール `credit.controller` が必要である。
+      security: [{ oidc: [customers.write] }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/Customer" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /customers/{customer}:restoreCredit:
+    parameters: [{ $ref: "#/components/parameters/Customer" }]
+    post:
+      tags: [Customers]
+      operationId: restoreCustomerCredit
+      summary: 得意先の与信を再開する
+      description: |
+        ON_HOLD または BLOCKED -> ACTIVE。
+        ロール `credit.controller` が必要である。
+      security: [{ oidc: [customers.write] }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/Customer" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /salesTerritories:
     get:
       tags: [Organization]
       operationId: listSalesTerritories
       summary: 販売テリトリーの一覧を取得する
       security: [{ oidc: [organization.read] }]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: すべてのテリトリー (件数が少ないため、ページに分割しない)
+          description: 販売テリトリーの一覧の 1 ページ
           content:
             application/json:
               schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/SalesTerritory" }
+                { $ref: "#/components/schemas/ListSalesTerritoriesResponse" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /state-provinces:
+  /salesTerritories/{salesTerritory}:
+    parameters: [{ $ref: "#/components/parameters/SalesTerritory" }]
+    get:
+      tags: [Organization]
+      operationId: getSalesTerritory
+      summary: 販売テリトリーを取得する
+      security: [{ oidc: [organization.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/SalesTerritory" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /stateProvinces:
     get:
       tags: [Organization]
       operationId: listStateProvinces
       summary: 都道府県・州の一覧を取得する
       security: [{ oidc: [organization.read] }]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: すべての都道府県・州と、現在の販売テリトリー (件数が少ないため、ページに分割しない)
+          description: 都道府県・州の一覧の 1 ページ
           content:
             application/json:
               schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/StateProvince" }
+                { $ref: "#/components/schemas/ListStateProvincesResponse" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /state-provinces/{stateProvinceKey}:
-    parameters:
-      - name: stateProvinceKey
-        in: path
-        required: true
-        description: "国コードと都道府県・州コード (例: `JP-13`)"
-        schema: { type: string }
+  /stateProvinces/{stateProvince}:
+    parameters: [{ $ref: "#/components/parameters/StateProvince" }]
     get:
       tags: [Organization]
       operationId: getStateProvince
       summary: 都道府県・州を取得する
       security: [{ oidc: [organization.read] }]
       responses:
-        "200":
-          description: 都道府県・州
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/StateProvince" }
+        "200": { $ref: "#/components/responses/StateProvince" }
         default: { $ref: "#/components/responses/Problem" }
     patch:
       tags: [Organization]
-      operationId: realignStateProvince
-      summary: 都道府県・州を別のテリトリーに移す
+      operationId: updateStateProvince
+      summary: 都道府県・州を更新する
       description: |
-        都道府県・州を別の販売テリトリーに移す。得意先は `PATCH /customers/{accountNumber}` で移す。
+        都道府県・州を別の販売テリトリーに移す。得意先は `PATCH /customers/{customer}` で移す。
         既存の受注は、受注時点のテリトリーのまま変わらない。
       security: [{ oidc: [organization.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
           application/merge-patch+json:
-            schema:
-              type: object
-              required: [territoryCode]
-              properties:
-                territoryCode: { type: string }
+            schema: { $ref: "#/components/schemas/StateProvincePatch" }
       responses:
-        "200":
-          description: 更新後の都道府県・州
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/StateProvince" }
+        "200": { $ref: "#/components/responses/StateProvince" }
         default: { $ref: "#/components/responses/Problem" }
 
   /employees:
@@ -221,63 +303,90 @@ paths:
       summary: 従業員の一覧を取得する
       security: [{ oidc: [organization.read] }]
       parameters:
-        - $ref: "#/components/parameters/UpdatedSince"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
       responses:
         "200":
           description: 従業員の一覧の 1 ページ
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/Employee" }
-                  nextCursor: { type: [string, "null"] }
+              schema: { $ref: "#/components/schemas/ListEmployeesResponse" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ------------------------------------------------------------------- 商品
+  /employees/{employee}:
+    parameters: [{ $ref: "#/components/parameters/Employee" }]
+    get:
+      tags: [Organization]
+      operationId: getEmployee
+      summary: 従業員を取得する
+      security: [{ oidc: [organization.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Employee" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  # ---------------------------------------------------------------------- 商品
+
   /locations:
     get:
       tags: [Products]
       operationId: listLocations
       summary: 物流センターの一覧を取得する
       security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: すべての物流センター
+          description: 物流センターの一覧の 1 ページ
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/Location" }
+              schema: { $ref: "#/components/schemas/ListLocationsResponse" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /ship-methods:
+  /locations/{location}:
+    parameters: [{ $ref: "#/components/parameters/Location" }]
+    get:
+      tags: [Products]
+      operationId: getLocation
+      summary: 物流センターを取得する
+      security: [{ oidc: [products.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Location" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /shipMethods:
     get:
       tags: [Products]
       operationId: listShipMethods
       summary: 運送方法の一覧を取得する
       security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: すべての運送方法
+          description: 運送方法の一覧の 1 ページ
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/ShipMethod" }
+              schema: { $ref: "#/components/schemas/ListShipMethodsResponse" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /shipMethods/{shipMethod}:
+    parameters: [{ $ref: "#/components/parameters/ShipMethod" }]
+    get:
+      tags: [Products]
+      operationId: getShipMethod
+      summary: 運送方法を取得する
+      security: [{ oidc: [products.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/ShipMethod" }
         default: { $ref: "#/components/responses/Problem" }
 
   /products:
@@ -287,162 +396,204 @@ paths:
       summary: 商品の一覧を取得する
       security: [{ oidc: [products.read] }]
       parameters:
-        - $ref: "#/components/parameters/UpdatedSince"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
       responses:
         "200":
           description: 商品の一覧の 1 ページ
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ProductPage" }
+              schema: { $ref: "#/components/schemas/ListProductsResponse" }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Products]
       operationId: createProduct
       summary: 商品を作成する
       security: [{ oidc: [products.write] }]
-      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      parameters:
+        - name: productId
+          in: query
+          required: true
+          description: |
+            商品番号 (例: `BK-R93R-56`)。すでに存在する場合は 409 を返す。
+          schema: { $ref: "#/components/schemas/ResourceId" }
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/ProductInput" }
+            schema: { $ref: "#/components/schemas/Product" }
       responses:
-        "201":
-          description: 作成した商品
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-            Location: { schema: { type: string } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Product" }
+        "201": { $ref: "#/components/responses/ProductCreated" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /products/{productNumber}:
-    parameters:
-      - name: productNumber
-        in: path
-        required: true
-        schema: { type: string }
+  /products/{product}:
+    parameters: [{ $ref: "#/components/parameters/Product" }]
     get:
       tags: [Products]
       operationId: getProduct
       summary: 商品を取得する
       security: [{ oidc: [products.read] }]
       responses:
-        "200":
-          description: 商品
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Product" }
+        "200": { $ref: "#/components/responses/Product" }
         default: { $ref: "#/components/responses/Problem" }
     patch:
       tags: [Products]
       operationId: updateProduct
       summary: 商品を更新する
       description: |
-        属性を上書きする。`standardCost` または `listPrice` を変更する場合は `effectiveDate` が必要であり、
-        変更は原価または定価の履歴にも記録される。
+        属性を上書きする。定価と標準原価は `:revisePrice` で変更する。
       security: [{ oidc: [products.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
           application/merge-patch+json:
             schema: { $ref: "#/components/schemas/ProductPatch" }
       responses:
-        "200":
-          description: 更新後の商品
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Product" }
+        "200": { $ref: "#/components/responses/Product" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /price-lists/{priceListCode}/prices:
+  /products/{product}:revisePrice:
+    parameters: [{ $ref: "#/components/parameters/Product" }]
+    post:
+      tags: [Products]
+      operationId: reviseProductPrice
+      summary: 商品の定価と標準原価を改定する
+      description: |
+        `listPrice` と `standardCost` の一方または両方を変更し、定価または原価の履歴に記録する。
+      security: [{ oidc: [products.write] }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviseProductPriceRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Product" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /priceLists:
+    get:
+      tags: [Products]
+      operationId: listPriceLists
+      summary: 価格表の一覧を取得する
+      security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 価格表の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListPriceListsResponse" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /priceLists/{priceList}:
+    parameters: [{ $ref: "#/components/parameters/PriceList" }]
+    get:
+      tags: [Products]
+      operationId: getPriceList
+      summary: 価格表を取得する
+      security: [{ oidc: [products.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/PriceList" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /priceLists/{priceList}/prices:
+    parameters: [{ $ref: "#/components/parameters/PriceList" }]
     get:
       tags: [Products]
       operationId: listPrices
       summary: 価格表の価格の一覧を取得する
+      description: |
+        `asOf` の業務日付に有効な価格を返す。
       security: [{ oidc: [products.read] }]
       parameters:
-        - name: priceListCode
-          in: path
-          required: true
-          schema: { type: string }
-        - name: asOf
-          in: query
-          description: この業務日付に有効な価格を返す
-          schema: { type: string, format: date }
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AsOf"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: 有効な価格
+          description: 価格表の価格の一覧の 1 ページ
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/Price" }
-                  nextCursor: { type: [string, "null"] }
+              schema: { $ref: "#/components/schemas/ListPricesResponse" }
         default: { $ref: "#/components/responses/Problem" }
+
+  /priceLists/{priceList}/prices/{price}:
+    parameters:
+      [
+        { $ref: "#/components/parameters/PriceList" },
+        { $ref: "#/components/parameters/Price" },
+      ]
+    get:
+      tags: [Products]
+      operationId: getPrice
+      summary: 価格表の価格を取得する
+      description: |
+        `asOf` の業務日付に有効な価格を返す。該当する価格がない場合は 404 を返す。
+      security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "#/components/parameters/AsOf"
+      responses:
+        "200":
+          description: 価格
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Price" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /priceLists/{priceList}/prices:revise:
+    parameters: [{ $ref: "#/components/parameters/PriceList" }]
     post:
       tags: [Products]
       operationId: revisePrices
       summary: 価格表の価格を改定する
       description: |
-        価格改定。商品ごとに、現在の価格を `startDate` の前日で終了し、終了日のない新しい価格を開始する。
-        同じ `startDate` で再送すると、その価格を上書きする。
+        価格改定。商品ごとに、現在の価格を `firstDate` の前日で終了し、終了日のない新しい価格を開始する。
+        同じ `firstDate` で再送すると、その価格を上書きする。1 件でも誤りがあれば、すべて取り消す。
       security: [{ oidc: [products.write] }]
       parameters:
-        - name: priceListCode
-          in: path
-          required: true
-          schema: { type: string }
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/PriceRevisionInput" }
+            schema: { $ref: "#/components/schemas/RevisePricesRequest" }
       responses:
-        "201":
+        "200":
           description: 改定後の価格
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/Price" }
+              schema: { $ref: "#/components/schemas/RevisePricesResponse" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /special-offers:
+  /specialOffers:
     get:
       tags: [Products]
       operationId: listSpecialOffers
       summary: 特売の一覧を取得する
       security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: すべての特売と対象の商品 (件数が少ないため、ページに分割しない)
+          description: 特売の一覧の 1 ページ
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/SpecialOffer" }
+              schema: { $ref: "#/components/schemas/ListSpecialOffersResponse" }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Products]
@@ -452,125 +603,197 @@ paths:
         特売・数量値引き。新しい受注明細には、`orderDate` と注文数量において商品が対象となる特売のうち、
         割引率が最大のものを適用する。
       security: [{ oidc: [products.write] }]
-      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      parameters:
+        - name: specialOfferId
+          in: query
+          required: true
+          description: |
+            特売のコード (例: `VOL-BIKE-20`)。すでに存在する場合は 409 を返す。
+          schema: { $ref: "#/components/schemas/ResourceId" }
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SpecialOfferInput" }
+            schema: { $ref: "#/components/schemas/SpecialOffer" }
       responses:
-        "201":
-          description: 作成した特売
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SpecialOffer" }
+        "201": { $ref: "#/components/responses/SpecialOfferCreated" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /special-offers/{specialOfferCode}/products:
+  /specialOffers/{specialOffer}:
+    parameters: [{ $ref: "#/components/parameters/SpecialOffer" }]
+    get:
+      tags: [Products]
+      operationId: getSpecialOffer
+      summary: 特売を取得する
+      security: [{ oidc: [products.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/SpecialOffer" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /specialOffers/{specialOffer}:addProduct:
+    parameters: [{ $ref: "#/components/parameters/SpecialOffer" }]
     post:
       tags: [Products]
-      operationId: addSpecialOfferProducts
+      operationId: addSpecialOfferProduct
       summary: 特売に商品を追加する
-      description: 特売に商品を追加する。すでに対象になっている商品は無視する。
+      description: |
+        特売の対象に商品を 1 つ追加する。すでに対象になっている場合は 409 を返す。
       security: [{ oidc: [products.write] }]
       parameters:
-        - name: specialOfferCode
-          in: path
-          required: true
-          schema: { type: string }
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [productNumbers]
-              properties:
-                productNumbers:
-                  { type: array, minItems: 1, items: { type: string } }
+              { $ref: "#/components/schemas/AddSpecialOfferProductRequest" }
       responses:
-        "201":
-          description: 特売と、対象のすべての商品
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SpecialOffer" }
+        "200": { $ref: "#/components/responses/SpecialOffer" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ------------------------------------------------------------------- 財務
-  /currency-rates:
+  # ---------------------------------------------------------------------- 財務
+  /currencyRates:
     get:
       tags: [Finance]
       operationId: listCurrencyRates
-      summary: 為替レートの一覧を取得する
+      summary: 日次の為替レートの一覧を取得する
       security: [{ oidc: [currency-rates.read] }]
       parameters:
-        - { name: fromCurrencyCode, in: query, schema: { type: string } }
-        - { name: from, in: query, schema: { type: string, format: date } }
-        - { name: to, in: query, schema: { type: string, format: date } }
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `baseCurrencyCode`: `=`
+            * `currencyRateDate`: `=`、`<`、`<=`、`>`、`>=`
+          schema: { type: string }
       responses:
         "200":
-          description: 日次の対 JPY レート
+          description: 日次の為替レートの一覧の 1 ページ
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/CurrencyRate" }
+              schema: { $ref: "#/components/schemas/ListCurrencyRatesResponse" }
         default: { $ref: "#/components/responses/Problem" }
-    put:
+
+  /currencyRates/{currencyRate}:
+    parameters: [{ $ref: "#/components/parameters/CurrencyRate" }]
+    get:
       tags: [Finance]
-      operationId: upsertCurrencyRates
-      summary: 為替レートを作成または更新する
-      description: 日次レートを作成または更新する (同じ要求を繰り返しても結果は変わらない)。
+      operationId: getCurrencyRate
+      summary: 為替レートを取得する
+      security: [{ oidc: [currency-rates.read] }]
+      responses:
+        "200":
+          description: 為替レート
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrencyRate" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /currencyRates:batchUpdate:
+    post:
+      tags: [Finance]
+      operationId: batchUpdateCurrencyRates
+      summary: 為替レートをまとめて更新する
+      description: |
+        日次レートを更新する。`allowMissing` が true の場合、存在しないレートは作成する。
+        1 件でも誤りがあれば、すべて取り消す。同じ要求を繰り返しても結果は変わらない。
       security: [{ oidc: [currency-rates.write] }]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [items]
-              properties:
-                items:
-                  type: array
-                  minItems: 1
-                  items: { $ref: "#/components/schemas/CurrencyRate" }
+              { $ref: "#/components/schemas/BatchUpdateCurrencyRatesRequest" }
       responses:
-        "204": { description: 作成または更新した }
+        "200":
+          description: 更新後の為替レート
+          content:
+            application/json:
+              schema:
+                {
+                  $ref: "#/components/schemas/BatchUpdateCurrencyRatesResponse",
+                }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ------------------------------------------------------------------- 受注
-  /sales-orders:
+  /fiscalPeriods:
+    get:
+      tags: [Finance]
+      operationId: listFiscalPeriods
+      summary: 会計期間の一覧を取得する
+      security: [{ oidc: [finance.read] }]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `fiscalYear`: `=` (値は整数で、引用符は不要)
+          schema: { type: string }
+      responses:
+        "200":
+          description: 会計期間の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListFiscalPeriodsResponse" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /fiscalPeriods/{fiscalPeriod}:
+    parameters: [{ $ref: "#/components/parameters/FiscalPeriod" }]
+    get:
+      tags: [Finance]
+      operationId: getFiscalPeriod
+      summary: 会計期間を取得する
+      security: [{ oidc: [finance.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/FiscalPeriod" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /fiscalPeriods/{fiscalPeriod}:close:
+    parameters: [{ $ref: "#/components/parameters/FiscalPeriod" }]
+    post:
+      tags: [Finance]
+      operationId: closeFiscalPeriod
+      summary: 会計期間を締める
+      description: |
+        月次締め (OPEN -> CLOSED)。以降、この期間の日付を持つ計上は、次の未締めの期間に移す。
+      security: [{ oidc: [finance.close] }]
+      responses:
+        "200": { $ref: "#/components/responses/FiscalPeriod" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  # ---------------------------------------------------------------------- 受注
+  /salesOrders:
     get:
       tags: [Sales orders]
       operationId: listSalesOrders
       summary: 受注の一覧を取得する
-      description: ロール `sales.rep` の利用者には、担当テリトリーの受注だけを返す。
+      description: |
+        ロール `sales.rep` の利用者には、担当テリトリーの受注だけを返す。
       security: [{ oidc: [orders.read] }]
       parameters:
-        - $ref: "#/components/parameters/UpdatedSince"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
-        - { name: accountNumber, in: query, schema: { type: string } }
-        - name: status
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
           in: query
-          schema: { $ref: "#/components/schemas/SalesOrderStatus" }
-        - name: orderDateFrom
-          in: query
-          schema: { type: string, format: date }
-        - name: orderDateTo
-          in: query
-          schema: { type: string, format: date }
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+            * `customer`、`state`: `=`
+            * `orderDate`: `=`、`<`、`<=`、`>`、`>=`
+          schema: { type: string }
       responses:
         "200":
           description: 受注の一覧の 1 ページ
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SalesOrderPage" }
+              schema: { $ref: "#/components/schemas/ListSalesOrdersResponse" }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Sales orders]
@@ -578,93 +801,81 @@ paths:
       summary: 受注を作成する
       description: |
         DRAFT の受注を作成する。価格は、`orderDate` 時点の得意先の価格表から決定し、最も有利な特売を適用する。
-        `unitPrice` または `unitPriceDiscount` を指定すると、両方の代わりに使用する
-        (`orders.price_override` が必要)。
+        明細に `unitPrice` または `discountRate` を指定すると、特売を適用せず、交渉した価格として使用する
+        (ロール `sales.manager` とスコープ `orders.price_override` が必要)。
       security: [{ oidc: [orders.write] }]
-      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SalesOrderInput" }
+            schema: { $ref: "#/components/schemas/SalesOrder" }
       responses:
-        "201":
-          description: 作成した受注
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-            Location: { schema: { type: string } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SalesOrder" }
+        "201": { $ref: "#/components/responses/SalesOrderCreated" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /sales-orders/{salesOrderNumber}:
-    parameters: [{ $ref: "#/components/parameters/SalesOrderNumber" }]
+  /salesOrders/{salesOrder}:
+    parameters: [{ $ref: "#/components/parameters/SalesOrder" }]
     get:
       tags: [Sales orders]
       operationId: getSalesOrder
       summary: 受注を取得する
       security: [{ oidc: [orders.read] }]
       responses:
-        "200":
-          description: 受注と明細
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SalesOrder" }
+        "200": { $ref: "#/components/responses/SalesOrder" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /sales-orders/{salesOrderNumber}:confirm:
-    parameters: [{ $ref: "#/components/parameters/SalesOrderNumber" }]
+  /salesOrders/{salesOrder}:confirm:
+    parameters: [{ $ref: "#/components/parameters/SalesOrder" }]
     post:
       tags: [Sales orders]
       operationId: confirmSalesOrder
       summary: 受注を確定する
       description: |
         DRAFT -> CONFIRMED。ただし、売掛金の残高、未完了の受注、この受注の合計が得意先の与信限度額を
-        超過する場合は、DRAFT -> CREDIT_HOLD とする。
+        超過する場合と、得意先の `creditState` が ACTIVE でない場合は、DRAFT -> CREDIT_HOLD とする。
       security: [{ oidc: [orders.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       responses:
         "200": { $ref: "#/components/responses/SalesOrder" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /sales-orders/{salesOrderNumber}:release-credit-hold:
-    parameters: [{ $ref: "#/components/parameters/SalesOrderNumber" }]
+  /salesOrders/{salesOrder}:releaseCreditHold:
+    parameters: [{ $ref: "#/components/parameters/SalesOrder" }]
     post:
       tags: [Sales orders]
       operationId: releaseCreditHold
       summary: 受注の与信保留を解除する
-      description: CREDIT_HOLD -> CONFIRMED。ロール `credit.controller` が必要である。
+      description: |
+        CREDIT_HOLD -> CONFIRMED。ロール `credit.controller` が必要である。
       security: [{ oidc: [credit.approve] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       responses:
         "200": { $ref: "#/components/responses/SalesOrder" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /sales-orders/{salesOrderNumber}:cancel:
-    parameters: [{ $ref: "#/components/parameters/SalesOrderNumber" }]
+  /salesOrders/{salesOrder}:cancel:
+    parameters: [{ $ref: "#/components/parameters/SalesOrder" }]
     post:
       tags: [Sales orders]
       operationId: cancelSalesOrder
       summary: 受注を取り消す
       security: [{ oidc: [orders.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [reasonCode]
-              properties:
-                reasonCode: { $ref: "#/components/schemas/CancelReasonCode" }
-                note: { type: string }
+            schema: { $ref: "#/components/schemas/CancelSalesOrderRequest" }
       responses:
         "200": { $ref: "#/components/responses/SalesOrder" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ------------------------------------------------------------- 出荷と返品
+  # ---------------------------------------------------------------- 出荷と返品
   /shipments:
     get:
       tags: [Fulfillment]
@@ -672,42 +883,53 @@ paths:
       summary: 出荷の一覧を取得する
       security: [{ oidc: [shipments.read] }]
       parameters:
-        - $ref: "#/components/parameters/UpdatedSince"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
       responses:
         "200":
           description: 出荷の一覧の 1 ページ
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ShipmentPage" }
+              schema: { $ref: "#/components/schemas/ListShipmentsResponse" }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Fulfillment]
       operationId: createShipment
       summary: 出荷を計画する
-      description: CONFIRMED または PARTIALLY_SHIPPED の受注について、出荷を計画する。分納もできる。
+      description: |
+        CONFIRMED または PARTIALLY_SHIPPED の受注について、出荷を計画する。分納もできる。
       security: [{ oidc: [shipments.write] }]
-      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/ShipmentInput" }
+            schema: { $ref: "#/components/schemas/Shipment" }
       responses:
-        "201":
-          description: 作成した出荷
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Shipment" }
+        "201": { $ref: "#/components/responses/ShipmentCreated" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /shipments/{shipmentNumber}:ship:
-    parameters:
-      - name: shipmentNumber
-        in: path
-        required: true
-        schema: { type: string }
+  /shipments/{shipment}:
+    parameters: [{ $ref: "#/components/parameters/Shipment" }]
+    get:
+      tags: [Fulfillment]
+      operationId: getShipment
+      summary: 出荷を取得する
+      security: [{ oidc: [shipments.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Shipment" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /shipments/{shipment}:ship:
+    parameters: [{ $ref: "#/components/parameters/Shipment" }]
     post:
       tags: [Fulfillment]
       operationId: shipShipment
@@ -716,178 +938,105 @@ paths:
         商品を出庫する。`shipDate` (売上の計上日) を設定する。`shipDate` の会計期間が CLOSED の場合、
         `postingDate` は次の未締めの期間の初日になる。
       security: [{ oidc: [shipments.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [shipDate]
-              properties:
-                shipDate: { type: string, format: date }
-                pickedAt:
-                  type: string
-                  format: date-time
-                  description: WMS が報告した発生日時。既定値は現在の日時
-                shippedAt:
-                  type: string
-                  format: date-time
-                  description: WMS が報告した発生日時。既定値は現在の日時
-                shipMethodCode:
-                  type: string
-                  description: "`/ship-methods` を参照。既定値は `CARRIER_A`"
-                trackingNumber: { type: string }
+            schema: { $ref: "#/components/schemas/ShipShipmentRequest" }
       responses:
-        "200":
-          description: 出荷済みの出荷
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Shipment" }
+        "200": { $ref: "#/components/responses/Shipment" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /shipments/{shipmentNumber}:
-    get:
-      tags: [Fulfillment]
-      operationId: getShipment
-      summary: 出荷を取得する
-      security: [{ oidc: [shipments.read] }]
-      parameters:
-        - name: shipmentNumber
-          in: path
-          required: true
-          schema: { type: string }
-      responses:
-        "200":
-          description: 出荷
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Shipment" }
-        default: { $ref: "#/components/responses/Problem" }
-
-  /shipments/{shipmentNumber}:deliver:
-    parameters:
-      - name: shipmentNumber
-        in: path
-        required: true
-        schema: { type: string }
+  /shipments/{shipment}:deliver:
+    parameters: [{ $ref: "#/components/parameters/Shipment" }]
     post:
       tags: [Fulfillment]
       operationId: deliverShipment
       summary: 出荷の配達完了を記録する
-      description: 運送会社が報告した配達の証明。
+      description: |
+        運送会社が報告した配達の証明。
       security: [{ oidc: [shipments.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         content:
           application/json:
-            schema:
-              type: object
-              properties:
-                deliveredAt:
-                  type: string
-                  format: date-time
-                  description: 発生日時。既定値は現在の日時
+            schema: { $ref: "#/components/schemas/DeliverShipmentRequest" }
       responses:
-        "200":
-          description: 配達済みの出荷
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Shipment" }
+        "200": { $ref: "#/components/responses/Shipment" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /shipments/{shipmentNumber}:cancel:
-    parameters:
-      - name: shipmentNumber
-        in: path
-        required: true
-        schema: { type: string }
+  /shipments/{shipment}:cancel:
+    parameters: [{ $ref: "#/components/parameters/Shipment" }]
     post:
       tags: [Fulfillment]
       operationId: cancelShipment
       summary: 出荷を取り消す
-      description: 取り消せるのは、PLANNED または PICKED の出荷だけである。
+      description: |
+        取り消せるのは、PLANNED または PICKED の出荷だけである。
       security: [{ oidc: [shipments.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       responses:
-        "200":
-          description: 取り消した出荷
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Shipment" }
+        "200": { $ref: "#/components/responses/Shipment" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /sales-returns:
+  /salesReturns:
     get:
       tags: [Fulfillment]
       operationId: listSalesReturns
       summary: 返品の一覧を取得する
       security: [{ oidc: [shipments.read] }]
       parameters:
-        - $ref: "#/components/parameters/UpdatedSince"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
       responses:
         "200":
           description: 返品の一覧の 1 ページ
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/SalesReturn" }
-                  nextCursor: { type: [string, "null"] }
+              schema: { $ref: "#/components/schemas/ListSalesReturnsResponse" }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Fulfillment]
       operationId: createSalesReturn
       summary: 返品を依頼する
-      description: 返品依頼 (RMA)。営業担当者が得意先に代わって登録する。
+      description: |
+        返品依頼 (RMA)。営業担当者が得意先に代わって登録する。
       security: [{ oidc: [orders.write] }]
-      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SalesReturnInput" }
+            schema: { $ref: "#/components/schemas/SalesReturn" }
       responses:
-        "201":
-          description: 作成した返品
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SalesReturn" }
+        "201": { $ref: "#/components/responses/SalesReturnCreated" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /sales-returns/{returnNumber}:
+  /salesReturns/{salesReturn}:
+    parameters: [{ $ref: "#/components/parameters/SalesReturn" }]
     get:
       tags: [Fulfillment]
       operationId: getSalesReturn
       summary: 返品を取得する
       security: [{ oidc: [shipments.read] }]
-      parameters:
-        - name: returnNumber
-          in: path
-          required: true
-          schema: { type: string }
       responses:
-        "200":
-          description: 返品
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SalesReturn" }
+        "200": { $ref: "#/components/responses/SalesReturn" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /sales-returns/{returnNumber}:receive:
-    parameters:
-      - name: returnNumber
-        in: path
-        required: true
-        schema: { type: string }
+  /salesReturns/{salesReturn}:receive:
+    parameters: [{ $ref: "#/components/parameters/SalesReturn" }]
     post:
       tags: [Fulfillment]
       operationId: receiveSalesReturn
@@ -896,88 +1045,76 @@ paths:
         返品された商品を倉庫で受領する。都度請求の得意先には赤伝をすぐに発行し、
         締め請求の得意先には次の請求処理で発行する。
       security: [{ oidc: [shipments.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [receivedDate]
-              properties:
-                receivedDate: { type: string, format: date }
-                disposition:
-                  { type: string, enum: [RESTOCK, SCRAP, RETURN_TO_VENDOR] }
+            schema: { $ref: "#/components/schemas/ReceiveSalesReturnRequest" }
       responses:
-        "200":
-          description: 受領済みの返品
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SalesReturn" }
+        "200": { $ref: "#/components/responses/SalesReturn" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /sales-returns/{returnNumber}:reject:
-    parameters:
-      - name: returnNumber
-        in: path
-        required: true
-        schema: { type: string }
+  /salesReturns/{salesReturn}:reject:
+    parameters: [{ $ref: "#/components/parameters/SalesReturn" }]
     post:
       tags: [Fulfillment]
       operationId: rejectSalesReturn
       summary: 返品を拒否する
       security: [{ oidc: [shipments.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       responses:
-        "200":
-          description: 拒否した返品
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SalesReturn" }
+        "200": { $ref: "#/components/responses/SalesReturn" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ------------------------------------------------------------------- 請求
-  /billing-runs:
+  # ---------------------------------------------------------------------- 請求
+  /billingRuns:
+    get:
+      tags: [Billing]
+      operationId: listBillingRuns
+      summary: 請求処理の一覧を取得する
+      security: [{ oidc: [billing.read] }]
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 請求処理の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListBillingRunsResponse" }
+        default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [Billing]
-      operationId: startBillingRun
-      summary: 請求処理を開始する
+      operationId: createBillingRun
+      summary: 請求処理を実行する
       description: |
         締め処理。指定した締日の支払条件を持つ得意先ごとに、`closingDate` までの未請求の出荷明細と
-        受領済みの返品から、締め請求の請求書を 1 件作成する。非同期で実行する。
+        受領済みの返品から、締め請求の請求書を 1 件作成する。すべての請求書を作成してから応答する。
       security: [{ oidc: [billing.run] }]
-      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [closingDate]
-              properties:
-                closingDate: { type: string, format: date }
+            schema: { $ref: "#/components/schemas/BillingRun" }
       responses:
-        "202":
-          description: 受け付けた請求処理
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/BillingRun" }
+        "201": { $ref: "#/components/responses/BillingRunCreated" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /billing-runs/{runNumber}:
+  /billingRuns/{billingRun}:
+    parameters: [{ $ref: "#/components/parameters/BillingRun" }]
     get:
       tags: [Billing]
       operationId: getBillingRun
       summary: 請求処理を取得する
       security: [{ oidc: [billing.read] }]
-      parameters:
-        - name: runNumber
-          in: path
-          required: true
-          schema: { type: string }
       responses:
         "200":
-          description: 請求処理の状態
+          description: 請求処理
           content:
             application/json:
               schema: { $ref: "#/components/schemas/BillingRun" }
@@ -990,229 +1127,174 @@ paths:
       summary: 請求書の一覧を取得する
       security: [{ oidc: [billing.read] }]
       parameters:
-        - $ref: "#/components/parameters/UpdatedSince"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
-        - { name: accountNumber, in: query, schema: { type: string } }
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+            * `customer`: `=`
+          schema: { type: string }
       responses:
         "200":
           description: 請求書の一覧の 1 ページ
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/InvoicePage" }
+              schema: { $ref: "#/components/schemas/ListInvoicesResponse" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /invoices/{invoiceNumber}:
+  /invoices/{invoice}:
+    parameters: [{ $ref: "#/components/parameters/Invoice" }]
     get:
       tags: [Billing]
       operationId: getInvoice
       summary: 請求書を取得する
       security: [{ oidc: [billing.read] }]
-      parameters:
-        - name: invoiceNumber
-          in: path
-          required: true
-          schema: { type: string }
       responses:
-        "200":
-          description: 請求書と、その明細および税率別の集計
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Invoice" }
+        "200": { $ref: "#/components/responses/Invoice" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # ------------------------------------------------------------------- 債権
+  # ---------------------------------------------------------------------- 債権
   /receipts:
-    post:
-      tags: [Receivables]
-      operationId: createReceipt
-      summary: 入金を登録する
-      description: |
-        入金を登録する (通常は銀行の入出金明細の取り込みによる)。
-        `payerName` を登録済みの振込名義と照合して、得意先を特定する。
-        一致する名義がない場合、入金は UNIDENTIFIED のままになる。
-      security: [{ oidc: [receivables.write] }]
-      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ReceiptInput" }
-      responses:
-        "201":
-          description: 作成した入金
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Receipt" }
-        default: { $ref: "#/components/responses/Problem" }
     get:
       tags: [Receivables]
       operationId: listReceipts
       summary: 入金の一覧を取得する
       security: [{ oidc: [receivables.read] }]
       parameters:
-        - $ref: "#/components/parameters/UpdatedSince"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
       responses:
         "200":
           description: 入金の一覧の 1 ページ
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ReceiptPage" }
+              schema: { $ref: "#/components/schemas/ListReceiptsResponse" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [Receivables]
+      operationId: createReceipt
+      summary: 入金を登録する
+      description: |
+        入金を登録する (通常は銀行の入出金明細の取り込みによる)。
+        `payer` を登録済みの振込名義と照合して、得意先を特定する。
+        一致する名義がない場合、入金は UNIDENTIFIED のままになる。
+      security: [{ oidc: [receivables.write] }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Receipt" }
+      responses:
+        "201": { $ref: "#/components/responses/ReceiptCreated" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /receipts/{receiptNumber}:
+  /receipts/{receipt}:
+    parameters: [{ $ref: "#/components/parameters/Receipt" }]
     get:
       tags: [Receivables]
       operationId: getReceipt
       summary: 入金を取得する
       security: [{ oidc: [receivables.read] }]
-      parameters:
-        - name: receiptNumber
-          in: path
-          required: true
-          schema: { type: string }
       responses:
-        "200":
-          description: 入金と消込
-          headers: { ETag: { $ref: "#/components/headers/ETag" } }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Receipt" }
+        "200": { $ref: "#/components/responses/Receipt" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /receipts/{receiptNumber}:identify:
-    parameters:
-      - name: receiptNumber
-        in: path
-        required: true
-        schema: { type: string }
+  /receipts/{receipt}:identify:
+    parameters: [{ $ref: "#/components/parameters/Receipt" }]
     post:
       tags: [Receivables]
       operationId: identifyReceipt
       summary: 未確認入金を得意先に割り当てる
-      description: UNIDENTIFIED の入金を得意先に割り当てる。振込名義を新しい別名として登録することもできる。
+      description: |
+        UNIDENTIFIED の入金を得意先に割り当てる。振込名義を新しい別名として登録することもできる。
       security: [{ oidc: [receivables.write] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [accountNumber]
-              properties:
-                accountNumber: { type: string }
-                registerPayerAlias: { type: boolean, default: false }
+            schema: { $ref: "#/components/schemas/IdentifyReceiptRequest" }
       responses:
-        "200":
-          description: 得意先を特定した入金
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Receipt" }
+        "200": { $ref: "#/components/responses/Receipt" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /receipts/{receiptNumber}/applications:
-    parameters:
-      - name: receiptNumber
-        in: path
-        required: true
-        schema: { type: string }
+  /receipts/{receipt}:apply:
+    parameters: [{ $ref: "#/components/parameters/Receipt" }]
     post:
       tags: [Receivables]
       operationId: applyReceipt
       summary: 入金を請求書に消し込む
-      description: 消込。追加専用である。取り消す場合は、`reversesApplicationId` を指定した消込を登録する。
+      description: |
+        消込。追加専用である。取り消す場合は、`reversedApplicationId` を指定した消込を登録する。
       security: [{ oidc: [receivables.write] }]
-      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [applications]
-              properties:
-                applications:
-                  type: array
-                  minItems: 1
-                  items: { $ref: "#/components/schemas/ApplicationInput" }
+            schema: { $ref: "#/components/schemas/ApplyReceiptRequest" }
       responses:
-        "201":
-          description: 消込後の入金
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Receipt" }
+        "200": { $ref: "#/components/responses/Receipt" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /receivables/open-items:
+  /openItems:
     get:
       tags: [Receivables]
       operationId: listOpenItems
       summary: 未消込の請求書の一覧を取得する
+      description: |
+        `asOf` の業務日付に残高がある請求書と赤伝を返す (売掛金の年齢分析に使用する)。
       security: [{ oidc: [receivables.read] }]
       parameters:
-        - { name: accountNumber, in: query, schema: { type: string } }
-        - { name: asOf, in: query, schema: { type: string, format: date } }
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/AsOf"
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `customer`: `=`
+          schema: { type: string }
       responses:
         "200":
-          description: 未消込の請求書 (売掛金の年齢分析に使用する)
+          description: 未消込の請求書の一覧の 1 ページ
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/OpenItem" }
-                  nextCursor: { type: [string, "null"] }
+              schema: { $ref: "#/components/schemas/ListOpenItemsResponse" }
         default: { $ref: "#/components/responses/Problem" }
 
-  # -------------------------------------------------------------------- 運用
-  /fiscal-periods:
+  /openItems/{openItem}:
+    parameters: [{ $ref: "#/components/parameters/OpenItem" }]
     get:
-      tags: [Operations]
-      operationId: listFiscalPeriods
-      summary: 会計期間の一覧を取得する
-      security: [{ oidc: [finance.read] }]
+      tags: [Receivables]
+      operationId: getOpenItem
+      summary: 未消込の請求書を取得する
+      description: |
+        `asOf` の業務日付に残高がない場合は 404 を返す。
+      security: [{ oidc: [receivables.read] }]
       parameters:
-        - { name: fiscalYear, in: query, schema: { type: integer } }
+        - $ref: "#/components/parameters/AsOf"
       responses:
         "200":
-          description: 会計期間
+          description: 未消込の請求書
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/FiscalPeriod" }
-        default: { $ref: "#/components/responses/Problem" }
-
-  /fiscal-periods/{fiscalYear}/{fiscalPeriod}:close:
-    post:
-      tags: [Operations]
-      operationId: closeFiscalPeriod
-      summary: 会計期間を締める
-      description: 月次締め。以降、この期間の日付を持つ計上は、次の未締めの期間に移す。
-      security: [{ oidc: [finance.close] }]
-      parameters:
-        - name: fiscalYear
-          in: path
-          required: true
-          schema: { type: integer }
-        - name: fiscalPeriod
-          in: path
-          required: true
-          schema: { type: integer, minimum: 1, maximum: 12 }
-      responses:
-        "204": { description: 締めた }
+              schema: { $ref: "#/components/schemas/OpenItem" }
         default: { $ref: "#/components/responses/Problem" }
 
 components:
@@ -1229,6 +1311,9 @@ components:
     ETag:
       description: '引用符で囲んだ行の版数 (例: "7")'
       schema: { type: string }
+    Location:
+      description: 作成したリソースの URL
+      schema: { type: string }
 
   parameters:
     IdempotencyKey:
@@ -1240,30 +1325,137 @@ components:
       name: If-Match
       in: header
       required: true
+      description: 取得時の `ETag` の値
       schema: { type: string }
-    UpdatedSince:
-      name: updatedSince
+    PageSize:
+      name: pageSize
       in: query
-      description: updatedAt がこの日時以降の行を返す (増分抽出のウォーターマーク)。
-      schema: { type: string, format: date-time }
-    Cursor:
-      name: cursor
+      description: 1 ページの最大件数。省略または 0 の場合は 100、1000 を超える場合は 1000 とする。
+      schema: { type: integer, format: int32, minimum: 0, default: 100 }
+    PageToken:
+      name: pageToken
       in: query
+      description: 前のページの `nextPageToken`
       schema: { type: string }
-    Limit:
-      name: limit
+    AsOf:
+      name: asOf
       in: query
-      schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
-    AccountNumber:
-      name: accountNumber
+      description: 基準とする業務日付。省略時は当日
+      schema: { type: string, format: date }
+    Customer:
+      name: customer
       in: path
       required: true
+      description: "得意先コード (例: `C000001`)"
       schema: { type: string }
-    SalesOrderNumber:
-      name: salesOrderNumber
+    SalesTerritory:
+      name: salesTerritory
       in: path
       required: true
-      schema: { type: string, pattern: "^SO-[0-9]{6}-[0-9]{6}$" }
+      description: "テリトリーのコード (例: `JP-EAST`)"
+      schema: { type: string }
+    StateProvince:
+      name: stateProvince
+      in: path
+      required: true
+      description: "国コードと都道府県・州コード (例: `JP-13`)"
+      schema: { type: string }
+    Employee:
+      name: employee
+      in: path
+      required: true
+      description: "従業員番号 (例: `E0101`)"
+      schema: { type: string }
+    Location:
+      name: location
+      in: path
+      required: true
+      description: "物流センターのコード (例: `WH-KANTO`)"
+      schema: { type: string }
+    ShipMethod:
+      name: shipMethod
+      in: path
+      required: true
+      description: "運送方法のコード (例: `CARRIER_A`)"
+      schema: { type: string }
+    Product:
+      name: product
+      in: path
+      required: true
+      description: "商品番号 (例: `BK-R93R-56`)"
+      schema: { type: string }
+    PriceList:
+      name: priceList
+      in: path
+      required: true
+      description: "価格表のコード (例: `PL-JP-DEALER`)"
+      schema: { type: string }
+    Price:
+      name: price
+      in: path
+      required: true
+      description: "価格の対象の商品番号 (例: `BK-R93R-56`)"
+      schema: { type: string }
+    SpecialOffer:
+      name: specialOffer
+      in: path
+      required: true
+      description: "特売のコード (例: `VOL-BIKE-20`)"
+      schema: { type: string }
+    CurrencyRate:
+      name: currencyRate
+      in: path
+      required: true
+      description: "通貨の組と業務日付 (例: `usd-jpy-2026-04-01`)"
+      schema: { type: string }
+    FiscalPeriod:
+      name: fiscalPeriod
+      in: path
+      required: true
+      description: "会計年度と期間の番号 (例: `fy2026-p01`)"
+      schema: { type: string }
+    SalesOrder:
+      name: salesOrder
+      in: path
+      required: true
+      description: "受注番号 (例: `SO-202701-000123`)"
+      schema: { type: string }
+    Shipment:
+      name: shipment
+      in: path
+      required: true
+      description: "出荷番号"
+      schema: { type: string }
+    SalesReturn:
+      name: salesReturn
+      in: path
+      required: true
+      description: "返品番号"
+      schema: { type: string }
+    BillingRun:
+      name: billingRun
+      in: path
+      required: true
+      description: "請求処理の番号 (例: `BR-20270131-0001`)"
+      schema: { type: string }
+    Invoice:
+      name: invoice
+      in: path
+      required: true
+      description: "請求書番号"
+      schema: { type: string }
+    Receipt:
+      name: receipt
+      in: path
+      required: true
+      description: "入金番号"
+      schema: { type: string }
+    OpenItem:
+      name: openItem
+      in: path
+      required: true
+      description: "請求書番号"
+      schema: { type: string }
 
   responses:
     Problem:
@@ -1271,14 +1463,160 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    Customer:
+      description: 得意先
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Customer" }
+    CustomerCreated:
+      description: 作成した得意先
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+        Location: { $ref: "#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Customer" }
+    SalesTerritory:
+      description: 販売テリトリー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesTerritory" }
+    StateProvince:
+      description: 都道府県・州
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/StateProvince" }
+    Employee:
+      description: 従業員
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Employee" }
+    Location:
+      description: 物流センター
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Location" }
+    ShipMethod:
+      description: 運送方法
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ShipMethod" }
+    Product:
+      description: 商品
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Product" }
+    ProductCreated:
+      description: 作成した商品
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+        Location: { $ref: "#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Product" }
+    PriceList:
+      description: 価格表
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/PriceList" }
+    SpecialOffer:
+      description: 特売と対象の商品
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SpecialOffer" }
+    SpecialOfferCreated:
+      description: 作成した特売と対象の商品
+      headers:
+        Location: { $ref: "#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SpecialOffer" }
+    FiscalPeriod:
+      description: 会計期間
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/FiscalPeriod" }
     SalesOrder:
-      description: 受注
-      headers: { ETag: { $ref: "#/components/headers/ETag" } }
+      description: 受注と明細
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/SalesOrder" }
+    SalesOrderCreated:
+      description: 作成した受注と明細
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+        Location: { $ref: "#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesOrder" }
+    Shipment:
+      description: 出荷
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Shipment" }
+    ShipmentCreated:
+      description: 作成した出荷
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+        Location: { $ref: "#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Shipment" }
+    SalesReturn:
+      description: 返品
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesReturn" }
+    SalesReturnCreated:
+      description: 作成した返品
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+        Location: { $ref: "#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesReturn" }
+    BillingRunCreated:
+      description: 作成した請求処理
+      headers:
+        Location: { $ref: "#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/BillingRun" }
+    Invoice:
+      description: 請求書と、その明細および税率別の集計
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Invoice" }
+    Receipt:
+      description: 入金と消込
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Receipt" }
+    ReceiptCreated:
+      description: 作成した入金と消込
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
+        Location: { $ref: "#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Receipt" }
 
   schemas:
+    # ------------------------------------------------------------- 共通の型
     Problem:
       type: object
       properties:
@@ -1298,99 +1636,155 @@ components:
 
     Audit:
       type: object
-      required: [createdAt, createdBy, updatedAt, updatedBy, rowVersion]
+      required: [createTime, creator, updateTime, updater, rowVersion]
       properties:
-        createdAt: { type: string, format: date-time, readOnly: true }
-        createdBy: { type: string, readOnly: true }
-        updatedAt: { type: string, format: date-time, readOnly: true }
-        updatedBy: { type: string, readOnly: true }
+        createTime: { type: string, format: date-time, readOnly: true }
+        creator: { type: string, readOnly: true }
+        updateTime: { type: string, format: date-time, readOnly: true }
+        updater: { type: string, readOnly: true }
         rowVersion: { type: integer, readOnly: true }
 
+    NextPageToken:
+      type: string
+      description: 次のページを取得するための値。最後のページでは省略する。
+
+    ResourceId:
+      type: string
+      pattern: "^[A-Z][A-Z0-9_-]{0,61}[A-Z0-9]$"
+
+    CurrencyCode:
+      type: string
+      pattern: "^[A-Z]{3}$"
+      description: ISO 4217 の通貨コード
+
+    RegionCode:
+      type: string
+      pattern: "^[A-Z]{2}$"
+      description: CLDR の地域コード
+
     Money:
-      type: string
-      pattern: '^-?[0-9]+(\.[0-9]{1,4})?$'
-      description: 2 進浮動小数点数の誤差を避けるため、10 進数を文字列で表す。
-
-    CustomerSegment:
-      type: string
-      enum:
-        - MASS_RETAILER
-        - SPECIALTY_DEALER
-        - ECOMMERCE
-        - CORPORATE
-        - OVERSEAS_DISTRIBUTOR
-
-    CustomerInput:
       type: object
-      required:
-        - accountNumber
-        - name
-        - customerSegment
-        - territoryCode
-        - priceListCode
-        - paymentTermCode
-        - currencyCode
-        - addresses
+      description: |
+        金額 (`google.type.Money`)。例えば -1234.5 USD は
+        `{"currencyCode": "USD", "units": "-1234", "nanos": -500000000}` である。
+        `units` と `nanos` の符号は揃える。応答には 3 項目をすべて含む。
+      required: [currencyCode]
       properties:
-        accountNumber: { type: string }
-        name: { type: string }
-        nameKana: { type: [string, "null"] }
-        corporateNumber: { type: [string, "null"], pattern: "^[0-9]{13}$" }
-        customerSegment: { $ref: "#/components/schemas/CustomerSegment" }
-        parentAccountNumber: { type: [string, "null"] }
-        territoryCode: { type: string }
-        salesPersonNumber: { type: [string, "null"] }
-        priceListCode: { type: string }
-        paymentTermCode: { type: string }
-        currencyCode: { type: string, minLength: 3, maxLength: 3 }
-        taxTreatment: { type: [string, "null"], enum: [DOMESTIC, EXPORT, null] }
-        creditLimitJpy:
-          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
-        invoiceDeliveryMethod:
-          { type: [string, "null"], enum: [EDI, EMAIL, POST, PORTAL, null] }
-        onboardedOn: { type: [string, "null"], format: date }
-        payerAliases: { type: array, items: { type: string } }
-        addresses:
-          type: array
-          minItems: 1
-          description: "`Billing` と `Shipping` の住所がそれぞれ 1 件以上必要である。1 件の住所が両方を兼ねてもよい。"
-          items: { $ref: "#/components/schemas/CustomerAddress" }
-        contacts:
-          type: [array, "null"]
-          items: { $ref: "#/components/schemas/CustomerContact" }
+        currencyCode: { $ref: "#/components/schemas/CurrencyCode" }
+        units:
+          type: string
+          format: int64
+          pattern: "^-?[0-9]+$"
+          default: "0"
+          description: 整数部
+        nanos:
+          type: integer
+          format: int32
+          minimum: -999999999
+          maximum: 999999999
+          default: 0
+          description: |
+            小数部 (10 億分の 1 単位)。小数第 5 位以下は指定できない。
+
+    Decimal:
+      type: object
+      description: |
+        10 進数 (`google.type.Decimal`)。例: `{"value": "1.5"}`。指数表記は使用できない。
+      required: [value]
+      properties:
+        value: { type: string, pattern: '^-?[0-9]+(\.[0-9]+)?$' }
+
+    # ------------------------------------------------------- 得意先と組織
+    Customer:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - title
+            - customerSegment
+            - salesTerritory
+            - priceList
+            - paymentTermCode
+            - currencyCode
+            - creditState
+            - addresses
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `customers/{customer}`"
+            title: { type: string, description: 得意先の正式名称 }
+            titleKana: { type: string }
+            corporateNumber: { type: string, pattern: "^[0-9]{13}$" }
+            customerSegment:
+              type: string
+              enum:
+                - MASS_RETAILER
+                - SPECIALTY_DEALER
+                - ECOMMERCE
+                - CORPORATE
+                - OVERSEAS_DISTRIBUTOR
+            parentCustomer:
+              type: string
+              description: "形式: `customers/{customer}`"
+            salesTerritory:
+              type: string
+              description: "形式: `salesTerritories/{salesTerritory}`"
+            salesEmployee:
+              type: string
+              description: "営業担当者。形式: `employees/{employee}`"
+            priceList:
+              type: string
+              description: "形式: `priceLists/{priceList}`"
+            paymentTermCode: { type: string }
+            currencyCode: { $ref: "#/components/schemas/CurrencyCode" }
+            taxTreatment: { type: string, enum: [DOMESTIC, EXPORT] }
+            creditLimit:
+              $ref: "#/components/schemas/Money"
+              description: 与信限度額。通貨は JPY だけを指定できる。省略時は 0
+            creditState:
+              type: string
+              readOnly: true
+              enum: [ACTIVE, ON_HOLD, BLOCKED]
+              description: 与信の状態。`:holdCredit`、`:blockCredit`、`:restoreCredit` で変更する。
+            active: { type: boolean, default: true }
+            invoiceDeliveryMethod:
+              { type: string, enum: [EDI, EMAIL, POST, PORTAL] }
+            onboardDate: { type: string, format: date }
+            payerAliases:
+              type: array
+              maxItems: 100
+              items: { type: string }
+            addresses:
+              type: array
+              minItems: 1
+              maxItems: 100
+              description: "`BILLING` と `SHIPPING` の住所がそれぞれ 1 件以上必要である。1 件の住所が両方を兼ねてもよい。"
+              items: { $ref: "#/components/schemas/CustomerAddress" }
+            contacts:
+              type: array
+              maxItems: 100
+              items: { $ref: "#/components/schemas/CustomerContact" }
 
     CustomerPatch:
       type: object
       properties:
-        name: { type: [string, "null"] }
-        territoryCode: { type: [string, "null"] }
-        salesPersonNumber: { type: [string, "null"] }
-        priceListCode: { type: [string, "null"] }
-        paymentTermCode: { type: [string, "null"] }
-        creditLimitJpy:
-          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
-        creditStatus:
-          { type: [string, "null"], enum: [ACTIVE, ON_HOLD, BLOCKED, null] }
-        isActive: { type: [boolean, "null"] }
-
-    Customer:
-      allOf:
-        - $ref: "#/components/schemas/CustomerInput"
-        - $ref: "#/components/schemas/Audit"
-        - type: object
-          properties:
-            creditStatus: { type: string, enum: [ACTIVE, ON_HOLD, BLOCKED] }
-            isActive: { type: boolean }
-          required: [creditStatus, isActive, contacts]
+        title: { type: string }
+        salesTerritory: { type: string }
+        salesEmployee: { type: [string, "null"] }
+        priceList: { type: string }
+        paymentTermCode: { type: string }
+        creditLimit: { $ref: "#/components/schemas/Money" }
+        active: { type: boolean }
 
     CustomerAddress:
       type: object
       required:
         - addressCode
         - addressTypes
-        - addressName
-        - countryRegionCode
-        - stateProvinceCode
+        - addressee
+        - stateProvince
         - city
         - addressLine1
       properties:
@@ -1398,391 +1792,354 @@ components:
         addressTypes:
           type: array
           minItems: 1
-          items: { type: string, enum: [Billing, Shipping] }
-        addressName: { type: string, description: 宛名 }
-        postalCode: { type: [string, "null"] }
-        countryRegionCode: { type: string }
-        stateProvinceCode: { type: string }
+          maxItems: 2
+          items: { type: string, enum: [BILLING, SHIPPING] }
+        addressee: { type: string, description: 宛名 }
+        postalCode: { type: string }
+        stateProvince:
+          type: string
+          description: "形式: `stateProvinces/{stateProvince}`"
         city: { type: string }
         addressLine1: { type: string }
-        addressLine2: { type: [string, "null"] }
+        addressLine2: { type: string }
 
     CustomerContact:
       type: object
       description: 個人情報 (PII)
-      required: [contactType, lastName, firstName]
+      required: [contactType, familyName, givenName]
       properties:
         contactType:
           type: string
           enum:
-            [Accounting Manager, Order Administrator, Owner, Purchasing Manager]
-        lastName: { type: string }
-        firstName: { type: string }
-        emailAddress: { type: [string, "null"], format: email }
-        phoneNumber: { type: [string, "null"] }
+            - ACCOUNTING_MANAGER
+            - ORDER_ADMINISTRATOR
+            - OWNER
+            - PURCHASING_MANAGER
+        familyName: { type: string }
+        givenName: { type: string }
+        emailAddress: { type: string, format: email }
+        phoneNumber: { type: string }
 
-    CustomerPage:
+    SalesTerritory:
       type: object
-      required: [items]
+      required: [name, displayName, group]
       properties:
-        items: { type: array, items: { $ref: "#/components/schemas/Customer" } }
-        nextCursor: { type: [string, "null"] }
+        name:
+          type: string
+          description: "形式: `salesTerritories/{salesTerritory}`"
+        displayName: { type: string }
+        regionCode:
+          $ref: "#/components/schemas/RegionCode"
+          description: テリトリーが複数の国にまたがる場合は省略する
+        group: { type: string }
+
+    StateProvince:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          required:
+            [name, displayName, displayNameEn, regionCode, salesTerritory]
+          properties:
+            name:
+              type: string
+              description: "形式: `stateProvinces/{stateProvince}`"
+            displayName: { type: string }
+            displayNameEn: { type: string }
+            regionCode: { $ref: "#/components/schemas/RegionCode" }
+            area: { type: string, description: 地方区分 }
+            salesTerritory:
+              type: string
+              description: "形式: `salesTerritories/{salesTerritory}`"
+
+    StateProvincePatch:
+      type: object
+      properties:
+        salesTerritory: { type: string }
+
+    Employee:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          required: [name, familyName, givenName, jobTitle, hireDate, active]
+          properties:
+            name:
+              type: string
+              description: "形式: `employees/{employee}`"
+            familyName: { type: string }
+            givenName: { type: string }
+            emailAddress: { type: string, description: 個人情報 (PII) }
+            department: { type: string, description: 現在の部門 }
+            jobTitle: { type: string }
+            managerEmployee:
+              type: string
+              description: "上司。形式: `employees/{employee}`"
+            salesTerritory:
+              type: string
+              description: |
+                現在の販売テリトリー。営業担当者にだけ設定する。
+                形式: `salesTerritories/{salesTerritory}`
+            hireDate: { type: string, format: date }
+            active: { type: boolean, description: 退職後は false }
+
+    # --------------------------------------------------------------- 商品
+    Location:
+      type: object
+      required: [name, displayName, stateProvince]
+      properties:
+        name: { type: string, description: "形式: `locations/{location}`" }
+        displayName: { type: string }
+        stateProvince:
+          type: string
+          description: "形式: `stateProvinces/{stateProvince}`"
+
+    ShipMethod:
+      type: object
+      required: [name, displayName]
+      properties:
+        name: { type: string, description: "形式: `shipMethods/{shipMethod}`" }
+        displayName: { type: string }
+
+    TaxCategoryCode:
+      type: string
+      enum: [STANDARD, REDUCED, EXEMPT, EXPORT]
 
     Product:
       allOf:
         - $ref: "#/components/schemas/Audit"
         - type: object
-          properties:
-            productNumber: { type: string }
-            janCode: { type: [string, "null"] }
-            name: { type: string }
-            nameEn: { type: string }
-            categoryCode: { type: string }
-            subcategoryCode: { type: string }
-            productModelCode: { type: [string, "null"] }
-            productLine:
-              type: [string, "null"]
-              enum: [R, M, T, S, null]
-              description: "Road, Mountain, Touring, Standard"
-            class:
-              type: [string, "null"]
-              enum: [H, M, L, null]
-              description: "High, Medium, Low"
-            style:
-              type: [string, "null"]
-              enum: [W, M, U, null]
-              description: "Womens, Mens, Universal"
-            color: { type: [string, "null"] }
-            size: { type: [string, "null"] }
-            sizeUnitMeasureCode: { type: [string, "null"] }
-            unitMeasureCode: { type: string }
-            taxCategoryCode: { type: string }
-            weight: { type: [string, "null"] }
-            weightUnitMeasureCode: { type: [string, "null"] }
-            listPrice: { $ref: "#/components/schemas/Money" }
-            standardCost: { $ref: "#/components/schemas/Money" }
-            sellStartDate: { type: string, format: date }
-            sellEndDate:
-              type: [string, "null"]
-              format: date
-              description: 販売の最終日
-            discontinuedDate: { type: [string, "null"], format: date }
           required:
-            - productNumber
             - name
-            - nameEn
+            - displayName
+            - displayNameEn
             - categoryCode
             - subcategoryCode
             - unitMeasureCode
             - taxCategoryCode
             - listPrice
             - standardCost
-            - sellStartDate
-
-    ProductInput:
-      type: object
-      required:
-        - productNumber
-        - name
-        - nameEn
-        - subcategoryCode
-        - unitMeasureCode
-        - taxCategoryCode
-        - listPrice
-        - standardCost
-        - sellStartDate
-      properties:
-        productNumber: { type: string }
-        janCode: { type: [string, "null"], pattern: "^[0-9]{13}$" }
-        name: { type: string }
-        nameEn: { type: string }
-        subcategoryCode: { type: string }
-        productModel:
-          type: [object, "null"]
-          description: 最初に使用したときに作成する。同じモデルの色違いとサイズ違いで共有する。
-          required: [productModelCode, name, nameEn]
+            - firstSellDate
           properties:
-            productModelCode: { type: string }
-            name: { type: string }
-            nameEn: { type: string }
-        productLine:
-          type: [string, "null"]
-          enum: [R, M, T, S, null]
-          description: "Road, Mountain, Touring, Standard"
-        class:
-          type: [string, "null"]
-          enum: [H, M, L, null]
-          description: "High, Medium, Low"
-        style:
-          type: [string, "null"]
-          enum: [W, M, U, null]
-          description: "Womens, Mens, Universal"
-        color: { type: [string, "null"] }
-        size: { type: [string, "null"] }
-        sizeUnitMeasureCode: { type: [string, "null"] }
-        weightUnitMeasureCode:
-          { type: [string, "null"], description: weight を指定する場合は必須 }
-        weight:
-          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
-        unitMeasureCode: { type: string }
-        taxCategoryCode: { type: string, enum: [STANDARD, REDUCED] }
-        listPrice: { $ref: "#/components/schemas/Money" }
-        standardCost: { $ref: "#/components/schemas/Money" }
-        sellStartDate: { type: string, format: date }
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `products/{product}`"
+            janCode: { type: string, pattern: "^[0-9]{13}$" }
+            displayName: { type: string }
+            displayNameEn: { type: string }
+            categoryCode: { type: string, readOnly: true }
+            subcategoryCode: { type: string }
+            productModel:
+              type: object
+              description: 最初に使用したときに作成する。同じモデルの色違いとサイズ違いで共有する。
+              required: [productModelCode, displayName, displayNameEn]
+              properties:
+                productModelCode: { type: string }
+                displayName: { type: string }
+                displayNameEn: { type: string }
+            productLine:
+              type: string
+              enum: [R, M, T, S]
+              description: "Road, Mountain, Touring, Standard"
+            productClass:
+              type: string
+              enum: [H, M, L]
+              description: "High, Medium, Low"
+            style:
+              type: string
+              enum: [W, M, U]
+              description: "Womens, Mens, Universal"
+            color: { type: string }
+            size: { type: string }
+            sizeUnitMeasureCode: { type: string }
+            weight: { $ref: "#/components/schemas/Decimal" }
+            weightUnitMeasureCode:
+              { type: string, description: weight を指定する場合は必須 }
+            unitMeasureCode: { type: string }
+            taxCategoryCode: { type: string, enum: [STANDARD, REDUCED] }
+            listPrice:
+              $ref: "#/components/schemas/Money"
+              description: 定価。通貨は JPY だけを指定できる
+            standardCost:
+              $ref: "#/components/schemas/Money"
+              description: 標準原価。通貨は JPY だけを指定できる
+            firstSellDate: { type: string, format: date }
+            lastSellDate: { type: string, format: date }
+            discontinuedDate: { type: string, format: date }
 
     ProductPatch:
       type: object
       properties:
-        name: { type: [string, "null"] }
-        listPrice:
-          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
-        standardCost:
-          { anyOf: [{ $ref: "#/components/schemas/Money" }, { type: "null" }] }
-        effectiveDate:
-          type: [string, "null"]
-          format: date
-          description: listPrice または standardCost を指定する場合は必須
-        sellEndDate:
-          type: [string, "null"]
-          format: date
-          description: 販売の最終日
+        displayName: { type: string }
+        lastSellDate: { type: [string, "null"], format: date }
         discontinuedDate: { type: [string, "null"], format: date }
 
-    ProductPage:
+    ReviseProductPriceRequest:
       type: object
-      required: [items]
+      required: [effectiveDate]
+      anyOf:
+        - required: [listPrice]
+        - required: [standardCost]
       properties:
-        items: { type: array, items: { $ref: "#/components/schemas/Product" } }
-        nextCursor: { type: [string, "null"] }
+        effectiveDate: { type: string, format: date, description: 適用開始日 }
+        listPrice: { $ref: "#/components/schemas/Money" }
+        standardCost: { $ref: "#/components/schemas/Money" }
+
+    PriceList:
+      type: object
+      required: [name, currencyCode]
+      properties:
+        name: { type: string, description: "形式: `priceLists/{priceList}`" }
+        currencyCode: { $ref: "#/components/schemas/CurrencyCode" }
 
     Price:
       type: object
+      required: [name, product, firstDate, unitPrice]
       properties:
-        productNumber: { type: string }
-        startDate: { type: string, format: date }
-        endDate:
-          type: [string, "null"]
-          format: date
-          description: この価格が有効な最終日
+        name:
+          type: string
+          description: |
+            形式: `priceLists/{priceList}/prices/{price}`。`{price}` は商品番号である。
+            価格を改定しても変わらず、どの期間の価格を返すかは `asOf` で決まる。
+        product: { type: string, description: "形式: `products/{product}`" }
+        firstDate: { type: string, format: date }
+        lastDate: { type: string, format: date }
         unitPrice: { $ref: "#/components/schemas/Money" }
-        currencyCode: { type: string }
-      required: [productNumber, startDate, unitPrice, currencyCode]
 
-    PriceRevisionInput:
+    RevisePricesRequest:
       type: object
-      required: [startDate, items]
+      required: [firstDate, prices]
       properties:
-        startDate: { type: string, format: date }
-        items:
+        firstDate: { type: string, format: date }
+        prices:
           type: array
           minItems: 1
+          maxItems: 1000
           items:
             type: object
-            required: [productNumber, unitPrice]
+            required: [product, unitPrice]
             properties:
-              productNumber: { type: string }
-              unitPrice: { $ref: "#/components/schemas/Money" }
+              product:
+                { type: string, description: "形式: `products/{product}`" }
+              unitPrice:
+                $ref: "#/components/schemas/Money"
+                description: 通貨は、価格表の通貨と同じでなければならない。
 
-    SpecialOfferInput:
+    RevisePricesResponse:
       type: object
-      required:
-        - specialOfferCode
-        - description
-        - discountPct
-        - type
-        - category
-        - startDate
-        - endDate
-        - productNumbers
+      required: [prices]
       properties:
-        specialOfferCode: { type: string }
-        description: { type: string }
-        discountPct:
-          {
-            type: string,
-            description: "割引率を小数で指定する (例: 5% は `0.05`)",
-          }
-        type:
-          type: string
-          description: "例: Volume Discount, Discontinued Product, New Product"
-        category: { type: string, description: "例: Reseller" }
-        startDate: { type: string, format: date }
-        endDate: { type: string, format: date, description: 最終日 }
-        minQty: { type: [integer, "null"], minimum: 0 }
-        maxQty: { type: [integer, "null"], minimum: 0 }
-        productNumbers: { type: array, items: { type: string } }
+        prices: { type: array, items: { $ref: "#/components/schemas/Price" } }
 
     SpecialOffer:
       allOf:
-        - $ref: "#/components/schemas/SpecialOfferInput"
         - $ref: "#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - description
+            - discountRate
+            - offerType
+            - category
+            - firstDate
+            - lastDate
+            - products
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `specialOffers/{specialOffer}`"
+            description: { type: string }
+            discountRate:
+              $ref: "#/components/schemas/Decimal"
+              description: '割引率 (例: 5% は `{"value": "0.05"}`)'
+            offerType:
+              type: string
+              description: "例: Volume Discount, Discontinued Product, New Product"
+            category: { type: string, description: "例: Reseller" }
+            firstDate: { type: string, format: date }
+            lastDate: { type: string, format: date }
+            minQuantity: { type: integer, minimum: 0, default: 0 }
+            maxQuantity: { type: integer, minimum: 0 }
+            products:
+              type: array
+              maxItems: 1000
+              description: "対象の商品。形式: `products/{product}`"
+              items: { type: string }
 
+    AddSpecialOfferProductRequest:
+      type: object
+      required: [product]
+      properties:
+        product: { type: string, description: "形式: `products/{product}`" }
+
+    # --------------------------------------------------------------- 財務
     CurrencyRate:
       type: object
       required:
+        - name
+        - baseCurrencyCode
+        - quoteCurrencyCode
         - currencyRateDate
-        - fromCurrencyCode
-        - toCurrencyCode
         - averageRate
         - endOfDayRate
       properties:
-        currencyRateDate: { type: string, format: date }
-        fromCurrencyCode: { type: string }
-        toCurrencyCode: { type: string, enum: [JPY] }
-        averageRate:
+        name:
           type: string
+          description: "形式: `currencyRates/{currencyRate}`。例: `currencyRates/usd-jpy-2026-04-01`"
+        baseCurrencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+          readOnly: true
+          description: 換算元の通貨 (例では `USD`)
+        quoteCurrencyCode:
+          $ref: "#/components/schemas/CurrencyCode"
+          readOnly: true
+          description: 換算先の通貨。常に `JPY`
+        currencyRateDate: { type: string, format: date, readOnly: true }
+        averageRate:
+          $ref: "#/components/schemas/Decimal"
           description: TTM (仲値)。受注と請求書は、このレートで換算する
-        endOfDayRate: { type: string }
+        endOfDayRate: { $ref: "#/components/schemas/Decimal" }
 
-    SalesTerritory:
+    BatchUpdateCurrencyRatesRequest:
       type: object
+      required: [requests]
       properties:
-        territoryCode: { type: string }
-        name: { type: string }
-        countryRegionCode:
-          type: [string, "null"]
-          description: テリトリーが複数の国にまたがる場合は null
-        groupName: { type: string }
-      required: [territoryCode, name, groupName]
+        allowMissing:
+          type: boolean
+          default: false
+          description: true の場合、存在しないレートを作成する。false の場合は 404 を返す。
+        requests:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            required: [currencyRate]
+            properties:
+              currencyRate: { $ref: "#/components/schemas/CurrencyRate" }
 
-    StateProvince:
-      allOf:
-        - $ref: "#/components/schemas/Audit"
-        - type: object
-          properties:
-            stateProvinceKey: { type: string }
-            countryRegionCode: { type: string }
-            stateProvinceCode: { type: string }
-            name: { type: string }
-            nameEn: { type: string }
-            areaName: { type: [string, "null"], description: 地方区分 }
-            territoryCode: { type: string }
-          required:
-            - stateProvinceKey
-            - countryRegionCode
-            - stateProvinceCode
-            - name
-            - nameEn
-            - territoryCode
-
-    Employee:
-      allOf:
-        - $ref: "#/components/schemas/Audit"
-        - type: object
-          properties:
-            employeeNumber: { type: string }
-            lastName: { type: string }
-            firstName: { type: string }
-            emailAddress:
-              { type: [string, "null"], description: 個人情報 (PII) }
-            departmentName: { type: [string, "null"], description: 現在の部門 }
-            jobTitle: { type: string }
-            managerEmployeeNumber: { type: [string, "null"] }
-            territoryCode:
-              type: [string, "null"]
-              description: 現在の販売テリトリー。営業担当者にだけ設定する
-            hireDate: { type: string, format: date }
-            currentFlag: { type: boolean, description: 退職後は false }
-          required:
-            - employeeNumber
-            - lastName
-            - firstName
-            - jobTitle
-            - hireDate
-            - currentFlag
-
-    Location:
+    BatchUpdateCurrencyRatesResponse:
       type: object
+      required: [currencyRates]
       properties:
-        locationCode: { type: string }
-        name: { type: string }
-        countryRegionCode: { type: string }
-        stateProvinceCode: { type: string }
-      required: [locationCode, name, countryRegionCode, stateProvinceCode]
-
-    ShipMethod:
-      type: object
-      properties:
-        shipMethodCode: { type: string }
-        name: { type: string }
-      required: [shipMethodCode, name]
+        currencyRates:
+          type: array
+          items: { $ref: "#/components/schemas/CurrencyRate" }
 
     FiscalPeriod:
       type: object
+      required: [name, fiscalYear, periodNumber, firstDate, lastDate, state]
       properties:
-        fiscalYear: { type: integer }
-        fiscalPeriod: { type: integer }
-        startDate: { type: string, format: date }
-        endDate: { type: string, format: date }
-        status: { type: string, enum: [OPEN, CLOSED] }
-      required: [fiscalYear, fiscalPeriod, startDate, endDate, status]
-
-    SalesReturnInput:
-      type: object
-      required: [shipmentNumber, reasonCode, requestedDate, lines]
-      properties:
-        shipmentNumber: { type: string }
-        reasonCode:
+        name:
           type: string
-          enum: [DEFECTIVE, DAMAGED_IN_TRANSIT, WRONG_ITEM, EXCESS_STOCK, OTHER]
-        requestedDate: { type: string, format: date }
-        lines:
-          type: array
-          minItems: 1
-          items:
-            type: object
-            required: [shipmentLineNumber, quantity]
-            properties:
-              shipmentLineNumber: { type: integer }
-              quantity: { $ref: "#/components/schemas/Money" }
+          description: "形式: `fiscalPeriods/{fiscalPeriod}`。例: `fiscalPeriods/fy2026-p01`"
+        fiscalYear: { type: integer }
+        periodNumber: { type: integer, minimum: 1, maximum: 12 }
+        firstDate: { type: string, format: date }
+        lastDate: { type: string, format: date }
+        state: { type: string, enum: [OPEN, CLOSED] }
 
-    SalesReturn:
-      allOf:
-        - $ref: "#/components/schemas/Audit"
-        - type: object
-          properties:
-            returnNumber: { type: string }
-            accountNumber: { type: string }
-            shipmentNumber: { type: string }
-            reasonCode: { type: string }
-            status:
-              { type: string, enum: [REQUESTED, RECEIVED, REJECTED, CLOSED] }
-            requestedDate: { type: string, format: date }
-            receivedDate: { type: [string, "null"], format: date }
-            lines:
-              type: array
-              items:
-                type: object
-                properties:
-                  lineNumber: { type: integer }
-                  shipmentLineNumber: { type: integer }
-                  productNumber: { type: string }
-                  quantity: { $ref: "#/components/schemas/Money" }
-                  disposition: { type: [string, "null"] }
-                required:
-                  [lineNumber, shipmentLineNumber, productNumber, quantity]
-            salesOrderNumber: { type: [string, "null"] }
-            creditMemoNumber: { type: [string, "null"] }
-          required:
-            - returnNumber
-            - accountNumber
-            - shipmentNumber
-            - reasonCode
-            - status
-            - requestedDate
-            - lines
-
-    SalesOrderStatus:
-      type: string
-      enum:
-        - DRAFT
-        - CREDIT_HOLD
-        - CONFIRMED
-        - PARTIALLY_SHIPPED
-        - SHIPPED
-        - CLOSED
-        - CANCELLED
-
+    # --------------------------------------------------------------- 受注
     CancelReasonCode:
       type: string
       enum:
@@ -1793,256 +2150,404 @@ components:
         - PRICE_DISPUTE
         - OTHER
 
-    SalesOrderInput:
-      type: object
-      required: [accountNumber, orderDate, orderChannel, lines]
-      properties:
-        accountNumber: { type: string }
-        billToAddressCode: { type: [string, "null"] }
-        shipToAddressCode: { type: [string, "null"] }
-        orderChannel: { type: string, enum: [EDI, WEB, SALES_REP, EMAIL_FAX] }
-        purchaseOrderNumber: { type: [string, "null"] }
-        orderDate:
-          type: string
-          format: date
-          description: 業務日付。過去の日付も指定できる (バックフィル)
-        dueDate:
-          type: [string, "null"]
-          format: date
-          description: 納期。得意先が商品の受取を希望する日
-        comment: { type: [string, "null"] }
-        lines:
-          type: array
-          minItems: 1
-          items:
-            type: object
-            required: [productNumber, quantity]
-            properties:
-              productNumber: { type: string }
-              quantity: { $ref: "#/components/schemas/Money" }
-              locationCode: { type: [string, "null"] }
-              unitPrice:
-                anyOf:
-                  [{ $ref: "#/components/schemas/Money" }, { type: "null" }]
-              unitPriceDiscount: { type: [string, "null"] }
-              dueDate: { type: [string, "null"], format: date }
-
-    SalesOrderLine:
-      type: object
-      properties:
-        lineNumber: { type: integer }
-        productNumber: { type: string }
-        locationCode: { type: string }
-        orderQty: { $ref: "#/components/schemas/Money" }
-        shippedQty: { $ref: "#/components/schemas/Money" }
-        cancelledQty: { $ref: "#/components/schemas/Money" }
-        unitListPrice: { $ref: "#/components/schemas/Money" }
-        unitPrice: { $ref: "#/components/schemas/Money" }
-        specialOfferCode:
-          type: string
-          description: 該当する特売がない場合、または交渉で価格を決めた場合は NO_DISCOUNT
-        unitPriceDiscount: { type: string }
-        lineTotal: { $ref: "#/components/schemas/Money" }
-        taxCategoryCode: { type: string }
-        taxRate:
-          type: string
-          description: 受注日時点の税率。請求書には出荷日の税率を適用する
-        lineStatus:
-          { type: string, enum: [OPEN, PARTIALLY_SHIPPED, SHIPPED, CANCELLED] }
-      required:
-        - lineNumber
-        - productNumber
-        - locationCode
-        - orderQty
-        - shippedQty
-        - cancelledQty
-        - unitListPrice
-        - unitPrice
-        - specialOfferCode
-        - unitPriceDiscount
-        - lineTotal
-        - taxCategoryCode
-        - taxRate
-        - lineStatus
-
     SalesOrder:
       allOf:
         - $ref: "#/components/schemas/Audit"
         - type: object
-          properties:
-            salesOrderNumber: { type: string }
-            accountNumber: { type: string }
-            billToAddressCode: { type: string }
-            shipToAddressCode: { type: string }
-            territoryCode: { type: string }
-            salesPersonNumber: { type: [string, "null"] }
-            priceListCode: { type: string }
-            paymentTermCode: { type: string }
-            currencyCode: { type: string }
-            exchangeRateToJpy: { type: string }
-            orderChannel: { type: string }
-            purchaseOrderNumber: { type: [string, "null"] }
-            orderDate: { type: string, format: date }
-            dueDate: { type: [string, "null"], format: date }
-            status: { $ref: "#/components/schemas/SalesOrderStatus" }
-            cancelReasonCode:
-              anyOf:
-                - { $ref: "#/components/schemas/CancelReasonCode" }
-                - { type: "null" }
-            subTotal: { $ref: "#/components/schemas/Money" }
-            taxAmt: { $ref: "#/components/schemas/Money" }
-            totalDue: { $ref: "#/components/schemas/Money" }
-            lines:
-              type: array
-              items: { $ref: "#/components/schemas/SalesOrderLine" }
           required:
-            - salesOrderNumber
-            - accountNumber
-            - billToAddressCode
-            - shipToAddressCode
-            - territoryCode
-            - priceListCode
+            - name
+            - customer
+            - salesTerritory
+            - priceList
             - paymentTermCode
-            - currencyCode
-            - exchangeRateToJpy
+            - jpyExchangeRate
             - orderChannel
             - orderDate
-            - status
-            - subTotal
-            - taxAmt
+            - state
+            - subtotal
+            - taxAmount
             - totalDue
             - lines
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `salesOrders/{salesOrder}`"
+            customer:
+              { type: string, description: "形式: `customers/{customer}`" }
+            billingAddressCode:
+              type: string
+              description: 請求先の住所。省略時は、得意先の請求先の住所を設定する。応答には必ず含む。
+            shippingAddressCode:
+              type: string
+              description: 出荷先の住所。省略時は、得意先の出荷先の住所を設定する。応答には必ず含む。
+            salesTerritory:
+              type: string
+              readOnly: true
+              description: "受注時点のテリトリー。形式: `salesTerritories/{salesTerritory}`"
+            salesEmployee:
+              type: string
+              readOnly: true
+              description: "営業担当者。形式: `employees/{employee}`"
+            priceList:
+              type: string
+              readOnly: true
+              description: "形式: `priceLists/{priceList}`"
+            paymentTermCode: { type: string, readOnly: true }
+            jpyExchangeRate:
+              $ref: "#/components/schemas/Decimal"
+              readOnly: true
+              description: 受注の通貨から JPY への換算レート
+            orderChannel:
+              { type: string, enum: [EDI, WEB, SALES_REP, EMAIL_FAX] }
+            purchaseOrderNumber: { type: string }
+            orderDate:
+              type: string
+              format: date
+              description: 業務日付。過去の日付も指定できる (バックフィル)
+            dueDate:
+              type: string
+              format: date
+              description: 納期。得意先が商品の受取を希望する日
+            comment: { type: string }
+            state:
+              type: string
+              readOnly: true
+              enum:
+                - DRAFT
+                - CREDIT_HOLD
+                - CONFIRMED
+                - PARTIALLY_SHIPPED
+                - SHIPPED
+                - CLOSED
+                - CANCELLED
+            cancelReasonCode:
+              $ref: "#/components/schemas/CancelReasonCode"
+              readOnly: true
+            subtotal: { $ref: "#/components/schemas/Money", readOnly: true }
+            taxAmount: { $ref: "#/components/schemas/Money", readOnly: true }
+            totalDue: { $ref: "#/components/schemas/Money", readOnly: true }
+            lines:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items: { $ref: "#/components/schemas/SalesOrderLine" }
 
-    SalesOrderPage:
+    SalesOrderLine:
       type: object
-      required: [items]
+      required:
+        - lineNumber
+        - product
+        - quantity
+        - shippedQuantity
+        - cancelledQuantity
+        - unitListPrice
+        - specialOffer
+        - lineTotal
+        - taxCategoryCode
+        - taxRate
+        - state
       properties:
-        items:
-          { type: array, items: { $ref: "#/components/schemas/SalesOrder" } }
-        nextCursor: { type: [string, "null"] }
+        lineNumber: { type: integer, readOnly: true }
+        product: { type: string, description: "形式: `products/{product}`" }
+        location:
+          type: string
+          description: "出荷元。省略時は、出荷先の地域から決定する。応答には必ず含む。形式: `locations/{location}`"
+        quantity: { $ref: "#/components/schemas/Decimal" }
+        shippedQuantity:
+          { $ref: "#/components/schemas/Decimal", readOnly: true }
+        cancelledQuantity:
+          { $ref: "#/components/schemas/Decimal", readOnly: true }
+        unitListPrice: { $ref: "#/components/schemas/Money", readOnly: true }
+        unitPrice:
+          $ref: "#/components/schemas/Money"
+          description: 割引前の単価。省略時は、価格表の価格を設定する。応答には必ず含む。
+        specialOffer:
+          type: string
+          readOnly: true
+          description: |
+            適用した特売。形式: `specialOffers/{specialOffer}`
+            該当する特売がない場合、または交渉で価格を決めた場合は `specialOffers/NO_DISCOUNT`
+        discountRate:
+          $ref: "#/components/schemas/Decimal"
+          description: |
+            割引率。省略時は、適用した特売の割引率を設定する。`unitPrice` を指定した場合、
+            特売は適用せず、省略時の値は 0 である。応答には必ず含む。
+        lineTotal: { $ref: "#/components/schemas/Money", readOnly: true }
+        taxCategoryCode:
+          { $ref: "#/components/schemas/TaxCategoryCode", readOnly: true }
+        taxRate:
+          $ref: "#/components/schemas/Decimal"
+          readOnly: true
+          description: 受注日時点の税率。請求書には出荷日の税率を適用する
+        dueDate: { type: string, format: date }
+        state:
+          type: string
+          readOnly: true
+          enum: [OPEN, PARTIALLY_SHIPPED, SHIPPED, CANCELLED]
 
-    ShipmentInput:
+    CancelSalesOrderRequest:
       type: object
-      required: [salesOrderNumber, locationCode, plannedShipDate, lines]
+      required: [reasonCode]
       properties:
-        salesOrderNumber: { type: string }
-        locationCode: { type: string }
-        plannedShipDate: { type: string, format: date }
-        lines:
-          type: array
-          minItems: 1
-          items:
-            type: object
-            required: [orderLineNumber, quantity]
-            properties:
-              orderLineNumber: { type: integer }
-              quantity: { $ref: "#/components/schemas/Money" }
+        reasonCode: { $ref: "#/components/schemas/CancelReasonCode" }
 
+    # --------------------------------------------------------- 出荷と返品
     Shipment:
       allOf:
         - $ref: "#/components/schemas/Audit"
         - type: object
-          properties:
-            shipmentNumber: { type: string }
-            salesOrderNumber: { type: string }
-            locationCode: { type: string }
-            status:
-              type: string
-              enum: [PLANNED, PICKED, SHIPPED, DELIVERED, CANCELLED]
-            plannedShipDate: { type: string, format: date }
-            shipDate: { type: [string, "null"], format: date }
-            postingDate: { type: [string, "null"], format: date }
-            shipMethodCode: { type: [string, "null"] }
-            trackingNumber: { type: [string, "null"] }
-            lines:
-              type: array
-              items:
-                type: object
-                properties:
-                  lineNumber: { type: integer }
-                  orderLineNumber: { type: integer }
-                  productNumber: { type: string }
-                  quantity: { $ref: "#/components/schemas/Money" }
-                required: [lineNumber, orderLineNumber, productNumber, quantity]
-            accountNumber: { type: string }
-            pickedAt: { type: [string, "null"], format: date-time }
-            shippedAt: { type: [string, "null"], format: date-time }
-            deliveredAt: { type: [string, "null"], format: date-time }
-            invoiceNumber:
-              type: [string, "null"]
-              description: 都度請求の得意先の場合に設定する
           required:
-            - shipmentNumber
-            - salesOrderNumber
-            - accountNumber
-            - locationCode
-            - status
+            - name
+            - salesOrder
+            - customer
+            - location
+            - state
             - plannedShipDate
             - lines
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `shipments/{shipment}`"
+            salesOrder:
+              { type: string, description: "形式: `salesOrders/{salesOrder}`" }
+            customer:
+              type: string
+              readOnly: true
+              description: "形式: `customers/{customer}`"
+            location:
+              { type: string, description: "形式: `locations/{location}`" }
+            state:
+              type: string
+              readOnly: true
+              enum: [PLANNED, PICKED, SHIPPED, DELIVERED, CANCELLED]
+            plannedShipDate: { type: string, format: date }
+            shipDate: { type: string, format: date, readOnly: true }
+            postingDate: { type: string, format: date, readOnly: true }
+            shipMethod:
+              type: string
+              readOnly: true
+              description: "形式: `shipMethods/{shipMethod}`"
+            trackingNumber: { type: string, readOnly: true }
+            pickTime: { type: string, format: date-time, readOnly: true }
+            shipTime: { type: string, format: date-time, readOnly: true }
+            deliverTime: { type: string, format: date-time, readOnly: true }
+            invoice:
+              type: string
+              readOnly: true
+              description: "都度請求の得意先の場合に設定する。形式: `invoices/{invoice}`"
+            lines:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items:
+                type: object
+                required: [lineNumber, orderLineNumber, product, quantity]
+                properties:
+                  lineNumber: { type: integer, readOnly: true }
+                  orderLineNumber: { type: integer }
+                  product:
+                    type: string
+                    readOnly: true
+                    description: "形式: `products/{product}`"
+                  quantity: { $ref: "#/components/schemas/Decimal" }
 
-    ShipmentPage:
+    ShipShipmentRequest:
       type: object
-      required: [items]
+      required: [shipDate]
       properties:
-        items: { type: array, items: { $ref: "#/components/schemas/Shipment" } }
-        nextCursor: { type: [string, "null"] }
+        shipDate: { type: string, format: date }
+        pickTime:
+          type: string
+          format: date-time
+          description: WMS が報告した発生日時。既定値は現在の日時
+        shipTime:
+          type: string
+          format: date-time
+          description: WMS が報告した発生日時。既定値は現在の日時
+        shipMethod:
+          type: string
+          default: shipMethods/CARRIER_A
+          description: "形式: `shipMethods/{shipMethod}`"
+        trackingNumber: { type: string }
 
+    DeliverShipmentRequest:
+      type: object
+      properties:
+        deliverTime:
+          type: string
+          format: date-time
+          description: 発生日時。既定値は現在の日時
+
+    SalesReturn:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - customer
+            - shipment
+            - reasonCode
+            - state
+            - requestedDate
+            - lines
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `salesReturns/{salesReturn}`"
+            customer:
+              type: string
+              readOnly: true
+              description: "形式: `customers/{customer}`"
+            shipment:
+              { type: string, description: "形式: `shipments/{shipment}`" }
+            salesOrder:
+              type: string
+              readOnly: true
+              description: "形式: `salesOrders/{salesOrder}`"
+            reasonCode:
+              type: string
+              enum:
+                - DEFECTIVE
+                - DAMAGED_IN_TRANSIT
+                - WRONG_ITEM
+                - EXCESS_STOCK
+                - OTHER
+            state:
+              type: string
+              readOnly: true
+              enum: [REQUESTED, RECEIVED, REJECTED, CLOSED]
+            requestedDate: { type: string, format: date }
+            receivedDate: { type: string, format: date, readOnly: true }
+            creditMemoInvoice:
+              type: string
+              readOnly: true
+              description: "赤伝。形式: `invoices/{invoice}`"
+            lines:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items:
+                type: object
+                required: [lineNumber, shipmentLineNumber, product, quantity]
+                properties:
+                  lineNumber: { type: integer, readOnly: true }
+                  shipmentLineNumber: { type: integer }
+                  product:
+                    type: string
+                    readOnly: true
+                    description: "形式: `products/{product}`"
+                  quantity: { $ref: "#/components/schemas/Decimal" }
+                  disposition:
+                    $ref: "#/components/schemas/Disposition"
+                    readOnly: true
+
+    Disposition:
+      type: string
+      enum: [RESTOCK, SCRAP, RETURN_TO_VENDOR]
+
+    ReceiveSalesReturnRequest:
+      type: object
+      required: [receivedDate]
+      properties:
+        receivedDate: { type: string, format: date }
+        disposition: { $ref: "#/components/schemas/Disposition" }
+
+    # --------------------------------------------------------------- 請求
     BillingRun:
       type: object
+      required: [name, closingDate, state, invoiceCount, startTime]
       properties:
-        runNumber: { type: string }
+        name:
+          type: string
+          readOnly: true
+          description: "形式: `billingRuns/{billingRun}`"
         closingDate: { type: string, format: date }
-        status: { type: string, enum: [RUNNING, COMPLETED, FAILED] }
-        invoiceCount: { type: integer }
-        startedAt: { type: string, format: date-time }
-        completedAt: { type: [string, "null"], format: date-time }
-      required: [runNumber, closingDate, status, invoiceCount, startedAt]
+        state:
+          type: string
+          readOnly: true
+          enum: [RUNNING, COMPLETED, FAILED]
+        invoiceCount: { type: integer, readOnly: true }
+        startTime: { type: string, format: date-time, readOnly: true }
+        completeTime: { type: string, format: date-time, readOnly: true }
+
+    InvoiceType:
+      type: string
+      enum: [INVOICE, CREDIT_MEMO]
 
     Invoice:
       allOf:
         - $ref: "#/components/schemas/Audit"
         - type: object
+          required:
+            - name
+            - invoiceType
+            - customer
+            - invoiceDate
+            - dueDate
+            - jpyExchangeRate
+            - subtotal
+            - taxAmount
+            - totalDue
+            - state
+            - issuerRegistrationNumber
+            - taxSummaries
+            - lines
           properties:
-            invoiceNumber: { type: string }
-            invoiceType: { type: string, enum: [INVOICE, CREDIT_MEMO] }
-            accountNumber: { type: string }
-            billingPeriodStart: { type: [string, "null"], format: date }
-            billingPeriodEnd: { type: [string, "null"], format: date }
+            name: { type: string, description: "形式: `invoices/{invoice}`" }
+            invoiceType: { $ref: "#/components/schemas/InvoiceType" }
+            customer:
+              { type: string, description: "形式: `customers/{customer}`" }
+            billingRun:
+              type: string
+              description: "締め請求の場合に設定する。形式: `billingRuns/{billingRun}`"
+            originalInvoice:
+              type: string
+              description: "赤伝の対象の請求書。形式: `invoices/{invoice}`"
+            billingPeriod:
+              type: object
+              description: 締め請求の対象期間
+              required: [firstDate, lastDate]
+              properties:
+                firstDate: { type: string, format: date }
+                lastDate: { type: string, format: date }
             invoiceDate: { type: string, format: date }
             dueDate: { type: string, format: date, description: 支払期日 }
-            currencyCode: { type: string }
-            subTotal: { $ref: "#/components/schemas/Money" }
-            taxAmt: { $ref: "#/components/schemas/Money" }
+            jpyExchangeRate:
+              $ref: "#/components/schemas/Decimal"
+              description: 請求書の通貨から JPY への換算レート
+            subtotal: { $ref: "#/components/schemas/Money" }
+            taxAmount: { $ref: "#/components/schemas/Money" }
             totalDue: { $ref: "#/components/schemas/Money" }
-            status: { type: string, enum: [DRAFT, ISSUED, VOID] }
+            previousBilledAmount:
+              $ref: "#/components/schemas/Money"
+              description: "請求書の鏡: 前回請求額"
+            receivedAmount:
+              $ref: "#/components/schemas/Money"
+              description: "鏡: 今回入金額"
+            carriedForwardAmount:
+              $ref: "#/components/schemas/Money"
+              description: "鏡: 繰越額"
+            state: { type: string, enum: [DRAFT, ISSUED, VOID] }
             issuerRegistrationNumber:
               { type: string, description: 適格請求書発行事業者登録番号 }
-            taxSummary:
+            taxSummaries:
               type: array
               items:
                 type: object
+                required: [taxCategoryCode, taxRate, taxableAmount, taxAmount]
                 properties:
-                  taxCategoryCode: { type: string }
-                  taxRate: { type: string }
+                  taxCategoryCode:
+                    { $ref: "#/components/schemas/TaxCategoryCode" }
+                  taxRate: { $ref: "#/components/schemas/Decimal" }
                   taxableAmount: { $ref: "#/components/schemas/Money" }
-                  taxAmt: { $ref: "#/components/schemas/Money" }
-                required: [taxCategoryCode, taxRate, taxableAmount, taxAmt]
+                  taxAmount: { $ref: "#/components/schemas/Money" }
             lines:
               type: array
               items:
                 type: object
-                properties:
-                  lineNumber: { type: integer }
-                  sourceType:
-                    { type: string, enum: [SHIPMENT, RETURN, ADJUSTMENT] }
-                  shipmentNumber: { type: [string, "null"] }
-                  productNumber: { type: [string, "null"] }
-                  description: { type: string }
-                  quantity: { $ref: "#/components/schemas/Money" }
-                  unitPrice: { $ref: "#/components/schemas/Money" }
-                  lineTotal: { $ref: "#/components/schemas/Money" }
-                  taxRate: { type: string }
-                  returnNumber: { type: [string, "null"] }
                 required:
                   - lineNumber
                   - sourceType
@@ -2051,150 +2556,291 @@ components:
                   - unitPrice
                   - lineTotal
                   - taxRate
-            billingRunNumber: { type: [string, "null"] }
-            originalInvoiceNumber: { type: [string, "null"] }
-            exchangeRateToJpy: { type: string }
-            previousBilledAmount:
-              { type: [string, "null"], description: "請求書の鏡: 前回請求額" }
-            receivedAmount:
-              { type: [string, "null"], description: "鏡: 今回入金額" }
-            carriedForwardAmount:
-              { type: [string, "null"], description: "鏡: 繰越額" }
+                properties:
+                  lineNumber: { type: integer }
+                  sourceType:
+                    { type: string, enum: [SHIPMENT, RETURN, ADJUSTMENT] }
+                  shipment:
+                    type: string
+                    description: "形式: `shipments/{shipment}`"
+                  salesReturn:
+                    type: string
+                    description: "形式: `salesReturns/{salesReturn}`"
+                  product:
+                    type: string
+                    description: "形式: `products/{product}`"
+                  description: { type: string }
+                  quantity: { $ref: "#/components/schemas/Decimal" }
+                  unitPrice: { $ref: "#/components/schemas/Money" }
+                  lineTotal: { $ref: "#/components/schemas/Money" }
+                  taxRate: { $ref: "#/components/schemas/Decimal" }
+
+    # --------------------------------------------------------------- 債権
+    Receipt:
+      allOf:
+        - $ref: "#/components/schemas/Audit"
+        - type: object
           required:
-            - invoiceNumber
-            - invoiceType
-            - accountNumber
-            - invoiceDate
-            - dueDate
-            - currencyCode
-            - exchangeRateToJpy
-            - subTotal
-            - taxAmt
-            - totalDue
-            - status
-            - issuerRegistrationNumber
-            - taxSummary
-            - lines
+            - name
+            - receiptDate
+            - paymentMethod
+            - bankAccountCode
+            - payer
+            - amount
+            - unappliedAmount
+            - state
+            - applications
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `receipts/{receipt}`"
+            receiptDate: { type: string, format: date }
+            paymentMethod:
+              type: string
+              enum: [BANK_TRANSFER, ELECTRONIC_RECORD, CHECK, OFFSET]
+            bankAccountCode: { type: string }
+            bankStatementReference: { type: string }
+            payer: { type: string, description: 振込名義 (半角カナ) }
+            customer:
+              type: string
+              readOnly: true
+              description: "特定した得意先。形式: `customers/{customer}`"
+            amount: { $ref: "#/components/schemas/Money" }
+            unappliedAmount:
+              $ref: "#/components/schemas/Money"
+              readOnly: true
+              description: まだ消し込んでいない入金額
+            state:
+              type: string
+              readOnly: true
+              enum: [UNIDENTIFIED, UNAPPLIED, PARTIALLY_APPLIED, APPLIED]
+            applications:
+              type: array
+              readOnly: true
+              description: "`:apply` で追加する。"
+              items: { $ref: "#/components/schemas/ReceiptApplication" }
 
-    InvoicePage:
-      type: object
-      required: [items]
-      properties:
-        items: { type: array, items: { $ref: "#/components/schemas/Invoice" } }
-        nextCursor: { type: [string, "null"] }
-
-    ReceiptInput:
+    ReceiptApplication:
       type: object
       required:
-        - receiptDate
-        - paymentMethod
-        - bankAccountCode
-        - payerName
-        - currencyCode
-        - amount
+        - applicationId
+        - applicationType
+        - appliedAmount
+        - appliedDate
+        - createTime
+        - creator
       properties:
-        receiptDate: { type: string, format: date }
-        paymentMethod:
-          type: string
-          enum: [BANK_TRANSFER, ELECTRONIC_RECORD, CHECK, OFFSET]
-        bankAccountCode: { type: string }
-        bankStatementRef: { type: [string, "null"] }
-        payerName: { type: string, description: 振込名義 (半角カナ) }
-        currencyCode: { type: string }
-        amount: { $ref: "#/components/schemas/Money" }
-
-    ApplicationInput:
-      type: object
-      required: [applicationType, appliedAmount, appliedDate]
-      properties:
-        invoiceNumber: { type: [string, "null"] }
+        applicationId: { type: string, readOnly: true }
+        invoice: { type: string, description: "形式: `invoices/{invoice}`" }
         applicationType:
           type: string
           enum:
             [INVOICE, CREDIT_MEMO, BANK_FEE, WRITE_OFF, ON_ACCOUNT, SUSPENSE]
           description: >-
             CREDIT_MEMO は、発行済みの赤伝をこの支払と相殺する。使用する金額は、正の appliedAmount で指定する。記録するときは、赤伝の符号 (負) を付ける。
-            ON_ACCOUNT は前受金 (商品を渡す前に受け取った代金)、SUSPENSE は仮受金 (目的が不明な入金) であり、どちらも invoiceNumber を指定しない。
+            ON_ACCOUNT は前受金 (商品を渡す前に受け取った代金)、SUSPENSE は仮受金 (目的が不明な入金) であり、どちらも invoice を指定しない。
         appliedAmount: { $ref: "#/components/schemas/Money" }
         appliedDate: { type: string, format: date }
-        reversesApplicationId: { type: [integer, "null"] }
+        reversedApplicationId:
+          type: string
+          description: 取り消す消込の applicationId。指定した場合、要求の invoice と appliedAmount は使用しない。
+        createTime: { type: string, format: date-time, readOnly: true }
+        creator: { type: string, readOnly: true }
 
-    Receipt:
-      allOf:
-        - $ref: "#/components/schemas/Audit"
-        - type: object
-          properties:
-            receiptNumber: { type: string }
-            receiptDate: { type: string, format: date }
-            paymentMethod: { type: string }
-            payerName: { type: string }
-            accountNumber: { type: [string, "null"] }
-            currencyCode: { type: string }
-            amount: { $ref: "#/components/schemas/Money" }
-            status:
-              type: string
-              enum: [UNIDENTIFIED, UNAPPLIED, PARTIALLY_APPLIED, APPLIED]
-            applications:
-              type: array
-              items:
-                type: object
-                properties:
-                  applicationId: { type: integer }
-                  invoiceNumber: { type: [string, "null"] }
-                  applicationType: { type: string }
-                  appliedAmount: { $ref: "#/components/schemas/Money" }
-                  appliedDate: { type: string, format: date }
-                  reversesApplicationId: { type: [integer, "null"] }
-                  createdAt: { type: string, format: date-time }
-                  createdBy: { type: string }
-                required:
-                  - applicationId
-                  - applicationType
-                  - appliedAmount
-                  - appliedDate
-                  - createdAt
-                  - createdBy
-            bankAccountCode: { type: string }
-            bankStatementRef: { type: [string, "null"] }
-            unappliedAmount:
-              { type: string, description: まだ消し込んでいない入金額 }
-          required:
-            - receiptNumber
-            - receiptDate
-            - paymentMethod
-            - bankAccountCode
-            - payerName
-            - currencyCode
-            - amount
-            - unappliedAmount
-            - status
-            - applications
-
-    ReceiptPage:
+    IdentifyReceiptRequest:
       type: object
-      required: [items]
+      required: [customer]
       properties:
-        items: { type: array, items: { $ref: "#/components/schemas/Receipt" } }
-        nextCursor: { type: [string, "null"] }
+        customer: { type: string, description: "形式: `customers/{customer}`" }
+        registerPayerAlias: { type: boolean, default: false }
+
+    ApplyReceiptRequest:
+      type: object
+      required: [applications]
+      properties:
+        applications:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/ReceiptApplication" }
 
     OpenItem:
       type: object
-      properties:
-        invoiceNumber: { type: string }
-        accountNumber: { type: string }
-        invoiceDate: { type: string, format: date }
-        dueDate: { type: string, format: date }
-        currencyCode: { type: string }
-        totalDue: { $ref: "#/components/schemas/Money" }
-        openAmount: { $ref: "#/components/schemas/Money" }
-        daysPastDue: { type: integer }
-        invoiceType: { type: string, enum: [INVOICE, CREDIT_MEMO] }
       required:
-        - invoiceNumber
-        - accountNumber
+        - name
+        - invoice
+        - invoiceType
+        - customer
         - invoiceDate
         - dueDate
-        - currencyCode
         - totalDue
         - openAmount
-        - daysPastDue
+        - pastDueDays
+      properties:
+        name:
+          type: string
+          description: "形式: `openItems/{openItem}`。`{openItem}` は請求書番号である。"
+        invoice: { type: string, description: "形式: `invoices/{invoice}`" }
+        invoiceType: { $ref: "#/components/schemas/InvoiceType" }
+        customer: { type: string, description: "形式: `customers/{customer}`" }
+        invoiceDate: { type: string, format: date }
+        dueDate: { type: string, format: date, description: 支払期日 }
+        totalDue: { $ref: "#/components/schemas/Money" }
+        openAmount: { $ref: "#/components/schemas/Money" }
+        pastDueDays: { type: integer, description: 支払期日からの経過日数 }
+
+    # --------------------------------------------------------- 一覧の応答
+    ListCustomersResponse:
+      type: object
+      required: [customers]
+      properties:
+        customers:
+          { type: array, items: { $ref: "#/components/schemas/Customer" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListSalesTerritoriesResponse:
+      type: object
+      required: [salesTerritories]
+      properties:
+        salesTerritories:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/SalesTerritory" },
+          }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListStateProvincesResponse:
+      type: object
+      required: [stateProvinces]
+      properties:
+        stateProvinces:
+          { type: array, items: { $ref: "#/components/schemas/StateProvince" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListEmployeesResponse:
+      type: object
+      required: [employees]
+      properties:
+        employees:
+          { type: array, items: { $ref: "#/components/schemas/Employee" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListLocationsResponse:
+      type: object
+      required: [locations]
+      properties:
+        locations:
+          { type: array, items: { $ref: "#/components/schemas/Location" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListShipMethodsResponse:
+      type: object
+      required: [shipMethods]
+      properties:
+        shipMethods:
+          { type: array, items: { $ref: "#/components/schemas/ShipMethod" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListProductsResponse:
+      type: object
+      required: [products]
+      properties:
+        products:
+          { type: array, items: { $ref: "#/components/schemas/Product" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListPriceListsResponse:
+      type: object
+      required: [priceLists]
+      properties:
+        priceLists:
+          { type: array, items: { $ref: "#/components/schemas/PriceList" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListPricesResponse:
+      type: object
+      required: [prices]
+      properties:
+        prices: { type: array, items: { $ref: "#/components/schemas/Price" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListSpecialOffersResponse:
+      type: object
+      required: [specialOffers]
+      properties:
+        specialOffers:
+          { type: array, items: { $ref: "#/components/schemas/SpecialOffer" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListCurrencyRatesResponse:
+      type: object
+      required: [currencyRates]
+      properties:
+        currencyRates:
+          { type: array, items: { $ref: "#/components/schemas/CurrencyRate" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListFiscalPeriodsResponse:
+      type: object
+      required: [fiscalPeriods]
+      properties:
+        fiscalPeriods:
+          { type: array, items: { $ref: "#/components/schemas/FiscalPeriod" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListSalesOrdersResponse:
+      type: object
+      required: [salesOrders]
+      properties:
+        salesOrders:
+          { type: array, items: { $ref: "#/components/schemas/SalesOrder" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListShipmentsResponse:
+      type: object
+      required: [shipments]
+      properties:
+        shipments:
+          { type: array, items: { $ref: "#/components/schemas/Shipment" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListSalesReturnsResponse:
+      type: object
+      required: [salesReturns]
+      properties:
+        salesReturns:
+          { type: array, items: { $ref: "#/components/schemas/SalesReturn" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListBillingRunsResponse:
+      type: object
+      required: [billingRuns]
+      properties:
+        billingRuns:
+          { type: array, items: { $ref: "#/components/schemas/BillingRun" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListInvoicesResponse:
+      type: object
+      required: [invoices]
+      properties:
+        invoices:
+          { type: array, items: { $ref: "#/components/schemas/Invoice" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListReceiptsResponse:
+      type: object
+      required: [receipts]
+      properties:
+        receipts:
+          { type: array, items: { $ref: "#/components/schemas/Receipt" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }
+
+    ListOpenItemsResponse:
+      type: object
+      required: [openItems]
+      properties:
+        openItems:
+          { type: array, items: { $ref: "#/components/schemas/OpenItem" } }
+        nextPageToken: { $ref: "#/components/schemas/NextPageToken" }

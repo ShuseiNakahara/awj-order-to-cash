@@ -1,7 +1,8 @@
 package com.awj.o2c.sales;
 
-import com.awj.o2c.common.Decimals;
 import com.awj.o2c.common.DomainEvent;
+import com.awj.o2c.common.Money;
+import com.awj.o2c.common.ResourceType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
@@ -40,12 +41,12 @@ interface SalesOrderEvent extends DomainEvent {
     @Override
     public Object payload() {
       return DomainEvent.fields(
-          "salesOrderNumber",
-          aggregateId(),
-          "accountNumber",
-          order.getCustomer().getAccountNumber(),
-          "orderAmountJpy",
-          Decimals.str(orderAmountJpy));
+          "salesOrder",
+          ResourceType.SALES_ORDER.nameOf(aggregateId()),
+          "customer",
+          ResourceType.CUSTOMER.nameOf(order.getCustomer().getAccountNumber()),
+          "orderAmount",
+          Money.yen(orderAmountJpy));
     }
   }
 
@@ -54,18 +55,18 @@ interface SalesOrderEvent extends DomainEvent {
     @Override
     public Object payload() {
       return DomainEvent.fields(
-          "salesOrderNumber",
-          aggregateId(),
-          "accountNumber",
-          order.getCustomer().getAccountNumber(),
-          "creditLimitJpy",
-          Decimals.str(order.getCustomer().getCreditLimitJpy()),
-          "creditStatus",
+          "salesOrder",
+          ResourceType.SALES_ORDER.nameOf(aggregateId()),
+          "customer",
+          ResourceType.CUSTOMER.nameOf(order.getCustomer().getAccountNumber()),
+          "creditLimit",
+          Money.yen(order.getCustomer().getCreditLimitJpy()),
+          "creditState",
           order.getCustomer().getCreditStatus(),
-          "exposureJpy",
-          Decimals.str(exposureJpy),
-          "orderAmountJpy",
-          Decimals.str(orderAmountJpy));
+          "exposure",
+          Money.yen(exposureJpy),
+          "orderAmount",
+          Money.yen(orderAmountJpy));
     }
   }
 
@@ -73,10 +74,10 @@ interface SalesOrderEvent extends DomainEvent {
     @Override
     public Object payload() {
       return DomainEvent.fields(
-          "salesOrderNumber",
-          aggregateId(),
-          "accountNumber",
-          order.getCustomer().getAccountNumber());
+          "salesOrder",
+          ResourceType.SALES_ORDER.nameOf(aggregateId()),
+          "customer",
+          ResourceType.CUSTOMER.nameOf(order.getCustomer().getAccountNumber()));
     }
   }
 
@@ -84,10 +85,10 @@ interface SalesOrderEvent extends DomainEvent {
     @Override
     public Object payload() {
       return DomainEvent.fields(
-          "salesOrderNumber",
-          aggregateId(),
-          "accountNumber",
-          order.getCustomer().getAccountNumber(),
+          "salesOrder",
+          ResourceType.SALES_ORDER.nameOf(aggregateId()),
+          "customer",
+          ResourceType.CUSTOMER.nameOf(order.getCustomer().getAccountNumber()),
           "reasonCode",
           order.getCancelReason());
     }

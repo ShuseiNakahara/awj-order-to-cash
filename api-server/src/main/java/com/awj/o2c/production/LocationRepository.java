@@ -1,5 +1,5 @@
 package com.awj.o2c.production;
 
-import org.springframework.data.jpa.repository.JpaRepository;
+import com.awj.o2c.common.PagedRepository;
 
-public interface LocationRepository extends JpaRepository<Location, Long> {}
+public interface LocationRepository extends PagedRepository<Location, Long> {}

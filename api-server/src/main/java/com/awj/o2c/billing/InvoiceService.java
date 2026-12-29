@@ -2,9 +2,10 @@ package com.awj.o2c.billing;
 
 import com.awj.o2c.common.ApiException;
 import com.awj.o2c.common.DataScope;
+import com.awj.o2c.common.Filter;
 import com.awj.o2c.common.Page;
 import com.awj.o2c.common.PageRequest;
-import com.awj.o2c.common.Specs;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.finance.CompanyRepository;
 import com.awj.o2c.fulfillment.SalesReturn;
 import com.awj.o2c.fulfillment.SalesReturnRepository;
@@ -27,6 +28,12 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class InvoiceService {
+  private static final Filter<Invoice> FILTER =
+      new Filter<Invoice>()
+          .updateTime()
+          .equal(
+              "customer", "customer.accountNumber", v -> ResourceType.CUSTOMER.idOf(v, "customer"));
+
   private final InvoiceRepository invoices;
   private final SalesOrderRepository orders;
   private final ShipmentDetailRepository shipmentDetails;
@@ -66,12 +73,11 @@ public class InvoiceService {
     return InvoiceResponse.of(invoice, companies.get().getInvoiceRegistrationNumber());
   }
 
-  public Page<InvoiceResponse> list(PageRequest page, String accountNumber) {
+  public Page<InvoiceResponse> list(PageRequest page) {
     String registrationNumber = companies.get().getInvoiceRegistrationNumber();
     return invoices.findPage(
-        scope
-            .<Invoice>visible("customer.territory")
-            .and(Specs.equal("customer.accountNumber", accountNumber)),
+        ResourceType.INVOICE,
+        scope.<Invoice>visible("customer.territory").and(FILTER.parse(page.filter())),
         page,
         "invoiceNumber",
         Invoice::getInvoiceNumber,

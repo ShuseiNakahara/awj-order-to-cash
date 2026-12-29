@@ -12,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * リソースを作成する POST の Idempotency-Key を処理する。キーの行は、業務データの変更と同じトランザクションで追加する。
+ * リソースを作成する POST などの Idempotency-Key を処理する。キーの行は、業務データの変更と同じトランザクションで追加する。
  * 同じキーの要求が並行して届くと、先の要求がコミットするまで主キーで待機し、その応答を再送する。業務データの変更が失敗するとキーの行もロールバックされるため、クライアントは再試行できる。
  */
 @Component
@@ -25,7 +25,13 @@ public class Idempotency {
     this.mapper = mapper;
   }
 
-  public record Created<T>(T body, String location, Integer rowVersion) {}
+  /**
+   * 操作の結果。
+   *
+   * @param name 作成したリソースの名前。Location ヘッダーに使用する。リソースを作成しない操作では null
+   * @param rowVersion ETag を返さないリソースでは null
+   */
+  public record Created<T>(T body, String name, Integer rowVersion) {}
 
   @Transactional
   public <T> ResponseEntity<Object> create(
@@ -46,7 +52,7 @@ public class Idempotency {
     Created<T> created = action.get();
     stored(principal, key).complete(status.value(), mapper.writeValueAsString(created.body()));
     ResponseEntity.BodyBuilder response = ResponseEntity.status(status);
-    if (created.location() != null) response.location(URI.create(created.location()));
+    if (created.name() != null) response.location(URI.create("/api/v1/" + created.name()));
     if (created.rowVersion() != null) response.eTag(ETags.of(created.rowVersion()));
     return response.body(created.body());
   }

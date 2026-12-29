@@ -1,26 +1,33 @@
 package com.awj.o2c.sales;
 
-import jakarta.validation.constraints.Pattern;
-import java.util.Objects;
-import java.util.stream.Stream;
+import com.awj.o2c.common.Money;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
+/** 得意先の、更新できる項目。 */
 public record CustomerPatch(
-    String name,
-    String territoryCode,
-    String salesPersonNumber,
-    String priceListCode,
-    String paymentTermCode,
-    String creditLimitJpy,
-    @Pattern(regexp = "ACTIVE|ON_HOLD|BLOCKED") String creditStatus,
-    Boolean isActive) {
+    @NotBlank String title,
+    @NotBlank String salesTerritory,
+    String salesEmployee,
+    @NotBlank String priceList,
+    @NotBlank String paymentTermCode,
+    @NotNull Money creditLimit,
+    @NotNull Boolean active) {
 
-  boolean changesCredit() {
-    return creditLimitJpy != null || creditStatus != null;
+  boolean changesCredit(CustomerResponse current) {
+    return !creditLimit.equals(current.creditLimit());
   }
 
-  boolean changesTerms() {
-    return Stream.of(
-            name, territoryCode, salesPersonNumber, priceListCode, paymentTermCode, isActive)
-        .anyMatch(Objects::nonNull);
+  /** 与信限度額を除く項目が変わる場合に true を返す。 */
+  boolean changesTerms(CustomerResponse current) {
+    return !equals(
+        new CustomerPatch(
+            current.title(),
+            current.salesTerritory(),
+            current.salesEmployee(),
+            current.priceList(),
+            current.paymentTermCode(),
+            creditLimit,
+            current.active()));
   }
 }

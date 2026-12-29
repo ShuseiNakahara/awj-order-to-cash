@@ -1,6 +1,7 @@
 package com.awj.o2c.sales;
 
 import com.awj.o2c.common.DomainEvent;
+import com.awj.o2c.common.ResourceType;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -24,11 +25,11 @@ record PricesRevised(PriceList priceList, LocalDate startDate, List<PriceListIte
   @Override
   public Object payload() {
     return DomainEvent.fields(
-        "priceListCode",
-        priceList.getPriceListCode(),
-        "startDate",
+        "priceList",
+        ResourceType.PRICE_LIST.nameOf(priceList.getPriceListCode()),
+        "firstDate",
         startDate,
-        "items",
+        "prices",
         items.stream().map(PriceResponse::of).toList());
   }
 }

@@ -1,56 +1,59 @@
 package com.awj.o2c.fulfillment;
 
 import com.awj.o2c.common.Audit;
-import com.awj.o2c.common.Decimals;
+import com.awj.o2c.common.Decimal;
+import com.awj.o2c.common.ResourceType;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
 public record ShipmentResponse(
-    String shipmentNumber,
-    String salesOrderNumber,
-    String accountNumber,
-    String locationCode,
-    ShipmentStatus status,
+    String name,
+    String salesOrder,
+    String customer,
+    String location,
+    ShipmentStatus state,
     LocalDate plannedShipDate,
     LocalDate shipDate,
     LocalDate postingDate,
-    String shipMethodCode,
+    String shipMethod,
     String trackingNumber,
-    Instant pickedAt,
-    Instant shippedAt,
-    Instant deliveredAt,
-    String invoiceNumber,
+    Instant pickTime,
+    Instant shipTime,
+    Instant deliverTime,
+    String invoice,
     List<Line> lines,
     @JsonUnwrapped Audit audit) {
 
-  public record Line(int lineNumber, int orderLineNumber, String productNumber, String quantity) {
+  public record Line(int lineNumber, int orderLineNumber, String product, Decimal quantity) {
     static Line of(ShipmentDetail l) {
       return new Line(
           l.getLineNumber(),
           l.getSalesOrderDetail().getLineNumber(),
-          l.getProduct().getProductNumber(),
-          Decimals.str(l.getQuantity()));
+          ResourceType.PRODUCT.nameOf(l.getProduct().getProductNumber()),
+          Decimal.of(l.getQuantity()));
     }
   }
 
   static ShipmentResponse of(Shipment s) {
     return new ShipmentResponse(
-        s.getShipmentNumber(),
-        s.getSalesOrder().getSalesOrderNumber(),
-        s.getSalesOrder().getCustomer().getAccountNumber(),
-        s.getLocation().getLocationCode(),
+        ResourceType.SHIPMENT.nameOf(s.getShipmentNumber()),
+        ResourceType.SALES_ORDER.nameOf(s.getSalesOrder().getSalesOrderNumber()),
+        ResourceType.CUSTOMER.nameOf(s.getSalesOrder().getCustomer().getAccountNumber()),
+        ResourceType.LOCATION.nameOf(s.getLocation().getLocationCode()),
         s.getStatus(),
         s.getPlannedShipDate(),
         s.getShipDate(),
         s.getPostingDate(),
-        s.getShipMethod() == null ? null : s.getShipMethod().getShipMethodCode(),
+        s.getShipMethod() == null
+            ? null
+            : ResourceType.SHIP_METHOD.nameOf(s.getShipMethod().getShipMethodCode()),
         s.getTrackingNumber(),
         s.getPickedAt(),
         s.getShippedAt(),
         s.getDeliveredAt(),
-        s.getInvoiceNumber(),
+        ResourceType.INVOICE.nameOf(s.getInvoiceNumber()),
         s.getLines().stream().map(Line::of).toList(),
         Audit.of(s));
   }

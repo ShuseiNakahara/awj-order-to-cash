@@ -1,17 +1,14 @@
 package com.awj.o2c.sales;
 
+import com.awj.o2c.common.PagedRepository;
 import com.awj.o2c.production.Product;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 
-public interface PriceListItemRepository
-    extends JpaRepository<PriceListItem, PriceListItem.Key>,
-        JpaSpecificationExecutor<PriceListItem> {
+public interface PriceListItemRepository extends PagedRepository<PriceListItem, PriceListItem.Key> {
   @Query(
       """
       from PriceListItem i where i.priceList = :priceList and i.product = :product

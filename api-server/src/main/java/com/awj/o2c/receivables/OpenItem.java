@@ -2,7 +2,8 @@ package com.awj.o2c.receivables;
 
 import com.awj.o2c.billing.Invoice;
 import com.awj.o2c.billing.InvoiceType;
-import com.awj.o2c.common.Decimals;
+import com.awj.o2c.common.Money;
+import com.awj.o2c.common.ResourceType;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import java.math.BigDecimal;
@@ -12,26 +13,27 @@ import org.springframework.data.jpa.domain.Specification;
 
 /** 基準日の時点で消し込まれていない残高がある請求書または赤伝。 */
 public record OpenItem(
-    String invoiceNumber,
+    String name,
+    String invoice,
     InvoiceType invoiceType,
-    String accountNumber,
+    String customer,
     LocalDate invoiceDate,
     LocalDate dueDate,
-    String currencyCode,
-    String totalDue,
-    String openAmount,
-    int daysPastDue) {
+    Money totalDue,
+    Money openAmount,
+    int pastDueDays) {
 
   static OpenItem of(Invoice i, LocalDate asOf) {
+    String currencyCode = i.getCurrency().getCurrencyCode();
     return new OpenItem(
-        i.getInvoiceNumber(),
+        ResourceType.OPEN_ITEM.nameOf(i.getInvoiceNumber()),
+        ResourceType.INVOICE.nameOf(i.getInvoiceNumber()),
         i.getInvoiceType(),
-        i.getCustomer().getAccountNumber(),
+        ResourceType.CUSTOMER.nameOf(i.getCustomer().getAccountNumber()),
         i.getInvoiceDate(),
         i.getDueDate(),
-        i.getCurrency().getCurrencyCode(),
-        Decimals.str(i.getTotals().totalDue()),
-        Decimals.str(i.getOpenAmountOn(asOf)),
+        Money.of(i.getTotals().totalDue(), currencyCode),
+        Money.of(i.getOpenAmountOn(asOf), currencyCode),
         (int) Math.max(0, ChronoUnit.DAYS.between(i.getDueDate(), asOf)));
   }
 

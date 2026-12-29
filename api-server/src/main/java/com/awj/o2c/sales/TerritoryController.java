@@ -1,10 +1,10 @@
 package com.awj.o2c.sales;
 
 import com.awj.o2c.common.ETags;
+import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
 import com.awj.o2c.person.StateProvinceResponse;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import java.util.Map;
+import com.awj.o2c.sales.TerritoryService.SalesTerritoryResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,11 +13,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.node.ObjectNode;
 
 @RestController
 public class TerritoryController {
-  public record StateProvincePatch(@NotBlank String territoryCode) {}
-
   private final TerritoryService service;
 
   public TerritoryController(TerritoryService service) {
@@ -28,34 +27,37 @@ public class TerritoryController {
     return ResponseEntity.ok().eTag(ETags.of(s.audit().rowVersion())).body(s);
   }
 
-  @GetMapping("/sales-territories")
+  @GetMapping("/salesTerritories")
   @PreAuthorize("hasAuthority('SCOPE_organization.read')")
-  public Map<String, Object> territories() {
-    return Map.of("items", service.territories());
+  public Page<SalesTerritoryResponse> territories(PageRequest page) {
+    return service.territories(page);
   }
 
-  @GetMapping("/state-provinces")
+  @GetMapping("/salesTerritories/{salesTerritory}")
   @PreAuthorize("hasAuthority('SCOPE_organization.read')")
-  public Map<String, Object> stateProvinces() {
-    return Map.of("items", service.stateProvinces());
+  public SalesTerritoryResponse territory(@PathVariable String salesTerritory) {
+    return service.territory(salesTerritory);
   }
 
-  @GetMapping("/state-provinces/{stateProvinceKey}")
+  @GetMapping("/stateProvinces")
   @PreAuthorize("hasAuthority('SCOPE_organization.read')")
-  public ResponseEntity<StateProvinceResponse> get(@PathVariable String stateProvinceKey) {
-    return ok(service.stateProvince(stateProvinceKey));
+  public Page<StateProvinceResponse> stateProvinces(PageRequest page) {
+    return service.stateProvinces(page);
   }
 
-  @PatchMapping(
-      path = "/state-provinces/{stateProvinceKey}",
-      consumes = {"application/merge-patch+json", "application/json"})
+  @GetMapping("/stateProvinces/{stateProvince}")
+  @PreAuthorize("hasAuthority('SCOPE_organization.read')")
+  public ResponseEntity<StateProvinceResponse> stateProvince(@PathVariable String stateProvince) {
+    return ok(service.stateProvince(stateProvince));
+  }
+
+  @PatchMapping(path = "/stateProvinces/{stateProvince}", consumes = "application/merge-patch+json")
   @PreAuthorize(
       "hasAuthority('SCOPE_organization.write') and hasAnyRole('sales.manager','o2c.admin')")
-  public ResponseEntity<StateProvinceResponse> realign(
-      @PathVariable String stateProvinceKey,
+  public ResponseEntity<StateProvinceResponse> updateStateProvince(
+      @PathVariable String stateProvince,
       @RequestHeader("If-Match") String ifMatch,
-      @Valid @RequestBody StateProvincePatch patch) {
-    return ok(
-        service.realign(stateProvinceKey, ETags.parseIfMatch(ifMatch), patch.territoryCode()));
+      @RequestBody ObjectNode patch) {
+    return ok(service.updateStateProvince(stateProvince, ETags.parseIfMatch(ifMatch), patch));
   }
 }

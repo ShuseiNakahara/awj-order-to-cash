@@ -1,5 +1,7 @@
 package com.awj.o2c.receivables;
 
+import com.awj.o2c.common.Money;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -10,7 +12,6 @@ public record ReceiptInput(
     @NotBlank @Pattern(regexp = "BANK_TRANSFER|ELECTRONIC_RECORD|CHECK|OFFSET")
         String paymentMethod,
     @NotBlank String bankAccountCode,
-    String bankStatementRef,
-    @NotBlank String payerName,
-    @NotBlank String currencyCode,
-    @NotBlank String amount) {}
+    String bankStatementReference,
+    @NotBlank String payer,
+    @NotNull @Valid Money amount) {}

@@ -83,7 +83,7 @@ public class Customer extends AggregateRoot {
   private LocalDate onboardedOn;
 
   @Column(name = "is_active")
-  private boolean active = true;
+  private boolean active;
 
   /** 正規化した振込名義。 */
   @ElementCollection
@@ -111,7 +111,8 @@ public class Customer extends AggregateRoot {
       Store store,
       Customer parentCustomer,
       Terms terms,
-      LocalDate onboardedOn) {
+      LocalDate onboardedOn,
+      boolean active) {
     this.accountNumber = accountNumber;
     this.store = store;
     this.parentCustomer = parentCustomer;
@@ -123,10 +124,11 @@ public class Customer extends AggregateRoot {
     this.creditLimitJpy = Decimals.yen(terms.creditLimitJpy());
     this.invoiceDeliveryMethod = terms.invoiceDeliveryMethod();
     this.onboardedOn = onboardedOn;
+    this.active = active;
     raise(new CustomerEvent.CustomerCreated(this));
   }
 
-  /** 変更する項目。null の項目は変更しない。 */
+  /** 更新できる項目の新しい値。担当者がいない場合、salesPerson は null である。 */
   public record Changes(
       String name,
       SalesTerritory territory,
@@ -134,19 +136,42 @@ public class Customer extends AggregateRoot {
       PriceList priceList,
       PaymentTerm paymentTerm,
       BigDecimal creditLimitJpy,
-      CreditStatus creditStatus,
-      Boolean active) {}
+      boolean active) {}
 
   public void update(Changes changes) {
     CustomerResponse before = CustomerResponse.of(this);
-    if (changes.name() != null) store.setName(changes.name());
-    if (changes.salesPerson() != null) store.setSalesPerson(changes.salesPerson());
-    if (changes.territory() != null) territory = changes.territory();
-    if (changes.priceList() != null) priceList = changes.priceList();
-    if (changes.paymentTerm() != null) paymentTerm = changes.paymentTerm();
-    if (changes.creditLimitJpy() != null) creditLimitJpy = Decimals.yen(changes.creditLimitJpy());
-    if (changes.creditStatus() != null) creditStatus = changes.creditStatus();
-    if (changes.active() != null) active = changes.active();
+    store.setName(changes.name());
+    store.setSalesPerson(changes.salesPerson());
+    territory = changes.territory();
+    priceList = changes.priceList();
+    paymentTerm = changes.paymentTerm();
+    creditLimitJpy = Decimals.yen(changes.creditLimitJpy());
+    active = changes.active();
+    touch();
+    raise(new CustomerEvent.CustomerUpdated(this, before));
+  }
+
+  /** 与信を保留する。以降に確定する受注は、すべて与信保留になる。 */
+  public void holdCredit() {
+    changeCreditStatus(CreditStatus.ON_HOLD);
+  }
+
+  /** 取引を停止する。以降は、新しい受注を登録できない。 */
+  public void blockCredit() {
+    changeCreditStatus(CreditStatus.BLOCKED);
+  }
+
+  /** 保留または停止した与信を再開する。 */
+  public void restoreCredit() {
+    changeCreditStatus(CreditStatus.ACTIVE);
+  }
+
+  private void changeCreditStatus(CreditStatus next) {
+    if (creditStatus == next) {
+      throw ApiException.invalidState("Customer credit is already " + next);
+    }
+    CustomerResponse before = CustomerResponse.of(this);
+    creditStatus = next;
     touch();
     raise(new CustomerEvent.CustomerUpdated(this, before));
   }

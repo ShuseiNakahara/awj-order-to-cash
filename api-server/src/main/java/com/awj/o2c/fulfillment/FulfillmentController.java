@@ -14,13 +14,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class FulfillmentController {
 
-  public record DeliverInput(OffsetDateTime deliveredAt) {}
+  public record DeliverInput(OffsetDateTime deliverTime) {}
 
   private final ShipmentService shipments;
   private final SalesReturnService returns;
@@ -43,11 +42,8 @@ public class FulfillmentController {
 
   @GetMapping("/shipments")
   @PreAuthorize("hasAuthority('SCOPE_shipments.read')")
-  public Page<ShipmentResponse> list(
-      @RequestParam(required = false) OffsetDateTime updatedSince,
-      @RequestParam(required = false) String cursor,
-      @RequestParam(required = false) Integer limit) {
-    return shipments.list(new PageRequest(updatedSince, cursor, limit));
+  public Page<ShipmentResponse> list(PageRequest page) {
+    return shipments.list(page);
   }
 
   @PostMapping("/shipments")
@@ -63,57 +59,53 @@ public class FulfillmentController {
         HttpStatus.CREATED,
         () -> {
           ShipmentResponse s = shipments.create(in);
-          return new Idempotency.Created<>(
-              s, "/api/v1/shipments/" + s.shipmentNumber(), s.audit().rowVersion());
+          return new Idempotency.Created<>(s, s.name(), s.audit().rowVersion());
         });
   }
 
-  @GetMapping("/shipments/{shipmentNumber}")
+  @GetMapping("/shipments/{shipment}")
   @PreAuthorize("hasAuthority('SCOPE_shipments.read')")
-  public ResponseEntity<ShipmentResponse> get(@PathVariable String shipmentNumber) {
-    return ok(shipments.get(shipmentNumber));
+  public ResponseEntity<ShipmentResponse> get(@PathVariable String shipment) {
+    return ok(shipments.get(shipment));
   }
 
-  @PostMapping("/shipments/{shipmentNumber}:ship")
+  @PostMapping("/shipments/{shipment}:ship")
   @PreAuthorize(
       "hasAuthority('SCOPE_shipments.write') and hasAnyRole('warehouse.operator','o2c.admin')")
   public ResponseEntity<ShipmentResponse> ship(
-      @PathVariable String shipmentNumber,
+      @PathVariable String shipment,
       @RequestHeader("If-Match") String ifMatch,
       @Valid @RequestBody ShipInput in) {
-    return ok(shipments.ship(shipmentNumber, ETags.parseIfMatch(ifMatch), in));
+    return ok(shipments.ship(shipment, ETags.parseIfMatch(ifMatch), in));
   }
 
-  @PostMapping("/shipments/{shipmentNumber}:deliver")
+  @PostMapping("/shipments/{shipment}:deliver")
   @PreAuthorize(
       "hasAuthority('SCOPE_shipments.write') and hasAnyRole('warehouse.operator','o2c.admin')")
   public ResponseEntity<ShipmentResponse> deliver(
-      @PathVariable String shipmentNumber,
+      @PathVariable String shipment,
       @RequestHeader("If-Match") String ifMatch,
       @RequestBody(required = false) DeliverInput in) {
     return ok(
         shipments.deliver(
-            shipmentNumber, ETags.parseIfMatch(ifMatch), in == null ? null : in.deliveredAt()));
+            shipment, ETags.parseIfMatch(ifMatch), in == null ? null : in.deliverTime()));
   }
 
-  @PostMapping("/shipments/{shipmentNumber}:cancel")
+  @PostMapping("/shipments/{shipment}:cancel")
   @PreAuthorize(
       "hasAuthority('SCOPE_shipments.write') and hasAnyRole('warehouse.operator','o2c.admin')")
   public ResponseEntity<ShipmentResponse> cancel(
-      @PathVariable String shipmentNumber, @RequestHeader("If-Match") String ifMatch) {
-    return ok(shipments.cancel(shipmentNumber, ETags.parseIfMatch(ifMatch)));
+      @PathVariable String shipment, @RequestHeader("If-Match") String ifMatch) {
+    return ok(shipments.cancel(shipment, ETags.parseIfMatch(ifMatch)));
   }
 
-  @GetMapping("/sales-returns")
+  @GetMapping("/salesReturns")
   @PreAuthorize("hasAuthority('SCOPE_shipments.read')")
-  public Page<SalesReturnResponse> listReturns(
-      @RequestParam(required = false) OffsetDateTime updatedSince,
-      @RequestParam(required = false) String cursor,
-      @RequestParam(required = false) Integer limit) {
-    return returns.list(new PageRequest(updatedSince, cursor, limit));
+  public Page<SalesReturnResponse> listReturns(PageRequest page) {
+    return returns.list(page);
   }
 
-  @PostMapping("/sales-returns")
+  @PostMapping("/salesReturns")
   @PreAuthorize(
       "hasAuthority('SCOPE_orders.write') and hasAnyRole('sales.rep','sales.manager','o2c.admin')")
   public ResponseEntity<Object> createReturn(
@@ -121,37 +113,36 @@ public class FulfillmentController {
     return idempotency.create(
         key,
         "POST",
-        "/sales-returns",
+        "/salesReturns",
         in,
         HttpStatus.CREATED,
         () -> {
           SalesReturnResponse r = returns.create(in);
-          return new Idempotency.Created<>(
-              r, "/api/v1/sales-returns/" + r.returnNumber(), r.audit().rowVersion());
+          return new Idempotency.Created<>(r, r.name(), r.audit().rowVersion());
         });
   }
 
-  @GetMapping("/sales-returns/{returnNumber}")
+  @GetMapping("/salesReturns/{salesReturn}")
   @PreAuthorize("hasAuthority('SCOPE_shipments.read')")
-  public ResponseEntity<SalesReturnResponse> getReturn(@PathVariable String returnNumber) {
-    return ok(returns.get(returnNumber));
+  public ResponseEntity<SalesReturnResponse> getReturn(@PathVariable String salesReturn) {
+    return ok(returns.get(salesReturn));
   }
 
-  @PostMapping("/sales-returns/{returnNumber}:receive")
+  @PostMapping("/salesReturns/{salesReturn}:receive")
   @PreAuthorize(
       "hasAuthority('SCOPE_shipments.write') and hasAnyRole('warehouse.operator','o2c.admin')")
   public ResponseEntity<SalesReturnResponse> receive(
-      @PathVariable String returnNumber,
+      @PathVariable String salesReturn,
       @RequestHeader("If-Match") String ifMatch,
       @Valid @RequestBody ReceiveInput in) {
-    return ok(returns.receive(returnNumber, ETags.parseIfMatch(ifMatch), in));
+    return ok(returns.receive(salesReturn, ETags.parseIfMatch(ifMatch), in));
   }
 
-  @PostMapping("/sales-returns/{returnNumber}:reject")
+  @PostMapping("/salesReturns/{salesReturn}:reject")
   @PreAuthorize(
       "hasAuthority('SCOPE_shipments.write') and hasAnyRole('warehouse.operator','o2c.admin')")
   public ResponseEntity<SalesReturnResponse> reject(
-      @PathVariable String returnNumber, @RequestHeader("If-Match") String ifMatch) {
-    return ok(returns.reject(returnNumber, ETags.parseIfMatch(ifMatch)));
+      @PathVariable String salesReturn, @RequestHeader("If-Match") String ifMatch) {
+    return ok(returns.reject(salesReturn, ETags.parseIfMatch(ifMatch)));
   }
 }

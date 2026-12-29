@@ -5,7 +5,6 @@ import com.awj.o2c.common.Idempotency;
 import com.awj.o2c.common.Page;
 import com.awj.o2c.common.PageRequest;
 import jakarta.validation.Valid;
-import java.time.OffsetDateTime;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -18,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.node.ObjectNode;
 
 @RestController
 @RequestMapping("/products")
@@ -36,44 +36,49 @@ public class ProductController {
 
   @GetMapping
   @PreAuthorize("hasAuthority('SCOPE_products.read')")
-  public Page<ProductResponse> list(
-      @RequestParam(required = false) OffsetDateTime updatedSince,
-      @RequestParam(required = false) String cursor,
-      @RequestParam(required = false) Integer limit) {
-    return service.list(new PageRequest(updatedSince, cursor, limit));
+  public Page<ProductResponse> list(PageRequest page) {
+    return service.list(page);
   }
 
-  @GetMapping("/{productNumber}")
+  @GetMapping("/{product}")
   @PreAuthorize("hasAuthority('SCOPE_products.read')")
-  public ResponseEntity<ProductResponse> get(@PathVariable String productNumber) {
-    return ok(service.get(productNumber));
+  public ResponseEntity<ProductResponse> get(@PathVariable String product) {
+    return ok(service.get(product));
   }
 
   @PostMapping
   @PreAuthorize("hasAuthority('SCOPE_products.write') and hasRole('o2c.admin')")
   public ResponseEntity<Object> create(
-      @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody ProductInput in) {
+      @RequestParam String productId,
+      @RequestHeader("Idempotency-Key") String key,
+      @Valid @RequestBody ProductInput in) {
     return idempotency.create(
         key,
         "POST",
-        "/products",
+        "/products?productId=" + productId,
         in,
         HttpStatus.CREATED,
         () -> {
-          ProductResponse p = service.create(in);
-          return new Idempotency.Created<>(
-              p, "/api/v1/products/" + p.productNumber(), p.audit().rowVersion());
+          ProductResponse p = service.create(productId, in);
+          return new Idempotency.Created<>(p, p.name(), p.audit().rowVersion());
         });
   }
 
-  @PatchMapping(
-      path = "/{productNumber}",
-      consumes = {"application/merge-patch+json", "application/json"})
+  @PatchMapping(path = "/{product}", consumes = "application/merge-patch+json")
   @PreAuthorize("hasAuthority('SCOPE_products.write') and hasRole('o2c.admin')")
   public ResponseEntity<ProductResponse> patch(
-      @PathVariable String productNumber,
+      @PathVariable String product,
       @RequestHeader("If-Match") String ifMatch,
-      @RequestBody ProductPatch patch) {
-    return ok(service.update(productNumber, ETags.parseIfMatch(ifMatch), patch));
+      @RequestBody ObjectNode patch) {
+    return ok(service.update(product, ETags.parseIfMatch(ifMatch), patch));
+  }
+
+  @PostMapping("/{product}:revisePrice")
+  @PreAuthorize("hasAuthority('SCOPE_products.write') and hasRole('o2c.admin')")
+  public ResponseEntity<ProductResponse> revisePrice(
+      @PathVariable String product,
+      @RequestHeader("If-Match") String ifMatch,
+      @Valid @RequestBody ProductPriceRevision in) {
+    return ok(service.revisePrice(product, ETags.parseIfMatch(ifMatch), in));
   }
 }

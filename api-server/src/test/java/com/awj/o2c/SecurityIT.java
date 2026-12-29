@@ -31,14 +31,14 @@ class SecurityIT extends IntegrationTestBase {
   void scopeAndRole_areBothRequired() {
     Caller roleWithoutScope =
         new Caller("no-scope", List.of("o2c.admin"), List.of("products.read"));
-    assertThat(post(roleWithoutScope, "/products", Map.of()).status()).isEqualTo(403);
+    assertThat(post(roleWithoutScope, "/products?productId=XX", Map.of()).status()).isEqualTo(403);
     Caller scopeWithoutRole = new Caller("no-role", List.of("auditor"), ALL_SCOPES);
-    Res r = post(scopeWithoutRole, "/billing-runs", map("closingDate", "2026-10-20"));
+    Res r = post(scopeWithoutRole, "/billingRuns", map("closingDate", "2026-10-20"));
     assertThat(r.status()).isEqualTo(403);
     assertThat(r.header("Content-Type")).contains("application/problem+json");
     // auditor はすべてを参照できる
     assertThat(
-            get(new Caller("auditor", List.of("auditor"), List.of("orders.read")), "/sales-orders")
+            get(new Caller("auditor", List.of("auditor"), List.of("orders.read")), "/salesOrders")
                 .status())
         .isEqualTo(200);
   }
@@ -48,24 +48,22 @@ class SecurityIT extends IntegrationTestBase {
     Res c =
         post(
             SALES,
-            "/customers",
+            "/customers?customerId=SEC-C-1",
             map(
-                "accountNumber",
-                "SEC-C-1",
-                "name",
+                "title",
                 "与信テスト",
                 "customerSegment",
                 "CORPORATE",
-                "territoryCode",
-                "JP-WEST",
-                "priceListCode",
-                "PL-JP-CORP",
+                "salesTerritory",
+                "salesTerritories/JP-WEST",
+                "priceList",
+                "priceLists/PL-JP-CORP",
                 "paymentTermCode",
                 "EOM_NEXT_EOM",
                 "currencyCode",
                 "JPY",
-                "creditLimitJpy",
-                "1000000",
+                "creditLimit",
+                yen("1000000"),
                 "addresses",
                 addresses("SEC-C-1", "27")));
     assertThat(c.status()).as("sales may not set a credit limit").isEqualTo(403);
@@ -91,18 +89,16 @@ class SecurityIT extends IntegrationTestBase {
       Res r =
           post(
               SALES,
-              "/customers",
+              "/customers?customerId=" + c[0],
               map(
-                  "accountNumber",
-                  c[0],
-                  "name",
+                  "title",
                   c[0],
                   "customerSegment",
                   "SPECIALTY_DEALER",
-                  "territoryCode",
-                  c[1],
-                  "priceListCode",
-                  "PL-JP-DEALER",
+                  "salesTerritory",
+                  "salesTerritories/" + c[1],
+                  "priceList",
+                  "priceLists/PL-JP-DEALER",
                   "paymentTermCode",
                   "EOM_NEXT_EOM",
                   "currencyCode",
@@ -114,27 +110,27 @@ class SecurityIT extends IntegrationTestBase {
     assertThat(get(rep, "/customers/SEC-EAST").status()).isEqualTo(200);
     assertThat(get(rep, "/customers/SEC-WEST").status()).as("hidden, not forbidden").isEqualTo(404);
     var codes =
-        get(rep, "/customers?limit=1000")
+        get(rep, "/customers?pageSize=1000")
             .body()
-            .get("items")
+            .get("customers")
             .valueStream()
-            .map(n -> n.get("territoryCode").asString())
+            .map(n -> n.get("salesTerritory").asString())
             .distinct()
             .toList();
-    assertThat(codes).containsOnly("JP-EAST");
+    assertThat(codes).containsOnly("salesTerritories/JP-EAST");
     Res order =
         post(
             rep,
-            "/sales-orders",
+            "/salesOrders",
             map(
-                "accountNumber",
-                "SEC-WEST",
+                "customer",
+                "customers/SEC-WEST",
                 "orderChannel",
                 "SALES_REP",
                 "orderDate",
                 "2026-10-01",
                 "lines",
-                List.of(map("productNumber", "X", "quantity", "1"))));
+                List.of(map("product", "products/XX", "quantity", decimal("1")))));
     assertThat(order.status()).isEqualTo(404);
   }
 

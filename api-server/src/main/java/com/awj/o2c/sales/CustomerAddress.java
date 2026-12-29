@@ -1,5 +1,7 @@
 package com.awj.o2c.sales;
 
+import com.awj.o2c.common.EnumNames;
+import com.awj.o2c.common.ResourceType;
 import com.awj.o2c.person.Address;
 import com.awj.o2c.person.BusinessEntityAddress;
 import jakarta.validation.constraints.NotBlank;
@@ -14,11 +16,10 @@ import java.util.stream.Collectors;
 /** 複数の用途に使用する住所は、複数の種類を持つ。addressCode は、すべての得意先を通じて一意である。 */
 public record CustomerAddress(
     @NotBlank String addressCode,
-    @NotEmpty List<@NotNull @Pattern(regexp = "Billing|Shipping") String> addressTypes,
-    @NotBlank String addressName,
+    @NotEmpty List<@NotNull @Pattern(regexp = "BILLING|SHIPPING") String> addressTypes,
+    @NotBlank String addressee,
     String postalCode,
-    @NotBlank String countryRegionCode,
-    @NotBlank String stateProvinceCode,
+    @NotBlank String stateProvince,
     @NotBlank String city,
     @NotBlank String addressLine1,
     String addressLine2) {
@@ -31,7 +32,8 @@ public record CustomerAddress(
                 Collectors.groupingBy(
                     BusinessEntityAddress::getAddress,
                     LinkedHashMap::new,
-                    Collectors.mapping(a -> a.getAddressType().getName(), Collectors.toList())));
+                    Collectors.mapping(
+                        a -> EnumNames.toApi(a.getAddressType().getName()), Collectors.toList())));
     return types.entrySet().stream().map(e -> of(e.getKey(), e.getValue())).toList();
   }
 
@@ -41,8 +43,7 @@ public record CustomerAddress(
         types,
         a.getAddressName(),
         a.getPostalCode(),
-        a.getStateProvince().getCountryRegion().getCountryRegionCode(),
-        a.getStateProvince().getStateProvinceCode(),
+        ResourceType.STATE_PROVINCE.nameOf(a.getStateProvince().getKey()),
         a.getCity(),
         a.getAddressLine1(),
         a.getAddressLine2());
