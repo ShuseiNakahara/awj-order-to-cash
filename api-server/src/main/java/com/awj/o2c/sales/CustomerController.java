@@ -3,15 +3,21 @@ package com.awj.o2c.sales;
 import com.awj.o2c.common.ETags;
 import com.awj.o2c.common.Idempotency;
 import com.awj.o2c.common.Page;
-import com.awj.o2c.sales.CustomerService.Customer;
-import com.awj.o2c.sales.CustomerService.CustomerInput;
-import com.awj.o2c.sales.CustomerService.CustomerPatch;
+import com.awj.o2c.common.PageRequest;
 import jakarta.validation.Valid;
 import java.time.OffsetDateTime;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/customers")
@@ -26,12 +32,12 @@ public class CustomerController {
 
   @GetMapping
   @PreAuthorize("hasAuthority('SCOPE_customers.read')")
-  public Page<Customer> list(
+  public Page<CustomerResponse> list(
       @RequestParam(required = false) OffsetDateTime updatedSince,
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false) Integer limit,
       @RequestParam(required = false) String territoryCode) {
-    return service.list(updatedSince, cursor, limit, territoryCode);
+    return service.list(new PageRequest(updatedSince, cursor, limit), territoryCode);
   }
 
   @PostMapping
@@ -45,16 +51,16 @@ public class CustomerController {
         in,
         HttpStatus.CREATED,
         () -> {
-          Customer c = service.create(in);
+          CustomerResponse c = service.create(in);
           return new Idempotency.Created<>(
-              c, "/api/v1/customers/" + c.accountNumber(), (long) c.audit().rowVersion());
+              c, "/api/v1/customers/" + c.accountNumber(), c.audit().rowVersion());
         });
   }
 
   @GetMapping("/{accountNumber}")
   @PreAuthorize("hasAuthority('SCOPE_customers.read')")
-  public ResponseEntity<Customer> get(@PathVariable String accountNumber) {
-    Customer c = service.get(accountNumber);
+  public ResponseEntity<CustomerResponse> get(@PathVariable String accountNumber) {
+    CustomerResponse c = service.get(accountNumber);
     return ResponseEntity.ok().eTag(ETags.of(c.audit().rowVersion())).body(c);
   }
 
@@ -63,11 +69,11 @@ public class CustomerController {
       consumes = {"application/merge-patch+json", "application/json"})
   @PreAuthorize(
       "hasAuthority('SCOPE_customers.write') and hasAnyRole('sales.manager','credit.controller','o2c.admin')")
-  public ResponseEntity<Customer> patch(
+  public ResponseEntity<CustomerResponse> patch(
       @PathVariable String accountNumber,
       @RequestHeader("If-Match") String ifMatch,
       @Valid @RequestBody CustomerPatch patch) {
-    Customer c = service.patch(accountNumber, ETags.parseIfMatch(ifMatch), patch);
+    CustomerResponse c = service.update(accountNumber, ETags.parseIfMatch(ifMatch), patch);
     return ResponseEntity.ok().eTag(ETags.of(c.audit().rowVersion())).body(c);
   }
 }

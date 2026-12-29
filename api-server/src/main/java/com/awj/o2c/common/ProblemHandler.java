@@ -8,6 +8,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -103,6 +104,18 @@ public class ProblemHandler {
         HttpStatus.UNPROCESSABLE_CONTENT,
         "constraint-violation",
         "The request violates a business rule (" + constraint + ")",
+        req);
+  }
+
+  /** 版数を照合した後に、別の要求が同じ行を更新した。 */
+  @ExceptionHandler(OptimisticLockingFailureException.class)
+  ResponseEntity<ProblemDetail> staleVersion(
+      OptimisticLockingFailureException e, HttpServletRequest req) {
+    if (req.getHeader("If-Match") == null) return transientError(e, req);
+    return problem(
+        HttpStatus.PRECONDITION_FAILED,
+        "precondition-failed",
+        "The resource was modified concurrently",
         req);
   }
 

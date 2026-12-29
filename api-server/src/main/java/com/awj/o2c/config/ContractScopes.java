@@ -12,7 +12,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * 各操作に必要な OAuth スコープを、jar に含めた OpenAPI の契約 (classpath:contract/openapi.yaml) から読み取る。
- * セキュリティフィルターチェーンが、要求の本文を解析する前にスコープを検査する。 そのため、スコープの定義は契約だけで管理する。ロールはハンドラーで検査する。
+ * セキュリティフィルターチェーンが、要求の本文を解析する前にスコープを検査する。そのため、スコープの定義は契約だけで管理する。ロールはハンドラーで検査する。
  */
 public final class ContractScopes {
 

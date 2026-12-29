@@ -1,15 +1,22 @@
 package com.awj.o2c.receivables;
 
-import com.awj.o2c.common.*;
-import com.awj.o2c.receivables.ReceiptService.*;
+import com.awj.o2c.common.ETags;
+import com.awj.o2c.common.Idempotency;
+import com.awj.o2c.common.Page;
+import com.awj.o2c.common.PageRequest;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class ReceivablesController {
@@ -32,35 +39,35 @@ public class ReceivablesController {
         in,
         HttpStatus.CREATED,
         () -> {
-          Receipt r = service.create(in);
+          ReceiptResponse r = service.create(in);
           return new Idempotency.Created<>(
-              r, "/api/v1/receipts/" + r.receiptNumber(), (long) r.audit().rowVersion());
+              r, "/api/v1/receipts/" + r.receiptNumber(), r.audit().rowVersion());
         });
   }
 
   @GetMapping("/receipts")
   @PreAuthorize("hasAuthority('SCOPE_receivables.read')")
-  public Page<Receipt> list(
+  public Page<ReceiptResponse> list(
       @RequestParam(required = false) OffsetDateTime updatedSince,
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false) Integer limit) {
-    return service.list(updatedSince, cursor, limit);
+    return service.list(new PageRequest(updatedSince, cursor, limit));
   }
 
   @GetMapping("/receipts/{receiptNumber}")
   @PreAuthorize("hasAuthority('SCOPE_receivables.read')")
-  public ResponseEntity<Receipt> get(@PathVariable String receiptNumber) {
-    Receipt r = service.get(receiptNumber);
+  public ResponseEntity<ReceiptResponse> get(@PathVariable String receiptNumber) {
+    ReceiptResponse r = service.get(receiptNumber);
     return ResponseEntity.ok().eTag(ETags.of(r.audit().rowVersion())).body(r);
   }
 
   @PostMapping("/receipts/{receiptNumber}:identify")
   @PreAuthorize("hasAuthority('SCOPE_receivables.write') and hasAnyRole('ar.clerk','o2c.admin')")
-  public ResponseEntity<Receipt> identify(
+  public ResponseEntity<ReceiptResponse> identify(
       @PathVariable String receiptNumber,
       @RequestHeader("If-Match") String ifMatch,
       @Valid @RequestBody IdentifyInput in) {
-    Receipt r = service.identify(receiptNumber, ETags.parseIfMatch(ifMatch), in);
+    ReceiptResponse r = service.identify(receiptNumber, ETags.parseIfMatch(ifMatch), in);
     return ResponseEntity.ok().eTag(ETags.of(r.audit().rowVersion())).body(r);
   }
 
@@ -77,14 +84,14 @@ public class ReceivablesController {
         in,
         HttpStatus.CREATED,
         () -> {
-          Receipt r = service.apply(receiptNumber, in);
-          return new Idempotency.Created<>(r, null, (long) r.audit().rowVersion());
+          ReceiptResponse r = service.apply(receiptNumber, in);
+          return new Idempotency.Created<>(r, null, r.audit().rowVersion());
         });
   }
 
   @GetMapping("/receivables/open-items")
   @PreAuthorize("hasAuthority('SCOPE_receivables.read')")
-  public Map<String, Object> openItems(
+  public Page<OpenItem> openItems(
       @RequestParam(required = false) String accountNumber,
       @RequestParam(required = false) LocalDate asOf,
       @RequestParam(required = false) String cursor,

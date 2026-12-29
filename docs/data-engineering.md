@@ -29,9 +29,14 @@
 
 `sales_order_status_history.changed_at` も処理時刻です。一括生成した過去データでは、受注から出荷までの遷移が短時間に集中します。リードタイムの算出には、業務日付 (`order_date`, `ship_date`) または倉庫が報告するイベント時刻を使用してください。イベント時刻の列は `picked_at`、`shipped_at`、`delivered_at` です。
 
-監査列は、ほぼ全テーブルに存在します。該当する列は `created_at`、`created_by`、`updated_at`、`updated_by`、`row_version` です。例外は、追記専用の 2 テーブルと `integration` です。消込 (`ar.receipt_application`) は `created_at` と `created_by`、状態履歴は `changed_at` と `changed_by` のみを保持します。
+監査列は、ほぼ全テーブルに存在します。該当する列は `created_at`、`created_by`、`updated_at`、`updated_by`、`row_version` です。例外は次のとおりです。
 
-得意先の情報は、取引口座 (`sales.customer`)、店舗 (`sales.store`)、住所、担当者のテーブルに分かれています。API は、いずれかを変更した場合に `sales.customer` の `updated_at` と `row_version` も更新します。このため、`sales.customer` の `updated_at` だけを監視すれば、API を経由した得意先の変更を検知できます。ただし、入金の特定時に追加する振込名義 (`ar.customer_payer_alias`) は対象外であり、同テーブルの `created_at` を監視します。
+- **人と店舗**: `person.person`、`human_resources.employee`、`sales.sales_person`、`sales.store` は監査列を持たない。増分抽出では、監査列を持つ `person.business_entity` と `business_entity_id` で結合する
+- **振込名義と税率別集計**: `ar.customer_payer_alias` と `billing.invoice_tax_summary` は監査列を持たない。増分抽出では親と結合する
+- **追記専用のテーブル**: 消込 (`ar.receipt_application`) は `created_at` と `created_by` だけを持つ。状態履歴は `changed_at` と `changed_by` だけを持つ
+- **`integration` の 2 テーブル**: 業務データではないため、監査列を持たない
+
+得意先の情報は、取引口座 (`sales.customer`)、店舗 (`sales.store`)、住所、担当者、振込名義のテーブルに分かれています。API は、店舗や振込名義を変更した場合に `sales.customer` の `updated_at` と `row_version` も更新します。このため、`sales.customer` の `updated_at` だけを監視すれば、API を経由した得意先の変更を検知できます。
 
 ## 3. ファクトの粒度
 
@@ -176,13 +181,13 @@ D のイベントは、発生時刻 (`occurred_at`) を `occurredAt` ヘッダ�
 
 ## 6. 削除方針
 
-| 対象                              | 方針                                                                                                        |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 業務伝票 (受注、出荷、請求、入金) | 物理削除を禁止する。取消は状態 (`CANCELLED`, `VOID`) で表現する。アプリ用 DB ロールの削除権限も剥奪済み     |
-| 消込                              | 追記専用。誤りは逆符号の行 (`reverses_application_id`) で取り消す。更新と削除をトリガーで禁止する           |
-| 受注明細                          | 下書きの修正を想定し、DB の削除権限を保持する。API に削除操作は存在しない                                   |
-| 得意先、社員、商品                | 得意先は `is_active = false`、社員は `current_flag = false`、商品は `sell_end_date` (最終販売日) で表現する |
-| outbox                            | 取り込み後の物理削除を許容する。削除処理は未実装                                                            |
+| 対象                              | 方針                                                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 業務伝票 (受注、出荷、請求、入金) | 物理削除を禁止する。取消は状態 (`CANCELLED`, `VOID`) で表現する。アプリ用 DB ロールの削除権限も剥奪済み         |
+| 消込                              | 追記専用。誤りは逆符号の行 (`reverses_application_id`) で取り消す。アプリ用 DB ロールの更新・削除権限も剥奪済み |
+| 受注明細                          | 下書きの修正を想定し、DB の削除権限を保持する。API に削除操作は存在しない                                       |
+| 得意先、社員、商品                | 得意先は `is_active = false`、社員は `current_flag = false`、商品は `sell_end_date` (最終販売日) で表現する     |
+| outbox                            | 取り込み後の物理削除を許容する。削除処理は未実装                                                                |
 
 outbox は永続的なイベントの保存を保証しません。長期保存が必要なイベントは、Kafka または下流のストレージに保存してください。
 

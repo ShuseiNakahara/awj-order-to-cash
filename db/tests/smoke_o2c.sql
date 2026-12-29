@@ -1,11 +1,10 @@
 -- =============================================================================
 -- スモークテスト: 1 件の受注を受注から入金まで処理し、データベース自体が検査する制約の
 -- 異常系も確認する。最後にロールバックするため、繰り返し実行できる。
--- 前提条件: マイグレーション、db/seed/bootstrap_org.sql、db/seed/dev_sample.sql
+-- 前提条件: マイグレーション、db/roles/01_app_roles.sql、db/seed/bootstrap_org.sql、db/seed/dev_sample.sql
 --   psql -v ON_ERROR_STOP=1 -f db/tests/smoke_o2c.sql
 -- =============================================================================
 BEGIN;
-SELECT set_config('app.principal', 'smoke-test', TRUE);
 
 DO $$
 DECLARE
@@ -23,7 +22,6 @@ DECLARE
     v_app      bigint;
     v_total    numeric;
     v_open     numeric;
-    v_hist     text;
     v_failed   boolean;
 BEGIN
     SELECT * INTO v_cust FROM sales.customer WHERE account_number = 'C000001';
@@ -137,16 +135,10 @@ BEGIN
     VALUES (v_rcpt, v_inv, 'INVOICE',  v_total - 660, '2027-01-29', 'smoke-test'),
            (v_rcpt, v_inv, 'BANK_FEE', 660,           '2027-01-29', 'smoke-test');
 
-    SELECT open_amount INTO v_open FROM ar.v_invoice_open_item WHERE invoice_id = v_inv;
+    SELECT i.total_due - sum(a.applied_amount) INTO v_open
+    FROM billing.invoice_header i JOIN ar.receipt_application a ON a.invoice_id = i.invoice_id
+    WHERE i.invoice_id = v_inv GROUP BY i.invoice_id;
     ASSERT v_open = 0, format('open amount expected 0, got %s', v_open);
-
-    ----------------------------------------------- ステータス履歴の完全性
-    SELECT string_agg(to_status, '>' ORDER BY sales_order_status_history_id) INTO v_hist
-    FROM sales.sales_order_status_history WHERE sales_order_id = v_so;
-    ASSERT v_hist = 'DRAFT>CONFIRMED>PARTIALLY_SHIPPED>SHIPPED>CLOSED', 'status history: ' || v_hist;
-    ASSERT (SELECT bool_and(changed_by = 'smoke-test') FROM sales.sales_order_status_history WHERE sales_order_id = v_so),
-           'principal recorded on history';
-    ASSERT (SELECT row_version FROM sales.sales_order_header WHERE sales_order_id = v_so) = 6, 'row_version increments';
 
     ------------------------------------ 軽減税率の期間 (境界の日を含む)
     ASSERT (SELECT array_agg(r.tax_rate ORDER BY d) FROM unnest(ARRAY[
@@ -158,17 +150,27 @@ BEGIN
     ------------------------------------------------------ 異常系のテスト
     v_failed := false;
     BEGIN
-        UPDATE sales.sales_order_header SET status = 'CONFIRMED' WHERE sales_order_id = v_so;   -- CLOSED -> CONFIRMED
+        UPDATE sales.sales_order_header SET status = 'CANCELLED' WHERE sales_order_id = v_so;   -- 取消理由がない
     EXCEPTION WHEN check_violation THEN v_failed := true;
     END;
-    ASSERT v_failed, 'illegal status transition must be rejected';
+    ASSERT v_failed, 'a cancelled order must have a reason';
+
+    -- 例外が発生すると、SET LOCAL ROLE もサブトランザクションとともに取り消される
+    v_failed := false;
+    BEGIN
+        SET LOCAL ROLE o2c_app;
+        UPDATE ar.receipt_application SET applied_amount = 1 WHERE receipt_id = v_rcpt;
+    EXCEPTION WHEN insufficient_privilege THEN v_failed := true;
+    END;
+    ASSERT v_failed, 'o2c_app must not rewrite receipt_application';
 
     v_failed := false;
     BEGIN
-        UPDATE ar.receipt_application SET applied_amount = 1 WHERE receipt_id = v_rcpt;
-    EXCEPTION WHEN restrict_violation THEN v_failed := true;
+        SET LOCAL ROLE o2c_app;
+        DELETE FROM sales.sales_order_status_history;
+    EXCEPTION WHEN insufficient_privilege THEN v_failed := true;
     END;
-    ASSERT v_failed, 'receipt_application must be append-only';
+    ASSERT v_failed, 'o2c_app must not delete the status history';
 
     v_failed := false;
     BEGIN
@@ -182,7 +184,9 @@ BEGIN
     INSERT INTO ar.receipt_application (receipt_id, invoice_id, application_type, applied_amount, applied_date,
         reverses_application_id, created_by)
     VALUES (v_rcpt, v_inv, 'BANK_FEE', -660, '2027-01-30', v_app, 'smoke-test');
-    SELECT open_amount INTO v_open FROM ar.v_invoice_open_item WHERE invoice_id = v_inv;
+    SELECT i.total_due - sum(a.applied_amount) INTO v_open
+    FROM billing.invoice_header i JOIN ar.receipt_application a ON a.invoice_id = i.invoice_id
+    WHERE i.invoice_id = v_inv GROUP BY i.invoice_id;
     ASSERT v_open = 660, 'reversal reopens the bank fee';
 
     -- 同じトランザクションの outbox イベント

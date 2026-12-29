@@ -3,7 +3,6 @@
 -- bootstrap_org.sql が必要である。シミュレータを実行する場合は不要である。
 -- =============================================================================
 BEGIN;
-SELECT set_config('app.principal', 'seed', TRUE);
 
 INSERT INTO production.product_model (product_model_code, name, name_en) VALUES
     ('BK-R150', 'ロード 150', 'Road-150'), ('BK-M100', 'マウンテン 100', 'Mountain-100');

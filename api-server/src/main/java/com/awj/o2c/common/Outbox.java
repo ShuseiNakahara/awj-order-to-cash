@@ -1,48 +1,32 @@
 package com.awj.o2c.common;
 
-import java.time.LocalDate;
-import java.util.Map;
+import jakarta.persistence.EntityManager;
 import org.slf4j.MDC;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
-/** 呼び出し元のトランザクションで、ドメインイベントを integration.outbox_event に書き込む。 */
+/** ドメインイベントを、業務データの変更と同じトランザクションで integration.outbox_event に保存する。 */
 @Component
 public class Outbox {
-  private final JdbcClient jdbc;
+  private final EntityManager em;
   private final ObjectMapper mapper;
 
-  public Outbox(JdbcClient jdbc, ObjectMapper mapper) {
-    this.jdbc = jdbc;
+  public Outbox(EntityManager em, ObjectMapper mapper) {
+    this.em = em;
     this.mapper = mapper;
   }
 
-  public void publish(
-      String aggregateType,
-      String aggregateId,
-      String eventType,
-      LocalDate businessDate,
-      Object payload) {
-    jdbc.sql(
-            """
-            INSERT INTO integration.outbox_event
-                (aggregate_type, aggregate_id, event_type, event_version, business_date, principal, trace_id, payload)
-            VALUES (:type, :id, :event, 1, :bd, :principal, :trace, CAST(:payload AS jsonb))
-            """)
-        .param("type", aggregateType)
-        .param("id", aggregateId)
-        .param("event", eventType)
-        .param("bd", businessDate)
-        .param("principal", CurrentPrincipal.get().name())
-        .param("trace", MDC.get("traceId"))
-        .param("payload", mapper.writeValueAsString(payload))
-        .update();
-  }
-
-  public static Map<String, Object> payload(Object... kv) {
-    java.util.LinkedHashMap<String, Object> m = new java.util.LinkedHashMap<>();
-    for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], kv[i + 1]);
-    return m;
+  @EventListener
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void store(DomainEvent event) {
+    em.persist(
+        new OutboxEvent(
+            event,
+            mapper.writeValueAsString(event.payload()),
+            CurrentPrincipal.get().name(),
+            MDC.get("traceId")));
   }
 }

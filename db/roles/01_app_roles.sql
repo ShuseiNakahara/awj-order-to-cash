@@ -25,7 +25,7 @@ person, human_resources, production, purchasing, sales, finance, fulfillment, bi
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA
 person, human_resources, production, purchasing, sales, finance, fulfillment, billing, ar, integration TO o2c_app;
 
--- 追加専用のテーブル: トリガーに加えて、権限でも変更を防ぐ。
+-- 追加専用のテーブル: 変更と削除を権限で防ぐ。
 REVOKE UPDATE, DELETE ON ar.receipt_application, sales.sales_order_status_history FROM o2c_app;
 -- 業務の伝票は物理削除しない (下書きの受注の明細を除く)。
 REVOKE DELETE ON sales.sales_order_header, fulfillment.shipment_header, fulfillment.shipment_detail,
