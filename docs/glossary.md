@@ -116,6 +116,14 @@
 | コンテナ   | container         | C4 モデルで、個別に動作するアプリケーションまたはデータストアを指す。Docker のコンテナとは異なる |
 | コンテナ図 | container diagram | 1 つのシステムを構成するコンテナと、その間の通信を示す図                                         |
 
+## API 設計
+
+採用の理由は [ADR-0010](decisions/0010-follow-google-aip-for-api-design.md) に記載しています。
+
+| 用語 | 英語                     | 意味                                                       |
+| ---- | ------------------------ | ---------------------------------------------------------- |
+| AIP  | API Improvement Proposal | Google が公開している API の設計指針。項目ごとに番号が付く |
+
 ## 業務フロー
 
 採用の理由と図の凡例は [ADR-0008](decisions/0008-use-bpmn-for-business-process-diagrams.md) に記載しています。
