@@ -242,20 +242,26 @@ pre-commit run betterleaks-history --hook-stage manual --all-files
 ## ディレクトリ構成
 
 ```text
-api/src/                    SSoT となる API 契約 (業務領域ごとに分割)
-api/openapi.yaml            API 契約 (api/src/ を結合した生成物)
-db/migration/V*.sql         スキーマ (Flyway)
-db/cdc/                     パブリケーションと CDC 用ロール (環境ごとに別管理)
-db/roles/                   アプリ用・参照用の DB ロール (最小権限)
-db/seed/bootstrap_org.sql   組織の初期データ (テリトリー、社員、物流センター、価格表、商品分類)
-db/seed/dev_sample.sql      開発用の最小サンプル (少数の商品・得意先)
-db/tests/smoke_o2c.sql      受注〜消込の E2E テストと制約の否定テスト
-api-server/                 API サーバー (Java 21 / Spring Boot)
-simulator/                  取引シミュレータ (Python)
-infra/keycloak/             realm 定義
-infra/debezium/             CDC コネクタ / outbox コネクタ
-docs/                       設計文書
-docs/decisions/             設計上の重要な決定の記録 (ADR)
+.
+├── api
+│   ├── openapi.yaml           # API 契約 (api/src/ を結合した生成物)
+│   └── src                    # SSoT となる API 契約 (業務領域ごとに分割)
+├── api-server                 # API サーバー (Java 21 / Spring Boot)
+├── db
+│   ├── cdc                    # パブリケーションと CDC 用ロール (環境ごとに別管理)
+│   ├── migration              # スキーマ (Flyway)
+│   ├── roles                  # アプリ用・参照用の DB ロール (最小権限)
+│   ├── seed
+│   │   ├── bootstrap_org.sql  # 組織の初期データ (テリトリー、社員、物流センター、価格表、商品分類)
+│   │   └── dev_sample.sql     # 開発用の最小サンプル (少数の商品・得意先)
+│   └── tests
+│       └── smoke_o2c.sql      # 受注〜消込の E2E テストと制約の否定テスト
+├── docs                       # 設計文書
+│   └── decisions              # 設計上の重要な決定の記録 (ADR)
+├── infra
+│   ├── debezium               # CDC コネクタ / outbox コネクタ
+│   └── keycloak               # realm 定義
+└── simulator                  # 取引シミュレータ (Python)
 ```
 
 ## ライセンス
