@@ -73,7 +73,7 @@ CDC、Debezium、Kafka などの用語の意味は、[用語集](docs/glossary.m
 設計原則は次のとおりです。
 
 - **AdventureWorks への準拠**: 原典にあるテーブルは原典の名前と構造で持ち、変更した点と理由を[データベース設計](docs/database-design.md)に記載する
-- **API ファースト**: 機能は最初に `api/openapi.yaml` の契約として定義し、GUI と CLI は後続で実装する
+- **API ファースト**: 機能は最初に `api/src/` の契約として定義し、GUI と CLI は後続で実装する
 - **本番相当のセキュリティ**: OIDC で認証し、スコープ、ロール、データ範囲の 3 層で認可する。業務データの各行に更新者を記録する
 - **下流工程を考慮した設計**: 業務キー、複数の日付、粒度の異なる明細、時間とともに変化する属性を保持する
 - **高度なデータ取り込みへの対応**: API と SQL による増分抽出、行レベルの CDC、ドメインイベントを提供する
@@ -242,7 +242,8 @@ pre-commit run betterleaks-history --hook-stage manual --all-files
 ## ディレクトリ構成
 
 ```text
-api/openapi.yaml            API 契約 (正)
+api/src/                    SSoT となる API 契約 (業務領域ごとに分割)
+api/openapi.yaml            API 契約 (api/src/ を結合した生成物)
 db/migration/V*.sql         スキーマ (Flyway)
 db/cdc/                     パブリケーションと CDC 用ロール (環境ごとに別管理)
 db/roles/                   アプリ用・参照用の DB ロール (最小権限)

@@ -1,0 +1,636 @@
+paths:
+  /locations:
+    get:
+      tags: [Products]
+      operationId: listLocations
+      summary: 物流センターの一覧を取得する
+      security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 物流センターの一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListLocationsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /locations/{location}:
+    parameters: [{ $ref: "#/components/parameters/Location" }]
+    get:
+      tags: [Products]
+      operationId: getLocation
+      summary: 物流センターを取得する
+      security: [{ oidc: [products.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Location" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /shipMethods:
+    get:
+      tags: [Products]
+      operationId: listShipMethods
+      summary: 運送方法の一覧を取得する
+      security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 運送方法の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListShipMethodsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /shipMethods/{shipMethod}:
+    parameters: [{ $ref: "#/components/parameters/ShipMethod" }]
+    get:
+      tags: [Products]
+      operationId: getShipMethod
+      summary: 運送方法を取得する
+      security: [{ oidc: [products.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/ShipMethod" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /products:
+    get:
+      tags: [Products]
+      operationId: listProducts
+      summary: 商品の一覧を取得する
+      security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 商品の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListProductsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    post:
+      tags: [Products]
+      operationId: createProduct
+      summary: 商品を作成する
+      security: [{ oidc: [products.write] }]
+      parameters:
+        - name: productId
+          in: query
+          required: true
+          description: |
+            商品番号 (例: `BK-R93R-56`)。すでに存在する場合は 409 を返す。
+          schema: { $ref: "common.yaml#/components/schemas/ResourceId" }
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Product" }
+      responses:
+        "201": { $ref: "#/components/responses/ProductCreated" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /products/{product}:
+    parameters: [{ $ref: "#/components/parameters/Product" }]
+    get:
+      tags: [Products]
+      operationId: getProduct
+      summary: 商品を取得する
+      security: [{ oidc: [products.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Product" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    patch:
+      tags: [Products]
+      operationId: updateProduct
+      summary: 商品を更新する
+      description: |
+        属性を上書きする。定価と標準原価は `:revisePrice` で変更する。
+      security: [{ oidc: [products.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/ProductPatch" }
+      responses:
+        "200": { $ref: "#/components/responses/Product" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /products/{product}:revisePrice:
+    parameters: [{ $ref: "#/components/parameters/Product" }]
+    post:
+      tags: [Products]
+      operationId: reviseProductPrice
+      summary: 商品の定価と標準原価を改定する
+      description: |
+        `listPrice` と `standardCost` の一方または両方を変更し、定価または原価の履歴に記録する。
+      security: [{ oidc: [products.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviseProductPriceRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Product" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /priceLists:
+    get:
+      tags: [Products]
+      operationId: listPriceLists
+      summary: 価格表の一覧を取得する
+      security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 価格表の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListPriceListsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /priceLists/{priceList}:
+    parameters: [{ $ref: "#/components/parameters/PriceList" }]
+    get:
+      tags: [Products]
+      operationId: getPriceList
+      summary: 価格表を取得する
+      security: [{ oidc: [products.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/PriceList" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /priceLists/{priceList}/prices:
+    parameters: [{ $ref: "#/components/parameters/PriceList" }]
+    get:
+      tags: [Products]
+      operationId: listPrices
+      summary: 価格表の価格の一覧を取得する
+      description: |
+        `asOf` の業務日付に有効な価格を返す。
+      security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/AsOf"
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 価格表の価格の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListPricesResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /priceLists/{priceList}/prices/{price}:
+    parameters:
+      [
+        { $ref: "#/components/parameters/PriceList" },
+        { $ref: "#/components/parameters/Price" },
+      ]
+    get:
+      tags: [Products]
+      operationId: getPrice
+      summary: 価格表の価格を取得する
+      description: |
+        `asOf` の業務日付に有効な価格を返す。該当する価格がない場合は 404 を返す。
+      security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/AsOf"
+      responses:
+        "200":
+          description: 価格
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Price" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /priceLists/{priceList}/prices:revise:
+    parameters: [{ $ref: "#/components/parameters/PriceList" }]
+    post:
+      tags: [Products]
+      operationId: revisePrices
+      summary: 価格表の価格を改定する
+      description: |
+        価格改定。商品ごとに、現在の価格を `firstDate` の前日で終了し、終了日のない新しい価格を開始する。
+        同じ `firstDate` で再送すると、その価格を上書きする。1 件でも誤りがあれば、すべて取り消す。
+      security: [{ oidc: [products.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RevisePricesRequest" }
+      responses:
+        "200":
+          description: 改定後の価格
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RevisePricesResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /specialOffers:
+    get:
+      tags: [Products]
+      operationId: listSpecialOffers
+      summary: 特売の一覧を取得する
+      security: [{ oidc: [products.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 特売の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListSpecialOffersResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    post:
+      tags: [Products]
+      operationId: createSpecialOffer
+      summary: 特売を作成する
+      description: |
+        特売・数量値引き。新しい受注明細には、`orderDate` と注文数量において商品が対象となる特売のうち、
+        割引率が最大のものを適用する。
+      security: [{ oidc: [products.write] }]
+      parameters:
+        - name: specialOfferId
+          in: query
+          required: true
+          description: |
+            特売のコード (例: `VOL-BIKE-20`)。すでに存在する場合は 409 を返す。
+          schema: { $ref: "common.yaml#/components/schemas/ResourceId" }
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SpecialOffer" }
+      responses:
+        "201": { $ref: "#/components/responses/SpecialOfferCreated" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /specialOffers/{specialOffer}:
+    parameters: [{ $ref: "#/components/parameters/SpecialOffer" }]
+    get:
+      tags: [Products]
+      operationId: getSpecialOffer
+      summary: 特売を取得する
+      security: [{ oidc: [products.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/SpecialOffer" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /specialOffers/{specialOffer}:addProduct:
+    parameters: [{ $ref: "#/components/parameters/SpecialOffer" }]
+    post:
+      tags: [Products]
+      operationId: addSpecialOfferProduct
+      summary: 特売に商品を追加する
+      description: |
+        特売の対象に商品を 1 つ追加する。すでに対象になっている場合は 409 を返す。
+      security: [{ oidc: [products.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              { $ref: "#/components/schemas/AddSpecialOfferProductRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/SpecialOffer" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+components:
+  parameters:
+    Location:
+      name: location
+      in: path
+      required: true
+      description: "物流センターのコード (例: `WH-KANTO`)"
+      schema: { type: string }
+    ShipMethod:
+      name: shipMethod
+      in: path
+      required: true
+      description: "運送方法のコード (例: `CARRIER_A`)"
+      schema: { type: string }
+    Product:
+      name: product
+      in: path
+      required: true
+      description: "商品番号 (例: `BK-R93R-56`)"
+      schema: { type: string }
+    PriceList:
+      name: priceList
+      in: path
+      required: true
+      description: "価格表のコード (例: `PL-JP-DEALER`)"
+      schema: { type: string }
+    Price:
+      name: price
+      in: path
+      required: true
+      description: "価格の対象の商品番号 (例: `BK-R93R-56`)"
+      schema: { type: string }
+    SpecialOffer:
+      name: specialOffer
+      in: path
+      required: true
+      description: "特売のコード (例: `VOL-BIKE-20`)"
+      schema: { type: string }
+
+  responses:
+    Location:
+      description: 物流センター
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Location" }
+    ShipMethod:
+      description: 運送方法
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ShipMethod" }
+    Product:
+      description: 商品
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Product" }
+    ProductCreated:
+      description: 作成した商品
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+        Location: { $ref: "common.yaml#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Product" }
+    PriceList:
+      description: 価格表
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/PriceList" }
+    SpecialOffer:
+      description: 特売と対象の商品
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SpecialOffer" }
+    SpecialOfferCreated:
+      description: 作成した特売と対象の商品
+      headers:
+        Location: { $ref: "common.yaml#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SpecialOffer" }
+
+  schemas:
+    Location:
+      type: object
+      required: [name, displayName, stateProvince]
+      properties:
+        name: { type: string, description: "形式: `locations/{location}`" }
+        displayName: { type: string }
+        stateProvince:
+          type: string
+          description: "形式: `stateProvinces/{stateProvince}`"
+
+    ShipMethod:
+      type: object
+      required: [name, displayName]
+      properties:
+        name: { type: string, description: "形式: `shipMethods/{shipMethod}`" }
+        displayName: { type: string }
+
+    Product:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - displayName
+            - displayNameEn
+            - categoryCode
+            - subcategoryCode
+            - unitMeasureCode
+            - taxCategoryCode
+            - listPrice
+            - standardCost
+            - firstSellDate
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `products/{product}`"
+            janCode: { type: string, pattern: "^[0-9]{13}$" }
+            displayName: { type: string }
+            displayNameEn: { type: string }
+            categoryCode: { type: string, readOnly: true }
+            subcategoryCode: { type: string }
+            productModel:
+              type: object
+              description: 最初に使用したときに作成する。同じモデルの色違いとサイズ違いで共有する。
+              required: [productModelCode, displayName, displayNameEn]
+              properties:
+                productModelCode: { type: string }
+                displayName: { type: string }
+                displayNameEn: { type: string }
+            productLine:
+              type: string
+              enum: [R, M, T, S]
+              description: "Road, Mountain, Touring, Standard"
+            productClass:
+              type: string
+              enum: [H, M, L]
+              description: "High, Medium, Low"
+            style:
+              type: string
+              enum: [W, M, U]
+              description: "Womens, Mens, Universal"
+            color: { type: string }
+            size: { type: string }
+            sizeUnitMeasureCode: { type: string }
+            weight: { $ref: "common.yaml#/components/schemas/Decimal" }
+            weightUnitMeasureCode:
+              { type: string, description: weight を指定する場合は必須 }
+            unitMeasureCode: { type: string }
+            taxCategoryCode: { type: string, enum: [STANDARD, REDUCED] }
+            listPrice:
+              $ref: "common.yaml#/components/schemas/Money"
+              description: 定価。通貨は JPY だけを指定できる
+            standardCost:
+              $ref: "common.yaml#/components/schemas/Money"
+              description: 標準原価。通貨は JPY だけを指定できる
+            firstSellDate: { type: string, format: date }
+            lastSellDate: { type: string, format: date }
+            discontinuedDate: { type: string, format: date }
+
+    ProductPatch:
+      type: object
+      properties:
+        displayName: { type: string }
+        lastSellDate: { type: [string, "null"], format: date }
+        discontinuedDate: { type: [string, "null"], format: date }
+
+    ReviseProductPriceRequest:
+      type: object
+      required: [effectiveDate]
+      anyOf:
+        - required: [listPrice]
+        - required: [standardCost]
+      properties:
+        effectiveDate: { type: string, format: date, description: 適用開始日 }
+        listPrice: { $ref: "common.yaml#/components/schemas/Money" }
+        standardCost: { $ref: "common.yaml#/components/schemas/Money" }
+
+    PriceList:
+      type: object
+      required: [name, currencyCode]
+      properties:
+        name: { type: string, description: "形式: `priceLists/{priceList}`" }
+        currencyCode: { $ref: "common.yaml#/components/schemas/CurrencyCode" }
+
+    Price:
+      type: object
+      required: [name, product, firstDate, unitPrice]
+      properties:
+        name:
+          type: string
+          description: |
+            形式: `priceLists/{priceList}/prices/{price}`。`{price}` は商品番号である。
+            価格を改定しても変わらず、どの期間の価格を返すかは `asOf` で決まる。
+        product: { type: string, description: "形式: `products/{product}`" }
+        firstDate: { type: string, format: date }
+        lastDate: { type: string, format: date }
+        unitPrice: { $ref: "common.yaml#/components/schemas/Money" }
+
+    RevisePricesRequest:
+      type: object
+      required: [firstDate, prices]
+      properties:
+        firstDate: { type: string, format: date }
+        prices:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            required: [product, unitPrice]
+            properties:
+              product:
+                { type: string, description: "形式: `products/{product}`" }
+              unitPrice:
+                $ref: "common.yaml#/components/schemas/Money"
+                description: 通貨は、価格表の通貨と同じでなければならない。
+
+    RevisePricesResponse:
+      type: object
+      required: [prices]
+      properties:
+        prices: { type: array, items: { $ref: "#/components/schemas/Price" } }
+
+    SpecialOffer:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - description
+            - discountRate
+            - offerType
+            - category
+            - firstDate
+            - lastDate
+            - products
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `specialOffers/{specialOffer}`"
+            description: { type: string }
+            discountRate:
+              $ref: "common.yaml#/components/schemas/Decimal"
+              description: '割引率 (例: 5% は `{"value": "0.05"}`)'
+            offerType:
+              type: string
+              description: "例: Volume Discount, Discontinued Product, New Product"
+            category: { type: string, description: "例: Reseller" }
+            firstDate: { type: string, format: date }
+            lastDate: { type: string, format: date }
+            minQuantity: { type: integer, minimum: 0, default: 0 }
+            maxQuantity: { type: integer, minimum: 0 }
+            products:
+              type: array
+              maxItems: 1000
+              description: "対象の商品。形式: `products/{product}`"
+              items: { type: string }
+
+    AddSpecialOfferProductRequest:
+      type: object
+      required: [product]
+      properties:
+        product: { type: string, description: "形式: `products/{product}`" }
+
+    ListLocationsResponse:
+      type: object
+      required: [locations]
+      properties:
+        locations:
+          { type: array, items: { $ref: "#/components/schemas/Location" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListShipMethodsResponse:
+      type: object
+      required: [shipMethods]
+      properties:
+        shipMethods:
+          { type: array, items: { $ref: "#/components/schemas/ShipMethod" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListProductsResponse:
+      type: object
+      required: [products]
+      properties:
+        products:
+          { type: array, items: { $ref: "#/components/schemas/Product" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListPriceListsResponse:
+      type: object
+      required: [priceLists]
+      properties:
+        priceLists:
+          { type: array, items: { $ref: "#/components/schemas/PriceList" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListPricesResponse:
+      type: object
+      required: [prices]
+      properties:
+        prices: { type: array, items: { $ref: "#/components/schemas/Price" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListSpecialOffersResponse:
+      type: object
+      required: [specialOffers]
+      properties:
+        specialOffers:
+          { type: array, items: { $ref: "#/components/schemas/SpecialOffer" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }

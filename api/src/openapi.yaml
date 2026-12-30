@@ -1,0 +1,199 @@
+openapi: 3.1.0
+info:
+  title: Adventure Works Japan — Order-to-Cash API
+  version: 0.2.0
+  description: |
+    O2C 基幹システムの API ファーストの契約。すべての機能は、GUI や CLI より先にここで定義する。
+    設計は、Google の [AIP](https://google.aip.dev/) (2026年11月20日時点の `b78e92a`) に従う。
+    決定の経緯は ADR-0010 に記載している。
+
+    ## リソース
+    * リソースは `name` (例: `salesOrders/SO-202701-000123`) で識別する。URL は、サーバーの URL に
+      `/` と `name` を続けたものである。ほかのリソースも、`customer: "customers/C000001"` のように
+      リソース名で参照する。サロゲートキーは使用しない。
+    * 得意先、商品、特売の ID は、作成時に `customerId` などのクエリ引数で指定する。英大文字で始まり、
+      英大文字か数字で終わる 2〜63 文字で、途中には英大文字、数字、`-`、`_` を使用できる。
+      受注、出荷、返品、請求処理、請求書、入金の ID は、API が伝票番号として採番する (63 文字以内)。
+    * 1 つのリソースには、要求と応答で同じスキーマを使用する。`readOnly` の項目は API が設定し、
+      要求で指定しても無視する。`required` は、`readOnly` でない項目では作成時に必須であること、
+      `readOnly` の項目では応答に必ず含むことを示す。
+    * 値がない項目は、`null` ではなく、応答から省略する。`0` と `false` と空の配列は省略しない。
+    * enum と `state` には、将来、値を追加することがある。未知の値を受け取っても処理できるようにする。
+
+    ## 操作
+    * 状態遷移は、`state` の更新ではなく専用の操作 (`:confirm`、`:cancel`) で行う。
+      これにより、遷移ごとに認可と監査を行える。現在の状態から遷移できない場合は 409 を返す。
+    * リソースを作成する `POST` と、`Idempotency-Key` を引数に持つ操作には、UUID のキーが必要である。
+      24 時間以内に再送すると、最初の応答を返す。
+    * `If-Match` を引数に持つ操作には、取得時の `ETag` の値が必要である (楽観ロック)。
+      一致しない場合は 412、ヘッダーがない場合は 428 を返す。
+    * `PATCH` は JSON Merge Patch (RFC 7396) である。`null` は項目の削除を表し、削除できる項目だけに
+      指定できる。更新できない項目に現在と異なる値を指定すると 400 を返す。
+    * エラーは `application/problem+json` (RFC 9457) で返す。
+
+    ## 一覧
+    * すべての一覧をページに分割する。応答に `nextPageToken` がある場合は、その値を `pageToken` に
+      指定して次のページを取得する。`nextPageToken` がないページが最後である。
+      1 ページの件数は、途中のページでも `pageSize` より少ないことがある。
+    * `pageToken` を使用する間は、`pageSize` 以外の引数を変えない。変えた場合は 400 を返す。
+    * 並び順は規定しない。`pageToken` の内容にも依存しないこと。取得中に更新された行は、
+      重複または欠落することがある。`updateTime` で増分抽出を行う場合は、基準時刻を数分戻して取得し、
+      `name` で重複を排除する。
+    * `filter` は AIP-160 の構文のうち、`項目 演算子 値` の比較と、比較をつなぐ `AND` だけを受け付ける。
+      文字列、日付、日時の値は二重引用符で囲む。
+      例: `updateTime >= "2027-01-23T00:00:00Z" AND state = "CONFIRMED"`。
+      使用できる項目と演算子は一覧ごとに記載する。それ以外を指定すると 400 を返す。
+
+    ## 値
+    * 業務日付 (`orderDate`、`shipDate` など) は Asia/Tokyo の `date`、
+      `createTime` などの日時は RFC 3339 の UTC である。
+    * 期間は `firstDate` と `lastDate` で表し、`lastDate` の当日を含む。
+    * 金額は `Money`、数量、率、重量は `Decimal` で表す。2 進浮動小数点数の誤差を避けるため、
+      どちらも数値を文字列で表す。
+
+    ## AIP と異なる点
+    次の項目は、ADR-0010 で定めた例外である。
+
+    * IETF の仕様に従うもの: エラーとステータスコード、`ETag` と `If-Match`、JSON Merge Patch、
+      `Idempotency-Key`、`date` 形式の業務日付、参照できないリソースへの 404
+    * 業務の要件によるもの: ロール `sales.rep` の利用者に返す一覧の範囲、英大文字のリソース ID、
+      `asOf`、取消の消込を追加する方式
+
+    この契約では、次の例外を追加する。理由はすべて業務の要件である。
+
+    * ID に `_` を使用できる (AIP-122)。`CARRIER_A` のような、業務で使用するコードをそのまま使うため。
+    * 伝票の ID を利用者が指定できない (AIP-133)。伝票番号は、発行元が一元的に採番するため。
+    * 省略時に API が決めた値を、`effectiveUnitPrice` のような別の項目に分けない (AIP-129)。
+      受注の単価、割引率、出荷元、住所は、決定した値だけを取引条件として記録するため。
+    * 請求書の明細と入金の消込には、件数の上限を設けない (AIP-144)。締め請求では期間中のすべての出荷を
+      1 枚の請求書に記載し、消込は取消も含めてすべて残すため。
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://localhost:8080/api/v1
+security:
+  - oidc: []
+
+tags:
+  - name: Customers
+    description: 得意先と、その与信限度額および支払条件
+  - name: Products
+    description: 商品、価格、特売、物流センター、運送方法
+  - name: Organization
+    description: 販売テリトリー、都道府県・州、従業員
+  - name: Finance
+    description: 為替レートと、会計期間の月次締め
+  - name: Sales orders
+    description: 受注の登録から確定または取消まで
+  - name: Fulfillment
+    description: 出荷と返品
+  - name: Billing
+    description: 請求処理と請求書
+  - name: Receivables
+    description: 入金、請求書への消込、未消込の請求書
+
+paths:
+  /customers: { $ref: "customers.yaml#/paths/~1customers" }
+  /customers/{customer}:
+    { $ref: "customers.yaml#/paths/~1customers~1{customer}" }
+  /customers/{customer}:holdCredit:
+    { $ref: "customers.yaml#/paths/~1customers~1{customer}:holdCredit" }
+  /customers/{customer}:blockCredit:
+    { $ref: "customers.yaml#/paths/~1customers~1{customer}:blockCredit" }
+  /customers/{customer}:restoreCredit:
+    { $ref: "customers.yaml#/paths/~1customers~1{customer}:restoreCredit" }
+  /salesTerritories: { $ref: "organization.yaml#/paths/~1salesTerritories" }
+  /salesTerritories/{salesTerritory}:
+    { $ref: "organization.yaml#/paths/~1salesTerritories~1{salesTerritory}" }
+  /stateProvinces: { $ref: "organization.yaml#/paths/~1stateProvinces" }
+  /stateProvinces/{stateProvince}:
+    { $ref: "organization.yaml#/paths/~1stateProvinces~1{stateProvince}" }
+  /employees: { $ref: "organization.yaml#/paths/~1employees" }
+  /employees/{employee}:
+    { $ref: "organization.yaml#/paths/~1employees~1{employee}" }
+  /locations: { $ref: "products.yaml#/paths/~1locations" }
+  /locations/{location}:
+    { $ref: "products.yaml#/paths/~1locations~1{location}" }
+  /shipMethods: { $ref: "products.yaml#/paths/~1shipMethods" }
+  /shipMethods/{shipMethod}:
+    { $ref: "products.yaml#/paths/~1shipMethods~1{shipMethod}" }
+  /products: { $ref: "products.yaml#/paths/~1products" }
+  /products/{product}: { $ref: "products.yaml#/paths/~1products~1{product}" }
+  /products/{product}:revisePrice:
+    { $ref: "products.yaml#/paths/~1products~1{product}:revisePrice" }
+  /priceLists: { $ref: "products.yaml#/paths/~1priceLists" }
+  /priceLists/{priceList}:
+    { $ref: "products.yaml#/paths/~1priceLists~1{priceList}" }
+  /priceLists/{priceList}/prices:
+    { $ref: "products.yaml#/paths/~1priceLists~1{priceList}~1prices" }
+  /priceLists/{priceList}/prices/{price}:
+    { $ref: "products.yaml#/paths/~1priceLists~1{priceList}~1prices~1{price}" }
+  /priceLists/{priceList}/prices:revise:
+    { $ref: "products.yaml#/paths/~1priceLists~1{priceList}~1prices:revise" }
+  /specialOffers: { $ref: "products.yaml#/paths/~1specialOffers" }
+  /specialOffers/{specialOffer}:
+    { $ref: "products.yaml#/paths/~1specialOffers~1{specialOffer}" }
+  /specialOffers/{specialOffer}:addProduct:
+    { $ref: "products.yaml#/paths/~1specialOffers~1{specialOffer}:addProduct" }
+  /currencyRates: { $ref: "finance.yaml#/paths/~1currencyRates" }
+  /currencyRates/{currencyRate}:
+    { $ref: "finance.yaml#/paths/~1currencyRates~1{currencyRate}" }
+  /currencyRates:batchUpdate:
+    { $ref: "finance.yaml#/paths/~1currencyRates:batchUpdate" }
+  /fiscalPeriods: { $ref: "finance.yaml#/paths/~1fiscalPeriods" }
+  /fiscalPeriods/{fiscalPeriod}:
+    { $ref: "finance.yaml#/paths/~1fiscalPeriods~1{fiscalPeriod}" }
+  /fiscalPeriods/{fiscalPeriod}:close:
+    { $ref: "finance.yaml#/paths/~1fiscalPeriods~1{fiscalPeriod}:close" }
+  /salesOrders: { $ref: "sales-orders.yaml#/paths/~1salesOrders" }
+  /salesOrders/{salesOrder}:
+    { $ref: "sales-orders.yaml#/paths/~1salesOrders~1{salesOrder}" }
+  /salesOrders/{salesOrder}:confirm:
+    { $ref: "sales-orders.yaml#/paths/~1salesOrders~1{salesOrder}:confirm" }
+  /salesOrders/{salesOrder}:releaseCreditHold:
+    {
+      $ref: "sales-orders.yaml#/paths/~1salesOrders~1{salesOrder}:releaseCreditHold",
+    }
+  /salesOrders/{salesOrder}:cancel:
+    { $ref: "sales-orders.yaml#/paths/~1salesOrders~1{salesOrder}:cancel" }
+  /shipments: { $ref: "fulfillment.yaml#/paths/~1shipments" }
+  /shipments/{shipment}:
+    { $ref: "fulfillment.yaml#/paths/~1shipments~1{shipment}" }
+  /shipments/{shipment}:ship:
+    { $ref: "fulfillment.yaml#/paths/~1shipments~1{shipment}:ship" }
+  /shipments/{shipment}:deliver:
+    { $ref: "fulfillment.yaml#/paths/~1shipments~1{shipment}:deliver" }
+  /shipments/{shipment}:cancel:
+    { $ref: "fulfillment.yaml#/paths/~1shipments~1{shipment}:cancel" }
+  /salesReturns: { $ref: "fulfillment.yaml#/paths/~1salesReturns" }
+  /salesReturns/{salesReturn}:
+    { $ref: "fulfillment.yaml#/paths/~1salesReturns~1{salesReturn}" }
+  /salesReturns/{salesReturn}:receive:
+    { $ref: "fulfillment.yaml#/paths/~1salesReturns~1{salesReturn}:receive" }
+  /salesReturns/{salesReturn}:reject:
+    { $ref: "fulfillment.yaml#/paths/~1salesReturns~1{salesReturn}:reject" }
+  /billingRuns: { $ref: "billing.yaml#/paths/~1billingRuns" }
+  /billingRuns/{billingRun}:
+    { $ref: "billing.yaml#/paths/~1billingRuns~1{billingRun}" }
+  /invoices: { $ref: "billing.yaml#/paths/~1invoices" }
+  /invoices/{invoice}: { $ref: "billing.yaml#/paths/~1invoices~1{invoice}" }
+  /receipts: { $ref: "receivables.yaml#/paths/~1receipts" }
+  /receipts/{receipt}: { $ref: "receivables.yaml#/paths/~1receipts~1{receipt}" }
+  /receipts/{receipt}:identify:
+    { $ref: "receivables.yaml#/paths/~1receipts~1{receipt}:identify" }
+  /receipts/{receipt}:apply:
+    { $ref: "receivables.yaml#/paths/~1receipts~1{receipt}:apply" }
+  /openItems: { $ref: "receivables.yaml#/paths/~1openItems" }
+  /openItems/{openItem}:
+    { $ref: "receivables.yaml#/paths/~1openItems~1{openItem}" }
+
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: http://localhost:8180/realms/awj/.well-known/openid-configuration
+      description: |
+        Keycloak のレルム `awj`。人は Authorization Code + PKCE を、取引シミュレータは
+        Client Credentials を使用する。エンドポイントの利用はスコープで、データの参照範囲は
+        レルムロールと従業員の担当テリトリーで制限する。

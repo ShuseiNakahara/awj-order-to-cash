@@ -1,0 +1,302 @@
+paths:
+  /salesOrders:
+    get:
+      tags: [Sales orders]
+      operationId: listSalesOrders
+      summary: 受注の一覧を取得する
+      description: |
+        ロール `sales.rep` の利用者には、担当テリトリーの受注だけを返す。
+      security: [{ oidc: [orders.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+            * `customer`、`state`: `=`
+            * `orderDate`: `=`、`<`、`<=`、`>`、`>=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 受注の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListSalesOrdersResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    post:
+      tags: [Sales orders]
+      operationId: createSalesOrder
+      summary: 受注を作成する
+      description: |
+        DRAFT の受注を作成する。価格は、`orderDate` 時点の得意先の価格表から決定し、最も有利な特売を適用する。
+        明細に `unitPrice` または `discountRate` を指定すると、特売を適用せず、交渉した価格として使用する
+        (ロール `sales.manager` とスコープ `orders.price_override` が必要)。
+      security: [{ oidc: [orders.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SalesOrder" }
+      responses:
+        "201": { $ref: "#/components/responses/SalesOrderCreated" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /salesOrders/{salesOrder}:
+    parameters: [{ $ref: "#/components/parameters/SalesOrder" }]
+    get:
+      tags: [Sales orders]
+      operationId: getSalesOrder
+      summary: 受注を取得する
+      security: [{ oidc: [orders.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/SalesOrder" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /salesOrders/{salesOrder}:confirm:
+    parameters: [{ $ref: "#/components/parameters/SalesOrder" }]
+    post:
+      tags: [Sales orders]
+      operationId: confirmSalesOrder
+      summary: 受注を確定する
+      description: |
+        DRAFT -> CONFIRMED。ただし、売掛金の残高、未完了の受注、この受注の合計が得意先の与信限度額を
+        超過する場合と、得意先の `creditState` が ACTIVE でない場合は、DRAFT -> CREDIT_HOLD とする。
+      security: [{ oidc: [orders.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/SalesOrder" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /salesOrders/{salesOrder}:releaseCreditHold:
+    parameters: [{ $ref: "#/components/parameters/SalesOrder" }]
+    post:
+      tags: [Sales orders]
+      operationId: releaseCreditHold
+      summary: 受注の与信保留を解除する
+      description: |
+        CREDIT_HOLD -> CONFIRMED。ロール `credit.controller` が必要である。
+      security: [{ oidc: [credit.approve] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/SalesOrder" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /salesOrders/{salesOrder}:cancel:
+    parameters: [{ $ref: "#/components/parameters/SalesOrder" }]
+    post:
+      tags: [Sales orders]
+      operationId: cancelSalesOrder
+      summary: 受注を取り消す
+      security: [{ oidc: [orders.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CancelSalesOrderRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/SalesOrder" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+components:
+  parameters:
+    SalesOrder:
+      name: salesOrder
+      in: path
+      required: true
+      description: "受注番号 (例: `SO-202701-000123`)"
+      schema: { type: string }
+
+  responses:
+    SalesOrder:
+      description: 受注と明細
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesOrder" }
+    SalesOrderCreated:
+      description: 作成した受注と明細
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+        Location: { $ref: "common.yaml#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesOrder" }
+
+  schemas:
+    CancelReasonCode:
+      type: string
+      enum:
+        - CUSTOMER_REQUEST
+        - CREDIT_REJECTED
+        - OUT_OF_STOCK
+        - DUPLICATE
+        - PRICE_DISPUTE
+        - OTHER
+
+    SalesOrder:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - customer
+            - salesTerritory
+            - priceList
+            - paymentTermCode
+            - jpyExchangeRate
+            - orderChannel
+            - orderDate
+            - state
+            - subtotal
+            - taxAmount
+            - totalDue
+            - lines
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `salesOrders/{salesOrder}`"
+            customer:
+              { type: string, description: "形式: `customers/{customer}`" }
+            billingAddressCode:
+              type: string
+              description: 請求先の住所。省略時は、得意先の請求先の住所を設定する。応答には必ず含む。
+            shippingAddressCode:
+              type: string
+              description: 出荷先の住所。省略時は、得意先の出荷先の住所を設定する。応答には必ず含む。
+            salesTerritory:
+              type: string
+              readOnly: true
+              description: "受注時点のテリトリー。形式: `salesTerritories/{salesTerritory}`"
+            salesEmployee:
+              type: string
+              readOnly: true
+              description: "営業担当者。形式: `employees/{employee}`"
+            priceList:
+              type: string
+              readOnly: true
+              description: "形式: `priceLists/{priceList}`"
+            paymentTermCode: { type: string, readOnly: true }
+            jpyExchangeRate:
+              $ref: "common.yaml#/components/schemas/Decimal"
+              readOnly: true
+              description: 受注の通貨から JPY への換算レート
+            orderChannel:
+              { type: string, enum: [EDI, WEB, SALES_REP, EMAIL_FAX] }
+            purchaseOrderNumber: { type: string }
+            orderDate:
+              type: string
+              format: date
+              description: 業務日付。過去の日付も指定できる (バックフィル)
+            dueDate:
+              type: string
+              format: date
+              description: 納期。得意先が商品の受取を希望する日
+            comment: { type: string }
+            state:
+              type: string
+              readOnly: true
+              enum:
+                - DRAFT
+                - CREDIT_HOLD
+                - CONFIRMED
+                - PARTIALLY_SHIPPED
+                - SHIPPED
+                - CLOSED
+                - CANCELLED
+            cancelReasonCode:
+              $ref: "#/components/schemas/CancelReasonCode"
+              readOnly: true
+            subtotal:
+              { $ref: "common.yaml#/components/schemas/Money", readOnly: true }
+            taxAmount:
+              { $ref: "common.yaml#/components/schemas/Money", readOnly: true }
+            totalDue:
+              { $ref: "common.yaml#/components/schemas/Money", readOnly: true }
+            lines:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items: { $ref: "#/components/schemas/SalesOrderLine" }
+
+    SalesOrderLine:
+      type: object
+      required:
+        - lineNumber
+        - product
+        - quantity
+        - shippedQuantity
+        - cancelledQuantity
+        - unitListPrice
+        - specialOffer
+        - lineTotal
+        - taxCategoryCode
+        - taxRate
+        - state
+      properties:
+        lineNumber: { type: integer, readOnly: true }
+        product: { type: string, description: "形式: `products/{product}`" }
+        location:
+          type: string
+          description: "出荷元。省略時は、出荷先の地域から決定する。応答には必ず含む。形式: `locations/{location}`"
+        quantity: { $ref: "common.yaml#/components/schemas/Decimal" }
+        shippedQuantity:
+          { $ref: "common.yaml#/components/schemas/Decimal", readOnly: true }
+        cancelledQuantity:
+          { $ref: "common.yaml#/components/schemas/Decimal", readOnly: true }
+        unitListPrice:
+          { $ref: "common.yaml#/components/schemas/Money", readOnly: true }
+        unitPrice:
+          $ref: "common.yaml#/components/schemas/Money"
+          description: 割引前の単価。省略時は、価格表の価格を設定する。応答には必ず含む。
+        specialOffer:
+          type: string
+          readOnly: true
+          description: |
+            適用した特売。形式: `specialOffers/{specialOffer}`
+            該当する特売がない場合、または交渉で価格を決めた場合は `specialOffers/NO_DISCOUNT`
+        discountRate:
+          $ref: "common.yaml#/components/schemas/Decimal"
+          description: |
+            割引率。省略時は、適用した特売の割引率を設定する。`unitPrice` を指定した場合、
+            特売は適用せず、省略時の値は 0 である。応答には必ず含む。
+        lineTotal:
+          { $ref: "common.yaml#/components/schemas/Money", readOnly: true }
+        taxCategoryCode:
+          {
+            $ref: "common.yaml#/components/schemas/TaxCategoryCode",
+            readOnly: true,
+          }
+        taxRate:
+          $ref: "common.yaml#/components/schemas/Decimal"
+          readOnly: true
+          description: 受注日時点の税率。請求書には出荷日の税率を適用する
+        dueDate: { type: string, format: date }
+        state:
+          type: string
+          readOnly: true
+          enum: [OPEN, PARTIALLY_SHIPPED, SHIPPED, CANCELLED]
+
+    CancelSalesOrderRequest:
+      type: object
+      required: [reasonCode]
+      properties:
+        reasonCode: { $ref: "#/components/schemas/CancelReasonCode" }
+
+    ListSalesOrdersResponse:
+      type: object
+      required: [salesOrders]
+      properties:
+        salesOrders:
+          { type: array, items: { $ref: "#/components/schemas/SalesOrder" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }

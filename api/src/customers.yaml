@@ -1,0 +1,286 @@
+paths:
+  /customers:
+    get:
+      tags: [Customers]
+      operationId: listCustomers
+      summary: 得意先の一覧を取得する
+      security: [{ oidc: [customers.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+            * `salesTerritory`: `=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 得意先の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListCustomersResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    post:
+      tags: [Customers]
+      operationId: createCustomer
+      summary: 得意先を作成する
+      description: |
+        `creditLimit` に 0 以外を指定するには、ロール `credit.controller` も必要である。
+      security: [{ oidc: [customers.write] }]
+      parameters:
+        - name: customerId
+          in: query
+          required: true
+          description: |
+            得意先コード (例: `C000001`)。すでに存在する場合は 409 を返す。
+          schema: { $ref: "common.yaml#/components/schemas/ResourceId" }
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Customer" }
+      responses:
+        "201": { $ref: "#/components/responses/CustomerCreated" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /customers/{customer}:
+    parameters: [{ $ref: "#/components/parameters/Customer" }]
+    get:
+      tags: [Customers]
+      operationId: getCustomer
+      summary: 得意先を取得する
+      security: [{ oidc: [customers.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Customer" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    patch:
+      tags: [Customers]
+      operationId: updateCustomer
+      summary: 得意先を更新する
+      description: |
+        属性を上書きする (データソース側では SCD タイプ 1)。属性の保存先にかかわらず、変更のたびに
+        版数が増える。`creditLimit` の変更には、ロール `credit.controller` も必要である。
+      security: [{ oidc: [customers.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/CustomerPatch" }
+      responses:
+        "200": { $ref: "#/components/responses/Customer" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /customers/{customer}:holdCredit:
+    parameters: [{ $ref: "#/components/parameters/Customer" }]
+    post:
+      tags: [Customers]
+      operationId: holdCustomerCredit
+      summary: 得意先の与信を保留する
+      description: |
+        ACTIVE または BLOCKED -> ON_HOLD。以降、この得意先の受注を確定すると CREDIT_HOLD になる。
+        ロール `credit.controller` が必要である。
+      security: [{ oidc: [customers.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/Customer" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /customers/{customer}:blockCredit:
+    parameters: [{ $ref: "#/components/parameters/Customer" }]
+    post:
+      tags: [Customers]
+      operationId: blockCustomerCredit
+      summary: 得意先との取引を停止する
+      description: |
+        ACTIVE または ON_HOLD -> BLOCKED。以降、この得意先の受注を登録できない。
+        ロール `credit.controller` が必要である。
+      security: [{ oidc: [customers.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/Customer" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /customers/{customer}:restoreCredit:
+    parameters: [{ $ref: "#/components/parameters/Customer" }]
+    post:
+      tags: [Customers]
+      operationId: restoreCustomerCredit
+      summary: 得意先の与信を再開する
+      description: |
+        ON_HOLD または BLOCKED -> ACTIVE。
+        ロール `credit.controller` が必要である。
+      security: [{ oidc: [customers.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/Customer" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+components:
+  parameters:
+    Customer:
+      name: customer
+      in: path
+      required: true
+      description: "得意先コード (例: `C000001`)"
+      schema: { type: string }
+
+  responses:
+    Customer:
+      description: 得意先
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Customer" }
+    CustomerCreated:
+      description: 作成した得意先
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+        Location: { $ref: "common.yaml#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Customer" }
+
+  schemas:
+    Customer:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - title
+            - customerSegment
+            - salesTerritory
+            - priceList
+            - paymentTermCode
+            - currencyCode
+            - creditState
+            - addresses
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `customers/{customer}`"
+            title: { type: string, description: 得意先の正式名称 }
+            titleKana: { type: string }
+            corporateNumber: { type: string, pattern: "^[0-9]{13}$" }
+            customerSegment:
+              type: string
+              enum:
+                - MASS_RETAILER
+                - SPECIALTY_DEALER
+                - ECOMMERCE
+                - CORPORATE
+                - OVERSEAS_DISTRIBUTOR
+            parentCustomer:
+              type: string
+              description: "形式: `customers/{customer}`"
+            salesTerritory:
+              type: string
+              description: "形式: `salesTerritories/{salesTerritory}`"
+            salesEmployee:
+              type: string
+              description: "営業担当者。形式: `employees/{employee}`"
+            priceList:
+              type: string
+              description: "形式: `priceLists/{priceList}`"
+            paymentTermCode: { type: string }
+            currencyCode:
+              { $ref: "common.yaml#/components/schemas/CurrencyCode" }
+            taxTreatment: { type: string, enum: [DOMESTIC, EXPORT] }
+            creditLimit:
+              $ref: "common.yaml#/components/schemas/Money"
+              description: 与信限度額。通貨は JPY だけを指定できる。省略時は 0
+            creditState:
+              type: string
+              readOnly: true
+              enum: [ACTIVE, ON_HOLD, BLOCKED]
+              description: 与信の状態。`:holdCredit`、`:blockCredit`、`:restoreCredit` で変更する。
+            active: { type: boolean, default: true }
+            invoiceDeliveryMethod:
+              { type: string, enum: [EDI, EMAIL, POST, PORTAL] }
+            onboardDate: { type: string, format: date }
+            payerAliases:
+              type: array
+              maxItems: 100
+              items: { type: string }
+            addresses:
+              type: array
+              minItems: 1
+              maxItems: 100
+              description: "`BILLING` と `SHIPPING` の住所がそれぞれ 1 件以上必要である。1 件の住所が両方を兼ねてもよい。"
+              items: { $ref: "#/components/schemas/CustomerAddress" }
+            contacts:
+              type: array
+              maxItems: 100
+              items: { $ref: "#/components/schemas/CustomerContact" }
+
+    CustomerPatch:
+      type: object
+      properties:
+        title: { type: string }
+        salesTerritory: { type: string }
+        salesEmployee: { type: [string, "null"] }
+        priceList: { type: string }
+        paymentTermCode: { type: string }
+        creditLimit: { $ref: "common.yaml#/components/schemas/Money" }
+        active: { type: boolean }
+
+    CustomerAddress:
+      type: object
+      required:
+        - addressCode
+        - addressTypes
+        - addressee
+        - stateProvince
+        - city
+        - addressLine1
+      properties:
+        addressCode: { type: string, description: すべての得意先を通じて一意 }
+        addressTypes:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items: { type: string, enum: [BILLING, SHIPPING] }
+        addressee: { type: string, description: 宛名 }
+        postalCode: { type: string }
+        stateProvince:
+          type: string
+          description: "形式: `stateProvinces/{stateProvince}`"
+        city: { type: string }
+        addressLine1: { type: string }
+        addressLine2: { type: string }
+
+    CustomerContact:
+      type: object
+      description: 個人情報 (PII)
+      required: [contactType, familyName, givenName]
+      properties:
+        contactType:
+          type: string
+          enum:
+            - ACCOUNTING_MANAGER
+            - ORDER_ADMINISTRATOR
+            - OWNER
+            - PURCHASING_MANAGER
+        familyName: { type: string }
+        givenName: { type: string }
+        emailAddress: { type: string, format: email }
+        phoneNumber: { type: string }
+
+    ListCustomersResponse:
+      type: object
+      required: [customers]
+      properties:
+        customers:
+          { type: array, items: { $ref: "#/components/schemas/Customer" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }

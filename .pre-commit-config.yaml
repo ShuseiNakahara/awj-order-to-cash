@@ -89,6 +89,7 @@ repos:
     hooks:
       - id: prettier
         types_or: [yaml, json, markdown, javascript]
+        exclude: ^api/openapi\.yaml$ # 生成物
 
   # TOML
   - repo: https://github.com/tombi-toml/tombi-pre-commit
@@ -97,14 +98,21 @@ repos:
       - id: tombi-format
       - id: tombi-lint
 
-  # OpenAPI (設定: redocly.yaml)
+  # OpenAPI (設定: redocly.yaml)。api/src/ を結合して api/openapi.yaml を生成する。
   - repo: local
     hooks:
+      - id: redocly-bundle
+        name: Bundle the API contract (Redocly CLI)
+        language: node
+        additional_dependencies: ["@redocly/cli@2.99.0"]
+        entry: redocly bundle api/src/openapi.yaml -o api/openapi.yaml
+        files: ^(api/|redocly\.yaml$)
+        pass_filenames: false
       - id: redocly
         name: Redocly CLI
         language: node
         additional_dependencies: ["@redocly/cli@2.99.0"]
-        entry: redocly lint api/openapi.yaml
+        entry: redocly lint api/src/openapi.yaml
         files: ^(api/|redocly\.yaml$)
         pass_filenames: false
 

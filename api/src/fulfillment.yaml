@@ -1,0 +1,419 @@
+paths:
+  /shipments:
+    get:
+      tags: [Fulfillment]
+      operationId: listShipments
+      summary: 出荷の一覧を取得する
+      security: [{ oidc: [shipments.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 出荷の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListShipmentsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    post:
+      tags: [Fulfillment]
+      operationId: createShipment
+      summary: 出荷を計画する
+      description: |
+        CONFIRMED または PARTIALLY_SHIPPED の受注について、出荷を計画する。分納もできる。
+      security: [{ oidc: [shipments.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Shipment" }
+      responses:
+        "201": { $ref: "#/components/responses/ShipmentCreated" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /shipments/{shipment}:
+    parameters: [{ $ref: "#/components/parameters/Shipment" }]
+    get:
+      tags: [Fulfillment]
+      operationId: getShipment
+      summary: 出荷を取得する
+      security: [{ oidc: [shipments.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Shipment" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /shipments/{shipment}:ship:
+    parameters: [{ $ref: "#/components/parameters/Shipment" }]
+    post:
+      tags: [Fulfillment]
+      operationId: shipShipment
+      summary: 出荷を実行する
+      description: |
+        商品を出庫する。`shipDate` (売上の計上日) を設定する。`shipDate` の会計期間が CLOSED の場合、
+        `postingDate` は次の未締めの期間の初日になる。
+      security: [{ oidc: [shipments.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShipShipmentRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Shipment" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /shipments/{shipment}:deliver:
+    parameters: [{ $ref: "#/components/parameters/Shipment" }]
+    post:
+      tags: [Fulfillment]
+      operationId: deliverShipment
+      summary: 出荷の配達完了を記録する
+      description: |
+        運送会社が報告した配達の証明。
+      security: [{ oidc: [shipments.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeliverShipmentRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Shipment" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /shipments/{shipment}:cancel:
+    parameters: [{ $ref: "#/components/parameters/Shipment" }]
+    post:
+      tags: [Fulfillment]
+      operationId: cancelShipment
+      summary: 出荷を取り消す
+      description: |
+        取り消せるのは、PLANNED または PICKED の出荷だけである。
+      security: [{ oidc: [shipments.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/Shipment" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /salesReturns:
+    get:
+      tags: [Fulfillment]
+      operationId: listSalesReturns
+      summary: 返品の一覧を取得する
+      security: [{ oidc: [shipments.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 返品の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListSalesReturnsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    post:
+      tags: [Fulfillment]
+      operationId: createSalesReturn
+      summary: 返品を依頼する
+      description: |
+        返品依頼 (RMA)。営業担当者が得意先に代わって登録する。
+      security: [{ oidc: [orders.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SalesReturn" }
+      responses:
+        "201": { $ref: "#/components/responses/SalesReturnCreated" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /salesReturns/{salesReturn}:
+    parameters: [{ $ref: "#/components/parameters/SalesReturn" }]
+    get:
+      tags: [Fulfillment]
+      operationId: getSalesReturn
+      summary: 返品を取得する
+      security: [{ oidc: [shipments.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/SalesReturn" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /salesReturns/{salesReturn}:receive:
+    parameters: [{ $ref: "#/components/parameters/SalesReturn" }]
+    post:
+      tags: [Fulfillment]
+      operationId: receiveSalesReturn
+      summary: 返品を受領する
+      description: |
+        返品された商品を倉庫で受領する。都度請求の得意先には赤伝をすぐに発行し、
+        締め請求の得意先には次の請求処理で発行する。
+      security: [{ oidc: [shipments.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReceiveSalesReturnRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/SalesReturn" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /salesReturns/{salesReturn}:reject:
+    parameters: [{ $ref: "#/components/parameters/SalesReturn" }]
+    post:
+      tags: [Fulfillment]
+      operationId: rejectSalesReturn
+      summary: 返品を拒否する
+      security: [{ oidc: [shipments.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      responses:
+        "200": { $ref: "#/components/responses/SalesReturn" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+components:
+  parameters:
+    Shipment:
+      name: shipment
+      in: path
+      required: true
+      description: "出荷番号"
+      schema: { type: string }
+    SalesReturn:
+      name: salesReturn
+      in: path
+      required: true
+      description: "返品番号"
+      schema: { type: string }
+
+  responses:
+    Shipment:
+      description: 出荷
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Shipment" }
+    ShipmentCreated:
+      description: 作成した出荷
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+        Location: { $ref: "common.yaml#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Shipment" }
+    SalesReturn:
+      description: 返品
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesReturn" }
+    SalesReturnCreated:
+      description: 作成した返品
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+        Location: { $ref: "common.yaml#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesReturn" }
+
+  schemas:
+    Shipment:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - salesOrder
+            - customer
+            - location
+            - state
+            - plannedShipDate
+            - lines
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `shipments/{shipment}`"
+            salesOrder:
+              { type: string, description: "形式: `salesOrders/{salesOrder}`" }
+            customer:
+              type: string
+              readOnly: true
+              description: "形式: `customers/{customer}`"
+            location:
+              { type: string, description: "形式: `locations/{location}`" }
+            state:
+              type: string
+              readOnly: true
+              enum: [PLANNED, PICKED, SHIPPED, DELIVERED, CANCELLED]
+            plannedShipDate: { type: string, format: date }
+            shipDate: { type: string, format: date, readOnly: true }
+            postingDate: { type: string, format: date, readOnly: true }
+            shipMethod:
+              type: string
+              readOnly: true
+              description: "形式: `shipMethods/{shipMethod}`"
+            trackingNumber: { type: string, readOnly: true }
+            pickTime: { type: string, format: date-time, readOnly: true }
+            shipTime: { type: string, format: date-time, readOnly: true }
+            deliverTime: { type: string, format: date-time, readOnly: true }
+            invoice:
+              type: string
+              readOnly: true
+              description: "都度請求の得意先の場合に設定する。形式: `invoices/{invoice}`"
+            lines:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items:
+                type: object
+                required: [lineNumber, orderLineNumber, product, quantity]
+                properties:
+                  lineNumber: { type: integer, readOnly: true }
+                  orderLineNumber: { type: integer }
+                  product:
+                    type: string
+                    readOnly: true
+                    description: "形式: `products/{product}`"
+                  quantity: { $ref: "common.yaml#/components/schemas/Decimal" }
+
+    ShipShipmentRequest:
+      type: object
+      required: [shipDate]
+      properties:
+        shipDate: { type: string, format: date }
+        pickTime:
+          type: string
+          format: date-time
+          description: WMS が報告した発生日時。既定値は現在の日時
+        shipTime:
+          type: string
+          format: date-time
+          description: WMS が報告した発生日時。既定値は現在の日時
+        shipMethod:
+          type: string
+          default: shipMethods/CARRIER_A
+          description: "形式: `shipMethods/{shipMethod}`"
+        trackingNumber: { type: string }
+
+    DeliverShipmentRequest:
+      type: object
+      properties:
+        deliverTime:
+          type: string
+          format: date-time
+          description: 発生日時。既定値は現在の日時
+
+    SalesReturn:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - customer
+            - shipment
+            - reasonCode
+            - state
+            - requestedDate
+            - lines
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `salesReturns/{salesReturn}`"
+            customer:
+              type: string
+              readOnly: true
+              description: "形式: `customers/{customer}`"
+            shipment:
+              { type: string, description: "形式: `shipments/{shipment}`" }
+            salesOrder:
+              type: string
+              readOnly: true
+              description: "形式: `salesOrders/{salesOrder}`"
+            reasonCode:
+              type: string
+              enum:
+                - DEFECTIVE
+                - DAMAGED_IN_TRANSIT
+                - WRONG_ITEM
+                - EXCESS_STOCK
+                - OTHER
+            state:
+              type: string
+              readOnly: true
+              enum: [REQUESTED, RECEIVED, REJECTED, CLOSED]
+            requestedDate: { type: string, format: date }
+            receivedDate: { type: string, format: date, readOnly: true }
+            creditMemoInvoice:
+              type: string
+              readOnly: true
+              description: "赤伝。形式: `invoices/{invoice}`"
+            lines:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items:
+                type: object
+                required: [lineNumber, shipmentLineNumber, product, quantity]
+                properties:
+                  lineNumber: { type: integer, readOnly: true }
+                  shipmentLineNumber: { type: integer }
+                  product:
+                    type: string
+                    readOnly: true
+                    description: "形式: `products/{product}`"
+                  quantity: { $ref: "common.yaml#/components/schemas/Decimal" }
+                  disposition:
+                    $ref: "#/components/schemas/Disposition"
+                    readOnly: true
+
+    Disposition:
+      type: string
+      enum: [RESTOCK, SCRAP, RETURN_TO_VENDOR]
+
+    ReceiveSalesReturnRequest:
+      type: object
+      required: [receivedDate]
+      properties:
+        receivedDate: { type: string, format: date }
+        disposition: { $ref: "#/components/schemas/Disposition" }
+
+    ListShipmentsResponse:
+      type: object
+      required: [shipments]
+      properties:
+        shipments:
+          { type: array, items: { $ref: "#/components/schemas/Shipment" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListSalesReturnsResponse:
+      type: object
+      required: [salesReturns]
+      properties:
+        salesReturns:
+          { type: array, items: { $ref: "#/components/schemas/SalesReturn" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
