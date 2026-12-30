@@ -1,0 +1,245 @@
+paths:
+  /salesTerritories:
+    get:
+      tags: [Organization]
+      operationId: listSalesTerritories
+      summary: 販売テリトリーの一覧を取得する
+      security: [{ oidc: [organization.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 販売テリトリーの一覧の 1 ページ
+          content:
+            application/json:
+              schema:
+                { $ref: "#/components/schemas/ListSalesTerritoriesResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /salesTerritories/{salesTerritory}:
+    parameters: [{ $ref: "#/components/parameters/SalesTerritory" }]
+    get:
+      tags: [Organization]
+      operationId: getSalesTerritory
+      summary: 販売テリトリーを取得する
+      security: [{ oidc: [organization.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/SalesTerritory" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /stateProvinces:
+    get:
+      tags: [Organization]
+      operationId: listStateProvinces
+      summary: 都道府県・州の一覧を取得する
+      security: [{ oidc: [organization.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 都道府県・州の一覧の 1 ページ
+          content:
+            application/json:
+              schema:
+                { $ref: "#/components/schemas/ListStateProvincesResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /stateProvinces/{stateProvince}:
+    parameters: [{ $ref: "#/components/parameters/StateProvince" }]
+    get:
+      tags: [Organization]
+      operationId: getStateProvince
+      summary: 都道府県・州を取得する
+      security: [{ oidc: [organization.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/StateProvince" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    patch:
+      tags: [Organization]
+      operationId: updateStateProvince
+      summary: 都道府県・州を更新する
+      description: |
+        都道府県・州を別の販売テリトリーに移す。得意先は `PATCH /customers/{customer}` で移す。
+        既存の受注は、受注時点のテリトリーのまま変わらない。
+      security: [{ oidc: [organization.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/StateProvincePatch" }
+      responses:
+        "200": { $ref: "#/components/responses/StateProvince" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /employees:
+    get:
+      tags: [Organization]
+      operationId: listEmployees
+      summary: 従業員の一覧を取得する
+      security: [{ oidc: [organization.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 従業員の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListEmployeesResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /employees/{employee}:
+    parameters: [{ $ref: "#/components/parameters/Employee" }]
+    get:
+      tags: [Organization]
+      operationId: getEmployee
+      summary: 従業員を取得する
+      security: [{ oidc: [organization.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Employee" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+components:
+  parameters:
+    SalesTerritory:
+      name: salesTerritory
+      in: path
+      required: true
+      description: "テリトリーのコード (例: `JP-EAST`)"
+      schema: { type: string }
+    StateProvince:
+      name: stateProvince
+      in: path
+      required: true
+      description: "国コードと都道府県・州コード (例: `JP-13`)"
+      schema: { type: string }
+    Employee:
+      name: employee
+      in: path
+      required: true
+      description: "従業員番号 (例: `E0101`)"
+      schema: { type: string }
+
+  responses:
+    SalesTerritory:
+      description: 販売テリトリー
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SalesTerritory" }
+    StateProvince:
+      description: 都道府県・州
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/StateProvince" }
+    Employee:
+      description: 従業員
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Employee" }
+
+  schemas:
+    RegionCode:
+      type: string
+      pattern: "^[A-Z]{2}$"
+      description: CLDR の地域コード
+
+    SalesTerritory:
+      type: object
+      required: [name, displayName, group]
+      properties:
+        name:
+          type: string
+          description: "形式: `salesTerritories/{salesTerritory}`"
+        displayName: { type: string }
+        regionCode:
+          $ref: "#/components/schemas/RegionCode"
+          description: テリトリーが複数の国にまたがる場合は省略する
+        group: { type: string }
+
+    StateProvince:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required:
+            [name, displayName, displayNameEn, regionCode, salesTerritory]
+          properties:
+            name:
+              type: string
+              description: "形式: `stateProvinces/{stateProvince}`"
+            displayName: { type: string }
+            displayNameEn: { type: string }
+            regionCode: { $ref: "#/components/schemas/RegionCode" }
+            area: { type: string, description: 地方区分 }
+            salesTerritory:
+              type: string
+              description: "形式: `salesTerritories/{salesTerritory}`"
+
+    StateProvincePatch:
+      type: object
+      properties:
+        salesTerritory: { type: string }
+
+    Employee:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required: [name, familyName, givenName, jobTitle, hireDate, active]
+          properties:
+            name:
+              type: string
+              description: "形式: `employees/{employee}`"
+            familyName: { type: string }
+            givenName: { type: string }
+            emailAddress: { type: string, description: 個人情報 (PII) }
+            department: { type: string, description: 現在の部門 }
+            jobTitle: { type: string }
+            managerEmployee:
+              type: string
+              description: "上司。形式: `employees/{employee}`"
+            salesTerritory:
+              type: string
+              description: |
+                現在の販売テリトリー。営業担当者にだけ設定する。
+                形式: `salesTerritories/{salesTerritory}`
+            hireDate: { type: string, format: date }
+            active: { type: boolean, description: 退職後は false }
+
+    ListSalesTerritoriesResponse:
+      type: object
+      required: [salesTerritories]
+      properties:
+        salesTerritories:
+          {
+            type: array,
+            items: { $ref: "#/components/schemas/SalesTerritory" },
+          }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListStateProvincesResponse:
+      type: object
+      required: [stateProvinces]
+      properties:
+        stateProvinces:
+          { type: array, items: { $ref: "#/components/schemas/StateProvince" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListEmployeesResponse:
+      type: object
+      required: [employees]
+      properties:
+        employees:
+          { type: array, items: { $ref: "#/components/schemas/Employee" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }

@@ -1,0 +1,252 @@
+paths:
+  /billingRuns:
+    get:
+      tags: [Billing]
+      operationId: listBillingRuns
+      summary: 請求処理の一覧を取得する
+      security: [{ oidc: [billing.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: 請求処理の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListBillingRunsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    post:
+      tags: [Billing]
+      operationId: createBillingRun
+      summary: 請求処理を実行する
+      description: |
+        締め処理。指定した締日の支払条件を持つ得意先ごとに、`closingDate` までの未請求の出荷明細と
+        受領済みの返品から、締め請求の請求書を 1 件作成する。すべての請求書を作成してから応答する。
+      security: [{ oidc: [billing.run] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BillingRun" }
+      responses:
+        "201": { $ref: "#/components/responses/BillingRunCreated" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /billingRuns/{billingRun}:
+    parameters: [{ $ref: "#/components/parameters/BillingRun" }]
+    get:
+      tags: [Billing]
+      operationId: getBillingRun
+      summary: 請求処理を取得する
+      security: [{ oidc: [billing.read] }]
+      responses:
+        "200":
+          description: 請求処理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillingRun" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /invoices:
+    get:
+      tags: [Billing]
+      operationId: listInvoices
+      summary: 請求書の一覧を取得する
+      security: [{ oidc: [billing.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+            * `customer`: `=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 請求書の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListInvoicesResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /invoices/{invoice}:
+    parameters: [{ $ref: "#/components/parameters/Invoice" }]
+    get:
+      tags: [Billing]
+      operationId: getInvoice
+      summary: 請求書を取得する
+      security: [{ oidc: [billing.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Invoice" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+components:
+  parameters:
+    BillingRun:
+      name: billingRun
+      in: path
+      required: true
+      description: "請求処理の番号 (例: `BR-20270131-0001`)"
+      schema: { type: string }
+    Invoice:
+      name: invoice
+      in: path
+      required: true
+      description: "請求書番号"
+      schema: { type: string }
+
+  responses:
+    BillingRunCreated:
+      description: 作成した請求処理
+      headers:
+        Location: { $ref: "common.yaml#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/BillingRun" }
+    Invoice:
+      description: 請求書と、その明細および税率別の集計
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Invoice" }
+
+  schemas:
+    BillingRun:
+      type: object
+      required: [name, closingDate, state, invoiceCount, startTime]
+      properties:
+        name:
+          type: string
+          readOnly: true
+          description: "形式: `billingRuns/{billingRun}`"
+        closingDate: { type: string, format: date }
+        state:
+          type: string
+          readOnly: true
+          enum: [RUNNING, COMPLETED, FAILED]
+        invoiceCount: { type: integer, readOnly: true }
+        startTime: { type: string, format: date-time, readOnly: true }
+        completeTime: { type: string, format: date-time, readOnly: true }
+
+    InvoiceType:
+      type: string
+      enum: [INVOICE, CREDIT_MEMO]
+
+    Invoice:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - invoiceType
+            - customer
+            - invoiceDate
+            - dueDate
+            - jpyExchangeRate
+            - subtotal
+            - taxAmount
+            - totalDue
+            - state
+            - issuerRegistrationNumber
+            - taxSummaries
+            - lines
+          properties:
+            name: { type: string, description: "形式: `invoices/{invoice}`" }
+            invoiceType: { $ref: "#/components/schemas/InvoiceType" }
+            customer:
+              { type: string, description: "形式: `customers/{customer}`" }
+            billingRun:
+              type: string
+              description: "締め請求の場合に設定する。形式: `billingRuns/{billingRun}`"
+            originalInvoice:
+              type: string
+              description: "赤伝の対象の請求書。形式: `invoices/{invoice}`"
+            billingPeriod:
+              type: object
+              description: 締め請求の対象期間
+              required: [firstDate, lastDate]
+              properties:
+                firstDate: { type: string, format: date }
+                lastDate: { type: string, format: date }
+            invoiceDate: { type: string, format: date }
+            dueDate: { type: string, format: date, description: 支払期日 }
+            jpyExchangeRate:
+              $ref: "common.yaml#/components/schemas/Decimal"
+              description: 請求書の通貨から JPY への換算レート
+            subtotal: { $ref: "common.yaml#/components/schemas/Money" }
+            taxAmount: { $ref: "common.yaml#/components/schemas/Money" }
+            totalDue: { $ref: "common.yaml#/components/schemas/Money" }
+            previousBilledAmount:
+              $ref: "common.yaml#/components/schemas/Money"
+              description: "請求書の鏡: 前回請求額"
+            receivedAmount:
+              $ref: "common.yaml#/components/schemas/Money"
+              description: "鏡: 今回入金額"
+            carriedForwardAmount:
+              $ref: "common.yaml#/components/schemas/Money"
+              description: "鏡: 繰越額"
+            state: { type: string, enum: [DRAFT, ISSUED, VOID] }
+            issuerRegistrationNumber:
+              { type: string, description: 適格請求書発行事業者登録番号 }
+            taxSummaries:
+              type: array
+              items:
+                type: object
+                required: [taxCategoryCode, taxRate, taxableAmount, taxAmount]
+                properties:
+                  taxCategoryCode:
+                    { $ref: "common.yaml#/components/schemas/TaxCategoryCode" }
+                  taxRate: { $ref: "common.yaml#/components/schemas/Decimal" }
+                  taxableAmount:
+                    { $ref: "common.yaml#/components/schemas/Money" }
+                  taxAmount: { $ref: "common.yaml#/components/schemas/Money" }
+            lines:
+              type: array
+              items:
+                type: object
+                required:
+                  - lineNumber
+                  - sourceType
+                  - description
+                  - quantity
+                  - unitPrice
+                  - lineTotal
+                  - taxRate
+                properties:
+                  lineNumber: { type: integer }
+                  sourceType:
+                    { type: string, enum: [SHIPMENT, RETURN, ADJUSTMENT] }
+                  shipment:
+                    type: string
+                    description: "形式: `shipments/{shipment}`"
+                  salesReturn:
+                    type: string
+                    description: "形式: `salesReturns/{salesReturn}`"
+                  product:
+                    type: string
+                    description: "形式: `products/{product}`"
+                  description: { type: string }
+                  quantity: { $ref: "common.yaml#/components/schemas/Decimal" }
+                  unitPrice: { $ref: "common.yaml#/components/schemas/Money" }
+                  lineTotal: { $ref: "common.yaml#/components/schemas/Money" }
+                  taxRate: { $ref: "common.yaml#/components/schemas/Decimal" }
+
+    ListBillingRunsResponse:
+      type: object
+      required: [billingRuns]
+      properties:
+        billingRuns:
+          { type: array, items: { $ref: "#/components/schemas/BillingRun" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListInvoicesResponse:
+      type: object
+      required: [invoices]
+      properties:
+        invoices:
+          { type: array, items: { $ref: "#/components/schemas/Invoice" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }

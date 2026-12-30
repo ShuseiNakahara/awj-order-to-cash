@@ -1,0 +1,219 @@
+paths:
+  /currencyRates:
+    get:
+      tags: [Finance]
+      operationId: listCurrencyRates
+      summary: 日次の為替レートの一覧を取得する
+      security: [{ oidc: [currency-rates.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `baseCurrencyCode`: `=`
+            * `currencyRateDate`: `=`、`<`、`<=`、`>`、`>=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 日次の為替レートの一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListCurrencyRatesResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /currencyRates/{currencyRate}:
+    parameters: [{ $ref: "#/components/parameters/CurrencyRate" }]
+    get:
+      tags: [Finance]
+      operationId: getCurrencyRate
+      summary: 為替レートを取得する
+      security: [{ oidc: [currency-rates.read] }]
+      responses:
+        "200":
+          description: 為替レート
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrencyRate" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /currencyRates:batchUpdate:
+    post:
+      tags: [Finance]
+      operationId: batchUpdateCurrencyRates
+      summary: 為替レートをまとめて更新する
+      description: |
+        日次レートを更新する。`allowMissing` が true の場合、存在しないレートは作成する。
+        1 件でも誤りがあれば、すべて取り消す。同じ要求を繰り返しても結果は変わらない。
+      security: [{ oidc: [currency-rates.write] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              { $ref: "#/components/schemas/BatchUpdateCurrencyRatesRequest" }
+      responses:
+        "200":
+          description: 更新後の為替レート
+          content:
+            application/json:
+              schema:
+                {
+                  $ref: "#/components/schemas/BatchUpdateCurrencyRatesResponse",
+                }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /fiscalPeriods:
+    get:
+      tags: [Finance]
+      operationId: listFiscalPeriods
+      summary: 会計期間の一覧を取得する
+      security: [{ oidc: [finance.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `fiscalYear`: `=` (値は整数で、引用符は不要)
+          schema: { type: string }
+      responses:
+        "200":
+          description: 会計期間の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListFiscalPeriodsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /fiscalPeriods/{fiscalPeriod}:
+    parameters: [{ $ref: "#/components/parameters/FiscalPeriod" }]
+    get:
+      tags: [Finance]
+      operationId: getFiscalPeriod
+      summary: 会計期間を取得する
+      security: [{ oidc: [finance.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/FiscalPeriod" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /fiscalPeriods/{fiscalPeriod}:close:
+    parameters: [{ $ref: "#/components/parameters/FiscalPeriod" }]
+    post:
+      tags: [Finance]
+      operationId: closeFiscalPeriod
+      summary: 会計期間を締める
+      description: |
+        月次締め (OPEN -> CLOSED)。以降、この期間の日付を持つ計上は、次の未締めの期間に移す。
+      security: [{ oidc: [finance.close] }]
+      responses:
+        "200": { $ref: "#/components/responses/FiscalPeriod" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+components:
+  parameters:
+    CurrencyRate:
+      name: currencyRate
+      in: path
+      required: true
+      description: "通貨の組と業務日付 (例: `usd-jpy-2026-04-01`)"
+      schema: { type: string }
+    FiscalPeriod:
+      name: fiscalPeriod
+      in: path
+      required: true
+      description: "会計年度と期間の番号 (例: `fy2026-p01`)"
+      schema: { type: string }
+
+  responses:
+    FiscalPeriod:
+      description: 会計期間
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/FiscalPeriod" }
+
+  schemas:
+    CurrencyRate:
+      type: object
+      required:
+        - name
+        - baseCurrencyCode
+        - quoteCurrencyCode
+        - currencyRateDate
+        - averageRate
+        - endOfDayRate
+      properties:
+        name:
+          type: string
+          description: "形式: `currencyRates/{currencyRate}`。例: `currencyRates/usd-jpy-2026-04-01`"
+        baseCurrencyCode:
+          $ref: "common.yaml#/components/schemas/CurrencyCode"
+          readOnly: true
+          description: 換算元の通貨 (例では `USD`)
+        quoteCurrencyCode:
+          $ref: "common.yaml#/components/schemas/CurrencyCode"
+          readOnly: true
+          description: 換算先の通貨。常に `JPY`
+        currencyRateDate: { type: string, format: date, readOnly: true }
+        averageRate:
+          $ref: "common.yaml#/components/schemas/Decimal"
+          description: TTM (仲値)。受注と請求書は、このレートで換算する
+        endOfDayRate: { $ref: "common.yaml#/components/schemas/Decimal" }
+
+    BatchUpdateCurrencyRatesRequest:
+      type: object
+      required: [requests]
+      properties:
+        allowMissing:
+          type: boolean
+          default: false
+          description: true の場合、存在しないレートを作成する。false の場合は 404 を返す。
+        requests:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items:
+            type: object
+            required: [currencyRate]
+            properties:
+              currencyRate: { $ref: "#/components/schemas/CurrencyRate" }
+
+    BatchUpdateCurrencyRatesResponse:
+      type: object
+      required: [currencyRates]
+      properties:
+        currencyRates:
+          type: array
+          items: { $ref: "#/components/schemas/CurrencyRate" }
+
+    FiscalPeriod:
+      type: object
+      required: [name, fiscalYear, periodNumber, firstDate, lastDate, state]
+      properties:
+        name:
+          type: string
+          description: "形式: `fiscalPeriods/{fiscalPeriod}`。例: `fiscalPeriods/fy2026-p01`"
+        fiscalYear: { type: integer }
+        periodNumber: { type: integer, minimum: 1, maximum: 12 }
+        firstDate: { type: string, format: date }
+        lastDate: { type: string, format: date }
+        state: { type: string, enum: [OPEN, CLOSED] }
+
+    ListCurrencyRatesResponse:
+      type: object
+      required: [currencyRates]
+      properties:
+        currencyRates:
+          { type: array, items: { $ref: "#/components/schemas/CurrencyRate" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListFiscalPeriodsResponse:
+      type: object
+      required: [fiscalPeriods]
+      properties:
+        fiscalPeriods:
+          { type: array, items: { $ref: "#/components/schemas/FiscalPeriod" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }

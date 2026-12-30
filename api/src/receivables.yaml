@@ -1,0 +1,303 @@
+paths:
+  /receipts:
+    get:
+      tags: [Receivables]
+      operationId: listReceipts
+      summary: 入金の一覧を取得する
+      security: [{ oidc: [receivables.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `updateTime`: `<`、`<=`、`>`、`>=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 入金の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListReceiptsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+    post:
+      tags: [Receivables]
+      operationId: createReceipt
+      summary: 入金を登録する
+      description: |
+        入金を登録する (通常は銀行の入出金明細の取り込みによる)。
+        `payer` を登録済みの振込名義と照合して、得意先を特定する。
+        一致する名義がない場合、入金は UNIDENTIFIED のままになる。
+      security: [{ oidc: [receivables.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Receipt" }
+      responses:
+        "201": { $ref: "#/components/responses/ReceiptCreated" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /receipts/{receipt}:
+    parameters: [{ $ref: "#/components/parameters/Receipt" }]
+    get:
+      tags: [Receivables]
+      operationId: getReceipt
+      summary: 入金を取得する
+      security: [{ oidc: [receivables.read] }]
+      responses:
+        "200": { $ref: "#/components/responses/Receipt" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /receipts/{receipt}:identify:
+    parameters: [{ $ref: "#/components/parameters/Receipt" }]
+    post:
+      tags: [Receivables]
+      operationId: identifyReceipt
+      summary: 未確認入金を得意先に割り当てる
+      description: |
+        UNIDENTIFIED の入金を得意先に割り当てる。振込名義を新しい別名として登録することもできる。
+      security: [{ oidc: [receivables.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IdentifyReceiptRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Receipt" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /receipts/{receipt}:apply:
+    parameters: [{ $ref: "#/components/parameters/Receipt" }]
+    post:
+      tags: [Receivables]
+      operationId: applyReceipt
+      summary: 入金を請求書に消し込む
+      description: |
+        消込。追加専用である。取り消す場合は、`reversedApplicationId` を指定した消込を登録する。
+      security: [{ oidc: [receivables.write] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApplyReceiptRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Receipt" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /openItems:
+    get:
+      tags: [Receivables]
+      operationId: listOpenItems
+      summary: 未消込の請求書の一覧を取得する
+      description: |
+        `asOf` の業務日付に残高がある請求書と赤伝を返す (売掛金の年齢分析に使用する)。
+      security: [{ oidc: [receivables.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/AsOf"
+        - $ref: "common.yaml#/components/parameters/PageSize"
+        - $ref: "common.yaml#/components/parameters/PageToken"
+        - name: filter
+          in: query
+          description: |
+            使用できる項目と演算子:
+
+            * `customer`: `=`
+          schema: { type: string }
+      responses:
+        "200":
+          description: 未消込の請求書の一覧の 1 ページ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ListOpenItemsResponse" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+  /openItems/{openItem}:
+    parameters: [{ $ref: "#/components/parameters/OpenItem" }]
+    get:
+      tags: [Receivables]
+      operationId: getOpenItem
+      summary: 未消込の請求書を取得する
+      description: |
+        `asOf` の業務日付に残高がない場合は 404 を返す。
+      security: [{ oidc: [receivables.read] }]
+      parameters:
+        - $ref: "common.yaml#/components/parameters/AsOf"
+      responses:
+        "200":
+          description: 未消込の請求書
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpenItem" }
+        default: { $ref: "common.yaml#/components/responses/Problem" }
+
+components:
+  parameters:
+    Receipt:
+      name: receipt
+      in: path
+      required: true
+      description: "入金番号"
+      schema: { type: string }
+    OpenItem:
+      name: openItem
+      in: path
+      required: true
+      description: "請求書番号"
+      schema: { type: string }
+
+  responses:
+    Receipt:
+      description: 入金と消込
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Receipt" }
+    ReceiptCreated:
+      description: 作成した入金と消込
+      headers:
+        ETag: { $ref: "common.yaml#/components/headers/ETag" }
+        Location: { $ref: "common.yaml#/components/headers/Location" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Receipt" }
+
+  schemas:
+    Receipt:
+      allOf:
+        - $ref: "common.yaml#/components/schemas/Audit"
+        - type: object
+          required:
+            - name
+            - receiptDate
+            - paymentMethod
+            - bankAccountCode
+            - payer
+            - amount
+            - unappliedAmount
+            - state
+            - applications
+          properties:
+            name:
+              type: string
+              readOnly: true
+              description: "形式: `receipts/{receipt}`"
+            receiptDate: { type: string, format: date }
+            paymentMethod:
+              type: string
+              enum: [BANK_TRANSFER, ELECTRONIC_RECORD, CHECK, OFFSET]
+            bankAccountCode: { type: string }
+            bankStatementReference: { type: string }
+            payer: { type: string, description: 振込名義 (半角カナ) }
+            customer:
+              type: string
+              readOnly: true
+              description: "特定した得意先。形式: `customers/{customer}`"
+            amount: { $ref: "common.yaml#/components/schemas/Money" }
+            unappliedAmount:
+              $ref: "common.yaml#/components/schemas/Money"
+              readOnly: true
+              description: まだ消し込んでいない入金額
+            state:
+              type: string
+              readOnly: true
+              enum: [UNIDENTIFIED, UNAPPLIED, PARTIALLY_APPLIED, APPLIED]
+            applications:
+              type: array
+              readOnly: true
+              description: "`:apply` で追加する。"
+              items: { $ref: "#/components/schemas/ReceiptApplication" }
+
+    ReceiptApplication:
+      type: object
+      required:
+        - applicationId
+        - applicationType
+        - appliedAmount
+        - appliedDate
+        - createTime
+        - creator
+      properties:
+        applicationId: { type: string, readOnly: true }
+        invoice: { type: string, description: "形式: `invoices/{invoice}`" }
+        applicationType:
+          type: string
+          enum:
+            [INVOICE, CREDIT_MEMO, BANK_FEE, WRITE_OFF, ON_ACCOUNT, SUSPENSE]
+          description: >-
+            CREDIT_MEMO は、発行済みの赤伝をこの支払と相殺する。使用する金額は、正の appliedAmount で指定する。記録するときは、赤伝の符号 (負) を付ける。
+            ON_ACCOUNT は前受金 (商品を渡す前に受け取った代金)、SUSPENSE は仮受金 (目的が不明な入金) であり、どちらも invoice を指定しない。
+        appliedAmount: { $ref: "common.yaml#/components/schemas/Money" }
+        appliedDate: { type: string, format: date }
+        reversedApplicationId:
+          type: string
+          description: 取り消す消込の applicationId。指定した場合、要求の invoice と appliedAmount は使用しない。
+        createTime: { type: string, format: date-time, readOnly: true }
+        creator: { type: string, readOnly: true }
+
+    IdentifyReceiptRequest:
+      type: object
+      required: [customer]
+      properties:
+        customer: { type: string, description: "形式: `customers/{customer}`" }
+        registerPayerAlias: { type: boolean, default: false }
+
+    ApplyReceiptRequest:
+      type: object
+      required: [applications]
+      properties:
+        applications:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/ReceiptApplication" }
+
+    OpenItem:
+      type: object
+      required:
+        - name
+        - invoice
+        - invoiceType
+        - customer
+        - invoiceDate
+        - dueDate
+        - totalDue
+        - openAmount
+        - pastDueDays
+      properties:
+        name:
+          type: string
+          description: "形式: `openItems/{openItem}`。`{openItem}` は請求書番号である。"
+        invoice: { type: string, description: "形式: `invoices/{invoice}`" }
+        invoiceType: { $ref: "billing.yaml#/components/schemas/InvoiceType" }
+        customer: { type: string, description: "形式: `customers/{customer}`" }
+        invoiceDate: { type: string, format: date }
+        dueDate: { type: string, format: date, description: 支払期日 }
+        totalDue: { $ref: "common.yaml#/components/schemas/Money" }
+        openAmount: { $ref: "common.yaml#/components/schemas/Money" }
+        pastDueDays: { type: integer, description: 支払期日からの経過日数 }
+
+    ListReceiptsResponse:
+      type: object
+      required: [receipts]
+      properties:
+        receipts:
+          { type: array, items: { $ref: "#/components/schemas/Receipt" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }
+
+    ListOpenItemsResponse:
+      type: object
+      required: [openItems]
+      properties:
+        openItems:
+          { type: array, items: { $ref: "#/components/schemas/OpenItem" } }
+        nextPageToken: { $ref: "common.yaml#/components/schemas/NextPageToken" }

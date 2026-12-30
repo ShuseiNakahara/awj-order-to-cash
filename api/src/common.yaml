@@ -1,0 +1,120 @@
+components:
+  headers:
+    ETag:
+      description: '引用符で囲んだ行の版数 (例: "7")'
+      schema: { type: string }
+    Location:
+      description: 作成したリソースの URL
+      schema: { type: string }
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: 取得時の `ETag` の値
+      schema: { type: string }
+    PageSize:
+      name: pageSize
+      in: query
+      description: 1 ページの最大件数。省略または 0 の場合は 100、1000 を超える場合は 1000 とする。
+      schema: { type: integer, format: int32, minimum: 0, default: 100 }
+    PageToken:
+      name: pageToken
+      in: query
+      description: 前のページの `nextPageToken`
+      schema: { type: string }
+    AsOf:
+      name: asOf
+      in: query
+      description: 基準とする業務日付。省略時は当日
+      schema: { type: string, format: date }
+
+  responses:
+    Problem:
+      description: エラー (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        traceId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              pointer: { type: string }
+              detail: { type: string }
+
+    Audit:
+      type: object
+      required: [createTime, creator, updateTime, updater, rowVersion]
+      properties:
+        createTime: { type: string, format: date-time, readOnly: true }
+        creator: { type: string, readOnly: true }
+        updateTime: { type: string, format: date-time, readOnly: true }
+        updater: { type: string, readOnly: true }
+        rowVersion: { type: integer, readOnly: true }
+
+    NextPageToken:
+      type: string
+      description: 次のページを取得するための値。最後のページでは省略する。
+
+    ResourceId:
+      type: string
+      pattern: "^[A-Z][A-Z0-9_-]{0,61}[A-Z0-9]$"
+
+    CurrencyCode:
+      type: string
+      pattern: "^[A-Z]{3}$"
+      description: ISO 4217 の通貨コード
+
+    Money:
+      type: object
+      description: |
+        金額 (`google.type.Money`)。例えば -1234.5 USD は
+        `{"currencyCode": "USD", "units": "-1234", "nanos": -500000000}` である。
+        `units` と `nanos` の符号は揃える。応答には 3 項目をすべて含む。
+      required: [currencyCode]
+      properties:
+        currencyCode: { $ref: "#/components/schemas/CurrencyCode" }
+        units:
+          type: string
+          format: int64
+          pattern: "^-?[0-9]+$"
+          default: "0"
+          description: 整数部
+        nanos:
+          type: integer
+          format: int32
+          minimum: -999999999
+          maximum: 999999999
+          default: 0
+          description: |
+            小数部 (10 億分の 1 単位)。小数第 5 位以下は指定できない。
+
+    Decimal:
+      type: object
+      description: |
+        10 進数 (`google.type.Decimal`)。例: `{"value": "1.5"}`。指数表記は使用できない。
+      required: [value]
+      properties:
+        value: { type: string, pattern: '^-?[0-9]+(\.[0-9]+)?$' }
+
+    TaxCategoryCode:
+      type: string
+      enum: [STANDARD, REDUCED, EXEMPT, EXPORT]
