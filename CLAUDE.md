@@ -3,6 +3,7 @@
 ## 規約
 
 - コードのコメントと文書は日本語、エラーメッセージ、ログ、コミットメッセージ、テストメソッド名は英語にする (docs/decisions/0007)。
+- コミットメッセージは Conventional Commits に従い、本文に変更の理由 (Why) を書く (docs/decisions/0012)。
 - main に直接 push しない。短命のブランチから PR を作る。
 - 設計上の重要な変更は、docs/decisions/ に ADR を追加する。
 - DB 設計は AdventureWorks に従う (docs/decisions/0002)。原典と異なる点と理由は docs/database-design.md に記載する。

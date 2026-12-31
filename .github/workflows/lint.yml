@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # シークレットの検査は、すべてのコミットを読み取る
+          fetch-depth: 0 # シークレットとコミットメッセージの検査は、過去のコミットを読み取る
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -28,6 +28,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Linters and formatters
         run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
+      - name: Commit messages
+        if: ${{ !cancelled() }}
+        run: uvx pre-commit@4.7.0 run commitlint-branch --hook-stage manual --all-files
       - name: Secrets in the full history
         if: ${{ !cancelled() }}
         run: uvx pre-commit@4.7.0 run betterleaks-history --hook-stage manual --all-files

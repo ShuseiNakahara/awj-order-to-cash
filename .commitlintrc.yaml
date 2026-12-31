@@ -1,0 +1,6 @@
+# 決定の記録: docs/decisions/0012-use-conventional-commits.md
+extends: ["@commitlint/config-conventional"]
+rules:
+  # Conventional Commits に行長の規則はなく、Dependabot の本文と URL は 100 文字を超える
+  body-max-line-length: [0]
+  footer-max-line-length: [0]
