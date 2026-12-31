@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_HOST_AUTH_METHOD: trust # ランナー上の使い捨てデータベース
         ports: ["54329:5432"] # the API tests' default port

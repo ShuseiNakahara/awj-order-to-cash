@@ -45,6 +45,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # メジャーバージョンはデータ基盤の対応に合わせて手動で更新する (docs/decisions/0013)
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: build
       include: scope

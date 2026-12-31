@@ -36,7 +36,7 @@ C4Container
 
   System_Boundary(awj, "AWJ Order-to-Cash") {
     Container(api, "API サーバー", "Java, Spring Boot", "業務ルールと権限を検証し、取引を記録する")
-    ContainerDb(db, "データベース", "PostgreSQL 19", "取引とイベントを保存する")
+    ContainerDb(db, "データベース", "PostgreSQL 18", "取引とイベントを保存する")
     ContainerQueue(topics, "トピック", "Kafka", "行の変更とイベントを種類別に保存する")
     Container(sim, "取引シミュレータ", "Python", "営業や倉庫などの部門として取引を生成する")
     Container(keycloak, "認証基盤", "Keycloak", "アクセストークンを発行する")
@@ -77,7 +77,7 @@ CDC、Debezium、Kafka などの用語の意味は、[用語集](docs/glossary.m
 - **本番相当のセキュリティ**: OIDC で認証し、スコープ、ロール、データ範囲の 3 層で認可する。業務データの各行に更新者を記録する
 - **下流工程を考慮した設計**: 業務キー、複数の日付、粒度の異なる明細、時間とともに変化する属性を保持する
 - **高度なデータ取り込みへの対応**: API と SQL による増分抽出、行レベルの CDC、ドメインイベントを提供する
-- **移植性**: PostgreSQL 16 のコア機能のみを使用する
+- **移植性**: PostgreSQL 18 のコア機能のみを使用する
 
 ## 現在の状態
 
@@ -85,7 +85,7 @@ Docker による全体構成で、取引の生成から Kafka への送信まで
 
 | コンポーネント                     | 確認済み                                                                     | 未確認                                      |
 | ---------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------- |
-| DB スキーマ (`db/migration/`)      | PostgreSQL 16 でのマイグレーションとスモークテスト                           | —                                           |
+| DB スキーマ (`db/migration/`)      | PostgreSQL 18 でのマイグレーションとスモークテスト                           | —                                           |
 | API 契約 (`api/openapi.yaml`)      | OpenAPI 3.1 の仕様検証、結合テストでのレスポンス検証                         | —                                           |
 | API サーバー (`api-server/`)       | 結合テスト 31 件 (業務フロー、取引条件、セキュリティ、API の共通規則、契約)  | 負荷試験                                    |
 | 認証 (`infra/keycloak/`)           | Keycloak 26 の起動、シミュレータのトークンによる API 実行                    | 人間の利用者によるログイン (利用者は未登録) |
@@ -185,11 +185,11 @@ docker compose --profile sim up -d
 
 ### B. Docker を使用しない構成
 
-前提条件は PostgreSQL 16、Java 21、Maven、uv、Keycloak 26 です。起動から停止までの手順は、[取引シミュレータの「ローカル環境での実行」](docs/simulator.md#ローカル環境での実行)に記載しています。
+前提条件は PostgreSQL 18、Java 21、Maven、uv、Keycloak 26 です。起動から停止までの手順は、[取引シミュレータの「ローカル環境での実行」](docs/simulator.md#ローカル環境での実行)に記載しています。
 
 ### C. スキーマとテスト
 
-スキーマの検証には、ローカルの PostgreSQL 16 (`wal_level=logical`) が必要です。空のデータベースにマイグレーションとサンプルデータを適用し、受注 1 件を入金まで処理するスモークテストを実行します。
+スキーマの検証には、ローカルの PostgreSQL 18 (`wal_level=logical`) が必要です。空のデータベースにマイグレーションとサンプルデータを適用し、受注 1 件を入金まで処理するスモークテストを実行します。
 
 ```bash
 createdb o2c_test
