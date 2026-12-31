@@ -1,6 +1,6 @@
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 RUN useradd --system --uid 10001 sim && mkdir /state && chown sim /state
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
