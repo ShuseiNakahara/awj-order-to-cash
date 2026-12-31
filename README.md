@@ -246,7 +246,7 @@ Over-shipped lines were invoiced in full, so customers were billed for
 goods they had not ordered.
 ```
 
-type の一覧と規則は [ADR-0012](docs/decisions/0012-use-conventional-commits.md) に記載しています。CI は、`main` に取り込まれていないコミットのメッセージを検査します。同じ検査を手元で実行するには、次のコマンドを使用します。
+本リポジトリで加えた規則は [ADR-0012](docs/decisions/0012-use-conventional-commits.md) に記載しています。CI は、`main` に取り込まれていないコミットのメッセージを検査します。同じ検査を手元で実行するには、次のコマンドを使用します。
 
 ```bash
 pre-commit run commitlint-branch --hook-stage manual

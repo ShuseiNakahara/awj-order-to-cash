@@ -7,9 +7,9 @@ date: 2026-12-31
 
 ## 背景と課題
 
-コミットメッセージの形式を定めた規則はなく、`docs:` のような接頭辞の有無が混在しています。言語だけは [ADR-0007](0007-write-explanations-in-japanese.md) で英語と定めています。
-
 コミットメッセージの形式を定めた規則はなく、`docs:` のような接頭辞を付けたものと付けないものが混在しています。言語だけは [ADR-0007](0007-write-explanations-in-japanese.md) で英語と定めています。
+
+現在、コミットメッセージは、人よりも AI に多く読まれています。どの形式に統一するべきでしょうか。
 
 ## 判断の基準
 
@@ -29,37 +29,16 @@ date: 2026-12-31
 
 加えて、50/72 ルールとともに広まった「変更の理由 (Why) を本文に書く」原則を取り入れます。差分からは変更の内容がわかりますが、理由はわからないためです。
 
-### 規則
+### 本リポジトリの規則
 
-```text
-<type>[(scope)][!]: <description>
+Conventional Commits の仕様に加えて、次の規則を定めます。
 
-<変更の理由>
-
-[footer]
-```
-
-- type は次の表から選ぶ
-- scope は任意とし、一覧を定めない
+- type は、commitlint の標準の設定が許可するものに限る
+- scope の一覧は定めない
 - description は小文字で始め、末尾にピリオドを付けない。1 行目は 100 文字以内とする
 - 本文には、変更の理由を書く。誤字の修正や依存関係の更新のように、1 行目から理由が明らかな場合は省略できる
-- 互換性のない変更には `!` を付け、影響を `BREAKING CHANGE:` のフッターに書く
 
-| type       | 用途                                   |
-| ---------- | -------------------------------------- |
-| `feat`     | 機能の追加                             |
-| `fix`      | 不具合の修正                           |
-| `docs`     | 文書だけの変更                         |
-| `refactor` | 機能の追加も不具合の修正も含まない変更 |
-| `perf`     | 性能の改善                             |
-| `test`     | テストの追加と修正                     |
-| `style`    | 空白や書式など、動作に影響しない変更   |
-| `build`    | ビルドと依存関係の変更                 |
-| `ci`       | CI の設定の変更                        |
-| `revert`   | コミットの取り消し                     |
-| `chore`    | 上記のいずれにも該当しない変更         |
-
-検査には [commitlint](https://commitlint.js.org/) と、その標準の設定である `@commitlint/config-conventional` を使用します。本文とフッターの行長の検査だけは無効にします。Conventional Commits に行長の規則はなく、Dependabot の本文と URL が上限を超えるためです。
+検査には [commitlint](https://commitlint.js.org/) と、その標準の設定である [`@commitlint/config-conventional`](https://github.com/conventional-changelog/commitlint/tree/master/%40commitlint/config-conventional) を使用します。本文とフッターの行長の検査だけは無効にします。Conventional Commits に行長の規則はなく、Dependabot の本文と URL が上限を超えるためです。
 
 ### 対象外
 
