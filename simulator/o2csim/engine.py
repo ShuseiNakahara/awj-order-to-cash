@@ -30,27 +30,12 @@ from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from typing import Any, TypedDict, cast
 
+from o2c import ApiError
+from o2c.types import Invoice, Money, OpenItem, SalesOrder
+
 from o2csim import catalog, jpcal, names
-from o2csim.api import Api, ApiError
-from o2csim.model import (
-    BillingRun,
-    Customer,
-    CustomerDoc,
-    Employee,
-    FiscalPeriod,
-    Invoice,
-    Money,
-    OpenItem,
-    PayProfile,
-    ProductDoc,
-    Receipt,
-    SalesOrder,
-    SalesReturn,
-    Shipment,
-    State,
-    StateProvince,
-    Territory,
-)
+from o2csim.desks import Desks, change
+from o2csim.model import Customer, PayProfile, State
 
 log = logging.getLogger(__name__)
 JST = timezone(timedelta(hours=9))
@@ -356,8 +341,8 @@ class Applications:
 
 
 class Sim:
-    def __init__(self, api: Api, state_path: Path, state: State) -> None:
-        self.api = api
+    def __init__(self, desks: Desks, state_path: Path, state: State) -> None:
+        self.desks = desks
         self.path = state_path
         self.s = state
         self.rng = random.Random()
@@ -438,7 +423,7 @@ class Sim:
     # ========================================================= 初期設定
     def setup(self, start: date) -> None:
         """稼働開始時に一度だけ行う設定: 参照データの確認、月次締め、カタログ、価格、得意先。"""
-        api, rng = self.api, random.Random(f"{self.s['seed']}:setup")
+        rng = random.Random(f"{self.s['seed']}:setup")
         self.today = start
         self._load_organisation()
         self._close_past_periods(start)
@@ -472,12 +457,12 @@ class Sim:
             "setup done: %d products, %d customers, %d API calls",
             len(self.s["products"]),
             len(self.s["customers"]),
-            api.calls,
+            self.desks.calls,
         )
 
     def _load_organisation(self) -> None:
         """参照データを確認し、営業担当者とテリトリーを保持する。"""
-        territories = self.api.pages("product", "salesTerritories", Territory)
+        territories = self.desks.product.sales_territories.list()
         missing = {
             f"salesTerritories/{t}"
             for t in ("JP-EAST", "JP-CENTRAL", "JP-WEST", "APAC")
@@ -486,20 +471,20 @@ class Sim:
             raise SystemExit(
                 f"bootstrap_org.sql has not been loaded (missing territories {missing})"
             )
-        employees = self.api.pages("product", "employees", Employee)
+        employees = self.desks.product.employees.list()
         for e in employees:
             territory = e.get("salesTerritory")
             if territory is not None and e["active"]:
                 self.s["employees"].setdefault(territory, []).append(e["name"])
 
-        provinces = self.api.pages("product", "stateProvinces", StateProvince)
+        provinces = self.desks.product.state_provinces.list()
         self.s["province_territory"] = {
             p["name"]: p["salesTerritory"] for p in provinces
         }
 
     def _close_past_periods(self, start: date) -> None:
         """稼働開始: 開始日より前の期間を締める。"""
-        for p in list(self.api.pages("finance", "fiscalPeriods", FiscalPeriod)):
+        for p in list(self.desks.finance.fiscal_periods.list()):
             if p["state"] == "OPEN" and date.fromisoformat(p["lastDate"]) < start:
                 self._close_period(p["name"])
 
@@ -551,7 +536,7 @@ class Sim:
             "%s %s calls=%d %s",
             d.isoformat(),
             "B" if jpcal.is_business_day(d) else "-",
-            self.api.calls,
+            self.desks.calls,
             " ".join(f"{k}={v}" for k, v in sorted(self.stats.items())),
         )
         self.stats.clear()
@@ -693,9 +678,9 @@ class Sim:
                 firstSellDate=sell_start.isoformat(),
                 janCode=names.jan_code("4599999", self.s["next_jan"]),
             )
-            product = self.api.create(
-                "product", "/products", body, f"product:{sku}", productId=p["_sku"]
-            ).read(ProductDoc)
+            product = self.desks.product.products.create(
+                p["_sku"], body, idempotency_key=self.desks.key(f"product:{sku}")
+            ).body
             self.s["products"][sku] = {
                 "family": fam.code,
                 "category": product["categoryCode"],
@@ -735,14 +720,15 @@ class Sim:
                 for s in skus
             ]
             for i in range(0, len(prices), 200):
-                self.api.create(
-                    "sales",
-                    f"/priceLists/{pl}/prices:revise",
+                self.desks.sales.prices.revise(
+                    f"priceLists/{pl}",
                     {
                         "firstDate": start_date.isoformat(),
                         "prices": prices[i : i + 200],
                     },
-                    f"prices:{pl}:{start_date}:{tag}:{i}",
+                    idempotency_key=self.desks.key(
+                        f"prices:{pl}:{start_date}:{tag}:{i}"
+                    ),
                 )
 
     def _create_offer(
@@ -756,9 +742,8 @@ class Sim:
         products: list[str],
         min_qty: int = 0,
     ) -> None:
-        self.api.create(
-            "sales",
-            "/specialOffers",
+        self.desks.sales.special_offers.create(
+            code,
             {
                 "description": description,
                 "discountRate": {"value": rate},
@@ -769,8 +754,7 @@ class Sim:
                 "minQuantity": min_qty,
                 "products": products,
             },
-            f"offer:{code}",
-            specialOfferId=code,
+            idempotency_key=self.desks.key(f"offer:{code}"),
         )
 
     def _put_fx(self, d: date) -> None:
@@ -782,11 +766,8 @@ class Sim:
             "averageRate": {"value": f"{self.s['usd']:.4f}"},
             "endOfDayRate": {"value": f"{close:.4f}"},
         }
-        self.api.request(
-            "finance",
-            "POST",
-            "/currencyRates:batchUpdate",
-            json={"allowMissing": True, "requests": [{"currencyRate": rate}]},
+        self.desks.finance.currency_rates.batch_update(
+            {"allowMissing": True, "requests": [{"currencyRate": rate}]}
         )
 
     def _onboard(
@@ -830,12 +811,12 @@ class Sim:
             "addresses": addresses,
             "contacts": [contact],
         }
-        self.api.create(
-            "sales", "/customers", body, f"customer:{code}", customerId=code
+        self.desks.sales.customers.create(
+            code, body, idempotency_key=self.desks.key(f"customer:{code}")
         )
         limit = self._credit_limit(seg, rng, size, rate)
         customer = f"customers/{code}"
-        self.api.patch("credit", customer, {"creditLimit": money(D(limit), "JPY")})
+        self._set_credit_limit(customer, limit)
         late = rng.random() < (0.12 if seg == "SPECIALTY_DEALER" else 0.05)
         self.s["customers"][customer] = {
             "name": name,
@@ -1006,14 +987,14 @@ class Sim:
 
     def _close_period(self, period: str) -> None:
         try:
-            self.api.request("finance", "POST", f"/{period}:close")
+            self.desks.finance.fiscal_periods.close(period)
         except ApiError as e:
             if e.status not in (409, 422):
                 raise
 
     def on_fiscal_close(self, when: str) -> None:
         prev_end = date(self.today.year, self.today.month, 1) - timedelta(days=1)
-        for p in list(self.api.pages("finance", "fiscalPeriods", FiscalPeriod)):
+        for p in list(self.desks.finance.fiscal_periods.list()):
             if p["lastDate"] == prev_end.isoformat() and p["state"] == "OPEN":
                 self._close_period(p["name"])
 
@@ -1092,30 +1073,24 @@ class Sim:
             "lines": self._basket(c, d),
         }
         key = f"order:{customer}:{d}:{n}"
-        so = self.api.create("sales", "/salesOrders", body, key).read(SalesOrder)
+        orders = self.desks.sales.sales_orders
+        so = orders.create(body, idempotency_key=self.desks.key(key)).body
         self._confirm_and_route(so, ship, when)
         if c["channel"] == "EDI" and rng.random() < 0.004:
             # EDI が同じ注文を再送した場合。先方注文番号は一意であるため、API は期待どおり拒否する
             try:
-                self.api.create("sales", "/salesOrders", body, key + ":resend")
+                orders.create(body, idempotency_key=self.desks.key(key + ":resend"))
             except ApiError as e:
                 if e.status != 409:
                     raise
                 self.stats["edi_resend_blocked"] += 1
         elif c["channel"] == "EMAIL_FAX" and rng.random() < 0.006:
             # FAX が 2 回届き、注文番号なしで 2 回入力された場合。営業管理デスクが翌朝に重複を取り消す
-            dup = self.api.create(
-                "sales",
-                "/salesOrders",
+            dup = orders.create(
                 {**body, "purchaseOrderNumber": None},
-                key + ":dup",
-            ).read(SalesOrder)
-            self.api.act(
-                "sales",
-                dup["name"],
-                "confirm",
-                skip_if=lambda o: o["state"] != "DRAFT",
-            )
+                idempotency_key=self.desks.key(key + ":dup"),
+            ).body
+            self._confirm(dup["name"])
             self.push(
                 at(jpcal.next_business_day(d, inclusive=False), 9, 30),
                 "cancel",
@@ -1132,14 +1107,16 @@ class Sim:
                 ),
             )
 
-    def _confirm_and_route(self, so: SalesOrder, ship: date, when: str) -> None:
-        r = self.api.act(
-            "sales",
-            so["name"],
-            "confirm",
-            skip_if=lambda o: o["state"] != "DRAFT",
+    def _confirm(self, order: str) -> SalesOrder | None:
+        orders = self.desks.sales.sales_orders
+        return change(
+            orders.get, orders.confirm, order, skip_if=lambda o: o["state"] != "DRAFT"
         )
-        confirmed = (r or self.api.get("sales", f"/{so['name']}")).read(SalesOrder)
+
+    def _confirm_and_route(self, so: SalesOrder, ship: date, when: str) -> None:
+        confirmed = self._confirm(so["name"])
+        if confirmed is None:
+            confirmed = self.desks.sales.sales_orders.get(so["name"]).body
         state = confirmed["state"]
         c = self.s["customers"][so["customer"]]
         month = so["orderDate"][:7]
@@ -1155,30 +1132,40 @@ class Sim:
             )
 
     def on_cancel(self, when: str, order: str, reason: str) -> None:
-        self.api.act(
-            "sales" if reason != "CREDIT_REJECTED" else "credit",
+        desk = self.desks.credit if reason == "CREDIT_REJECTED" else self.desks.sales
+        change(
+            desk.sales_orders.get,
+            desk.sales_orders.cancel,
             order,
-            "cancel",
             {"reasonCode": reason},
             skip_if=lambda o: o["state"] not in ("DRAFT", "CREDIT_HOLD", "CONFIRMED"),
         )
         self.s["holds"] = [h for h in self.s["holds"] if h[0] != order]
 
+    def _update_customer(self, customer: str, patch: dict[str, Any]) -> None:
+        customers = self.desks.sales.customers
+        change(customers.get, customers.update, customer, patch)
+
+    def _set_credit_limit(self, customer: str, limit: int) -> None:
+        customers = self.desks.credit.customers
+        patch = {"creditLimit": money(D(limit), "JPY")}
+        change(customers.get, customers.update, customer, patch)
+
     def on_onboard(self, when: str, segment: str) -> None:
         self._onboard(segment, self.rng, self.today)
 
     def on_deactivate(self, when: str, customer: str) -> None:
-        self.api.patch("sales", customer, {"active": False})
+        self._update_customer(customer, {"active": False})
         self.s["customers"][customer]["active"] = False
 
     def on_rename(self, when: str, customer: str) -> None:
         """有限会社 → 株式会社 (組織変更)。振込名義も変わるが、新しい名義はまだ登録されていない。"""
         c = self.s["customers"][customer]
-        cur = self.api.get("sales", f"/{customer}").read(CustomerDoc)
+        cur = self.desks.sales.customers.get(customer).body
         core = cur["title"].replace("有限会社", "")
         prefix = cur["title"].startswith("有限会社")
         new = ("株式会社" + core) if prefix else (core + "株式会社")
-        self.api.patch("sales", customer, {"title": new})
+        self._update_customer(customer, {"title": new})
         c["name"], c["legal_form"] = new, "株式会社"
         c["payer"] = c["payer"].replace("ﾕ)", "ｶ)").replace("(ﾕ", "(ｶ")
 
@@ -1189,8 +1176,14 @@ class Sim:
         move = REALIGNMENTS[idx] if idx < len(REALIGNMENTS) else None
         if move:
             self.s["realign_index"] += 1
+            provinces = self.desks.sales.state_provinces
             for state in move["states"]:
-                self.api.patch("sales", state, {"salesTerritory": move["to"]})
+                change(
+                    provinces.get,
+                    provinces.update,
+                    state,
+                    {"salesTerritory": move["to"]},
+                )
                 self.s["province_territory"][state] = move["to"]
         for code, c in self.s["customers"].items():
             if not c["active"] or c["segment"] == "OVERSEAS_DISTRIBUTOR":
@@ -1208,7 +1201,7 @@ class Sim:
                 if others:
                     patch["salesEmployee"] = rng.choice(others)
             if patch:
-                self.api.patch("sales", code, patch)
+                self._update_customer(code, patch)
                 c["territory"] = patch.get("salesTerritory", c["territory"])
                 c["sales_person"] = patch.get("salesEmployee", c["sales_person"])
 
@@ -1246,25 +1239,23 @@ class Sim:
         )
 
     def on_list_price_update(self, when: str) -> None:
+        products = self.desks.product.products
         pending = self.s.pop("pending_list", {})
         eff = date(self.today.year, 4, 1)
         for sku, lp in pending.items():
             p = self.s["products"][sku]
             cost = int(lp * self.rng.uniform(0.42, 0.58) // 10 * 10)
-            self.api.act(
-                "product",
-                sku,
-                "revisePrice",
-                {
-                    "listPrice": money(D(lp), "JPY"),
-                    "standardCost": money(D(cost), "JPY"),
-                    "effectiveDate": eff.isoformat(),
-                },
-            )
+            price = {
+                "listPrice": money(D(lp), "JPY"),
+                "standardCost": money(D(cost), "JPY"),
+                "effectiveDate": eff.isoformat(),
+            }
+            change(products.get, products.revise_price, sku, price)
             p["list"] = lp
 
     def on_launch(self, when: str) -> None:
         d = self.today
+        products = self.desks.product.products
         start = jpcal.month_end(d) + timedelta(days=1)
         if self.s["next_launch"] < len(catalog.LAUNCH_POOL):
             for _ in range(
@@ -1278,18 +1269,24 @@ class Sim:
                 self._post_prices(skus, start, f"launch:{fam.code}")
                 if self.s["products"][skus[0]]["category"] == "BIKES":
                     for sku in skus:
-                        self.api.create(
-                            "sales",
-                            f"/specialOffers/{VOLUME_OFFER}:addProduct",
+                        self.desks.sales.special_offers.add_product(
+                            f"specialOffers/{VOLUME_OFFER}",
                             {"product": sku},
-                            f"offer:{VOLUME_OFFER}:{sku}",
+                            idempotency_key=self.desks.key(
+                                f"offer:{VOLUME_OFFER}:{sku}"
+                            ),
                         )
         if self.s["next_retire"] < len(catalog.RETIRE_ORDER):
             fam = catalog.RETIRE_ORDER[self.s["next_retire"]]
             self.s["next_retire"] += 1
             end = start + timedelta(days=60)
             for sku in self.s["families"].get(fam, []):
-                self.api.patch("product", sku, {"lastSellDate": end.isoformat()})
+                change(
+                    products.get,
+                    products.update,
+                    sku,
+                    {"lastSellDate": end.isoformat()},
+                )
                 self.s["products"][sku]["end"] = end.isoformat()
             self._create_offer(
                 f"CLR-{fam}",
@@ -1304,6 +1301,7 @@ class Sim:
     # ============================================================ ハンドラー: 与信
     def on_credit_desk(self, when: str) -> None:
         rng, d = self.rng, self.today
+        orders = self.desks.credit.sales_orders
         keep = []
         for order, cust, since in self.s["holds"]:
             if since >= d.isoformat():
@@ -1321,17 +1319,15 @@ class Sim:
                 continue
             if roll > 0.85:
                 new_limit = int(c["limit"] * 1.5 // 100000 * 100000)
-                self.api.patch(
-                    "credit", cust, {"creditLimit": money(D(new_limit), "JPY")}
-                )
+                self._set_credit_limit(cust, new_limit)
                 c["limit"] = new_limit
-            r = self.api.act(
-                "credit",
+            released = change(
+                orders.get,
+                orders.release_credit_hold,
                 order,
-                "releaseCreditHold",
                 skip_if=lambda o: o["state"] != "CREDIT_HOLD",
             )
-            if r:
+            if released is not None:
                 lead = rng.randint(*LEAD_BDAYS[c["segment"]])
                 self.push(
                     at(
@@ -1359,15 +1355,16 @@ class Sim:
                 continue
             target = max(300000, int(avg * 2.5 // 100000 * 100000))
             if abs(target - c["limit"]) / c["limit"] > 0.25:
-                self.api.patch("credit", code, {"creditLimit": money(D(target), "JPY")})
+                self._set_credit_limit(code, target)
                 c["limit"] = target
 
     # =============================================================== ハンドラー: 倉庫
     def on_fulfil(self, when: str, order: str) -> None:
         rng, d = self.rng, self.today
-        so = self.api.get("warehouse", f"/{order}").read(SalesOrder)
+        so = self.desks.warehouse.sales_orders.get(order).body
         if so["state"] not in ("CONFIRMED", "PARTIALLY_SHIPPED"):
             return
+        shipments = self.desks.warehouse.shipments
         by_wh: dict[str, list[dict[str, Any]]] = {}
         backorder = False
         for ln in so["lines"]:
@@ -1389,17 +1386,15 @@ class Sim:
                     {"orderLineNumber": ln["lineNumber"], "quantity": {"value": str(q)}}
                 )
         for wh, lines in sorted(by_wh.items()):
-            sh = self.api.create(
-                "warehouse",
-                "/shipments",
+            sh = shipments.create(
                 {
                     "salesOrder": order,
                     "location": wh,
                     "plannedShipDate": d.isoformat(),
                     "lines": lines,
                 },
-                f"shipment:{order}:{wh}:{d}",
-            ).read(Shipment)
+                idempotency_key=self.desks.key(f"shipment:{order}:{wh}:{d}"),
+            ).body
             picked = (rng.randint(13, 15), rng.randint(0, 59))
             shipped = (picked[0] + rng.randint(1, 3), rng.randint(0, 59))
             carrier = (
@@ -1409,20 +1404,22 @@ class Sim:
                     ["CARRIER_A", "CARRIER_A", "CARRIER_B", "CARRIER_C", "OWN_FLEET"]
                 )
             )
-            done = self.api.act(
-                "warehouse",
+            shipping = {
+                "shipDate": d.isoformat(),
+                "pickTime": ts(d, *picked),
+                "shipTime": ts(d, *shipped),
+                "shipMethod": f"shipMethods/{carrier}",
+                "trackingNumber": f"{rng.randint(10**11, 10**12 - 1)}",
+            }
+            doc = change(
+                shipments.get,
+                shipments.ship,
                 sh["name"],
-                "ship",
-                {
-                    "shipDate": d.isoformat(),
-                    "pickTime": ts(d, *picked),
-                    "shipTime": ts(d, *shipped),
-                    "shipMethod": f"shipMethods/{carrier}",
-                    "trackingNumber": f"{rng.randint(10**11, 10**12 - 1)}",
-                },
+                shipping,
                 skip_if=lambda s: s["state"] != "PLANNED",
             )
-            doc = (done or self.api.get("warehouse", f"/{sh['name']}")).read(Shipment)
+            if doc is None:
+                doc = shipments.get(sh["name"]).body
             transit = (
                 rng.randint(1, 2)
                 if so["totalDue"]["currencyCode"] == "JPY"
@@ -1461,17 +1458,19 @@ class Sim:
             )
 
     def on_deliver(self, when: str, shipment: str) -> None:
-        self.api.act(
-            "warehouse",
+        shipments = self.desks.warehouse.shipments
+        delivery = {"deliverTime": ts(self.today, int(when[11:13]), int(when[14:16]))}
+        change(
+            shipments.get,
+            shipments.deliver,
             shipment,
-            "deliver",
-            {"deliverTime": ts(self.today, int(when[11:13]), int(when[14:16]))},
+            delivery,
             skip_if=lambda s: s["state"] != "SHIPPED",
         )
 
     def on_return_request(self, when: str, shipment: str) -> None:
         rng, d = self.rng, self.today
-        sh = self.api.get("warehouse", f"/{shipment}").read(Shipment)
+        sh = self.desks.warehouse.shipments.get(shipment).body
         ln = rng.choice(sh["lines"])
         q = max(
             1,
@@ -1481,9 +1480,7 @@ class Sim:
             ["DEFECTIVE", "DAMAGED_IN_TRANSIT", "WRONG_ITEM", "EXCESS_STOCK", "OTHER"],
             weights=[40, 25, 15, 15, 5],
         )[0]
-        ret = self.api.create(
-            "sales",
-            "/salesReturns",
+        ret = self.desks.sales.sales_returns.create(
             {
                 "shipment": shipment,
                 "reasonCode": reason,
@@ -1495,8 +1492,8 @@ class Sim:
                     }
                 ],
             },
-            f"return:{shipment}:{d}",
-        ).read(SalesReturn)
+            idempotency_key=self.desks.key(f"return:{shipment}:{d}"),
+        ).body
         nxt = jpcal.add_business_days(d, rng.randint(2, 7))
         kind = "return_reject" if rng.random() < 0.08 else "return_receive"
         self.push(
@@ -1511,37 +1508,40 @@ class Sim:
             "DEFECTIVE": "RETURN_TO_VENDOR",
             "DAMAGED_IN_TRANSIT": "SCRAP",
         }.get(reason, "RESTOCK")
-        r = self.api.act(
-            "warehouse",
+        returns = self.desks.warehouse.sales_returns
+        receipt = {"receivedDate": self.today.isoformat(), "disposition": disposition}
+        doc = change(
+            returns.get,
+            returns.receive,
             ret,
-            "receive",
-            {"receivedDate": self.today.isoformat(), "disposition": disposition},
+            receipt,
             skip_if=lambda x: x["state"] != "REQUESTED",
         )
-        doc = (r or self.api.get("warehouse", f"/{ret}")).read(SalesReturn)
+        if doc is None:
+            doc = returns.get(ret).body
         credit_memo = doc.get("creditMemoInvoice")
         if credit_memo is not None:
             self._credit_memo_issued(doc["customer"], credit_memo)
 
     def on_return_reject(self, when: str, ret: str, reason: str) -> None:
-        self.api.act(
-            "warehouse",
+        returns = self.desks.warehouse.sales_returns
+        change(
+            returns.get,
+            returns.reject,
             ret,
-            "reject",
             skip_if=lambda x: x["state"] != "REQUESTED",
         )
 
     # ============================================================= ハンドラー: 請求
     def on_billing_run(self, when: str, closing: str) -> None:
-        run = self.api.create(
-            "billing", "/billingRuns", {"closingDate": closing}, f"billing:{closing}"
-        ).read(BillingRun)
+        run = self.desks.billing.billing_runs.create(
+            {"closingDate": closing},
+            idempotency_key=self.desks.key(f"billing:{closing}"),
+        )
         since = (
             datetime.fromisoformat(run["startTime"]) - timedelta(seconds=5)
         ).isoformat()
-        invoices = self.api.pages(
-            "ar", "invoices", Invoice, filter=f'updateTime >= "{since}"'
-        )
+        invoices = self.desks.ar.invoices.list(filter=f'updateTime >= "{since}"')
         for inv in invoices:
             if inv.get("billingRun") != run["name"]:
                 continue
@@ -1553,7 +1553,7 @@ class Sim:
     def _credit_memo_issued(
         self, customer: str, name: str, inv: Invoice | None = None
     ) -> None:
-        inv = inv or self.api.get("ar", f"/{name}").read(Invoice)
+        inv = inv or self.desks.ar.invoices.get(name)
         self.s["customers"][customer]["cms"].append(
             [name, str(amount_of(inv["totalDue"]))]
         )
@@ -1561,7 +1561,7 @@ class Sim:
     def _invoice_issued(self, name: str, inv: Invoice | None = None) -> None:
         """支払の時期と金額を、得意先の行動特性に基づいて決める。"""
         rng = self.rng
-        inv = inv or self.api.get("ar", f"/{name}").read(Invoice)
+        inv = inv or self.desks.ar.invoices.get(name)
         if amount_of(inv["totalDue"]) <= 0:
             return
         c = self.s["customers"][inv["customer"]]
@@ -1627,9 +1627,7 @@ class Sim:
             else "BANK_TRANSFER"
         )
         self.s["seq"] += 1
-        rc = self.api.create(
-            "ar",
-            "/receipts",
+        rc = self.desks.ar.receipts.create(
             {
                 "receiptDate": d.isoformat(),
                 "paymentMethod": method,
@@ -1640,8 +1638,9 @@ class Sim:
                 "payer": payer,
                 "amount": money(amount, cur),
             },
-            f"receipt:{key}:{plan['items'][0][0]}",
-        ).read(Receipt)  # 前払いの得意先は、1 日に 2 回支払うことがある
+            # 前払いの得意先は、1 日に 2 回支払うことがある
+            idempotency_key=self.desks.key(f"receipt:{key}:{plan['items'][0][0]}"),
+        ).body
         work_day = jpcal.next_business_day(d)
         if rc.get("customer") is not None:
             self.push(
@@ -1700,11 +1699,13 @@ class Sim:
     def on_identify(
         self, when: str, receipt: str, customer: str, register: bool
     ) -> None:
-        self.api.act(
-            "ar",
+        receipts = self.desks.ar.receipts
+        payer = {"customer": customer, "registerPayerAlias": register}
+        change(
+            receipts.get,
+            receipts.identify,
             receipt,
-            "identify",
-            {"customer": customer, "registerPayerAlias": register},
+            payer,
             skip_if=lambda r: r.get("customer") is not None,
         )
         self.on_apply(when, receipt, customer)
@@ -1712,18 +1713,14 @@ class Sim:
     def on_apply(self, when: str, receipt: str, customer: str) -> None:
         """API で参照できる情報だけを使用し、債権担当者と同じ手順で入金と未消込の請求書を照合する。"""
         d = self.today
-        rc = self.api.get("ar", f"/{receipt}").read(Receipt)
+        rc = self.desks.ar.receipts.get(receipt).body
         cash = amount_of(rc["unappliedAmount"])
         if cash <= 0:
             return
         cur = rc["unappliedAmount"]["currencyCode"]
         items = list(
-            self.api.pages(
-                "ar",
-                "openItems",
-                OpenItem,
-                filter=f'customer = "{customer}"',
-                asOf=d.isoformat(),
+            self.desks.ar.open_items.list(
+                filter=f'customer = "{customer}"', as_of=d.isoformat()
             )
         )
         invs = sorted(
@@ -1763,9 +1760,8 @@ class Sim:
             apps.add(None, left, "SUSPENSE")
             self.stats["apply:fifo"] += 1
         if apps.lines:
-            self.api.create(
-                "ar",
-                f"/{receipt}:apply",
+            self.desks.ar.receipts.apply(
+                receipt,
                 {"applications": apps.lines},
-                f"apply:{receipt}:{d}",
+                idempotency_key=self.desks.key(f"apply:{receipt}:{d}"),
             )

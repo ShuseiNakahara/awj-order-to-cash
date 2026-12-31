@@ -43,19 +43,23 @@ repos:
         entry: betterleaks git --include=merges --redact --config .betterleaks.toml
         stages: [manual]
 
-  # Python (設定: simulator/pyproject.toml)
+  # Python (設定: sdk/pyproject.toml, simulator/pyproject.toml)
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.8
     hooks:
       - id: ruff-check
         args: [--fix]
-        files: ^simulator/
+        files: ^(sdk|simulator)/
       - id: ruff-format
-        files: ^simulator/
+        files: ^(sdk|simulator)/
   - repo: https://github.com/astral-sh/ty-pre-commit
     rev: v1.5.0
     hooks:
       - id: ty
+        name: ty (sdk)
+        args: [--isolated, --project, sdk]
+      - id: ty
+        name: ty (simulator)
         args: [--isolated, --project, simulator]
 
   # Java (設定: api-server/pom.xml)。-q を付けると Error Prone の検出結果が表示されないため、付けない。

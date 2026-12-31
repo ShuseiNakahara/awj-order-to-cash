@@ -62,6 +62,9 @@ jobs:
         run: |
           psql -d postgres -c "CREATE DATABASE o2c_test"
           ./scripts/test-db.sh
+      - name: SDK unit tests
+        working-directory: sdk
+        run: uv run --locked pytest
       - name: Simulator unit tests
         working-directory: simulator
         run: uv run --locked pytest

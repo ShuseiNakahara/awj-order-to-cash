@@ -1,8 +1,9 @@
 from datetime import date
 from decimal import Decimal as D
 
+from o2c.types import OpenItem
+
 from o2csim.engine import Applications, amount_of, exact_match, money
-from o2csim.model import OpenItem
 
 
 def item(number: str, amount: str) -> OpenItem:

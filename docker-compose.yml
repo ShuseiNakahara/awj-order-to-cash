@@ -108,11 +108,11 @@ services:
 
   simulator:
     profiles: [sim]
-    build: { context: ./simulator }
+    build: { context: ., dockerfile: simulator/Dockerfile }
     depends_on: [api]
     environment:
       O2C_API_URL: http://api:8080/api/v1
-      O2C_TOKEN_URL: http://keycloak:8180/realms/awj/protocol/openid-connect/token
+      O2C_DISCOVERY_URL: http://keycloak:8180/realms/awj/.well-known/openid-configuration
       SIM_START: ${SIM_START:-2025-04-01}
       SIM_SCALE: ${SIM_SCALE:-0.01}
       SIM_PRODUCT_DESK_SECRET: ${SIM_PRODUCT_DESK_SECRET}
