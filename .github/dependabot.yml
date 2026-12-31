@@ -1,5 +1,6 @@
 # 公開から 7 日が経過した版へ、週に 1 回更新する (セキュリティ更新は待たない)。
 # 決定の記録: docs/decisions/0005-choose-security-scanners.md
+# コミットメッセージの形式: docs/decisions/0012-use-conventional-commits.md
 version: 2
 updates:
   - package-ecosystem: maven
@@ -8,33 +9,51 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: uv
     directory: /simulator
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: docker
     directories: [/api-server, /simulator]
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
   - package-ecosystem: pre-commit
     directory: /
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: build
+      include: scope

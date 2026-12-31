@@ -2,9 +2,33 @@
 # ツールとルール: docs/decisions/0004-choose-linters-and-formatters.md
 #                 docs/decisions/0005-choose-security-scanners.md
 #                 docs/decisions/0006-limit-cyclomatic-complexity-with-lizard.md
+#                 docs/decisions/0012-use-conventional-commits.md
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit] # stages の指定がないフックを、commit-msg では実行しない
 default_language_version:
   node: 24.24.0
 repos:
+  # コミットメッセージ (設定: .commitlintrc.yaml)
+  - repo: local
+    hooks:
+      - id: commitlint
+        name: commitlint
+        language: node
+        additional_dependencies: &commitlint
+          - "@commitlint/cli@21.3.0"
+          - "@commitlint/config-conventional@21.3.0"
+        entry: commitlint --edit
+        stages: [commit-msg]
+      # CI での実行: pre-commit run commitlint-branch --hook-stage manual
+      - id: commitlint-branch
+        name: Commit messages not yet in main (commitlint)
+        language: node
+        additional_dependencies: *commitlint
+        entry: commitlint --from=origin/main --verbose
+        stages: [manual]
+        always_run: true
+        pass_filenames: false
+
   # シークレット (設定: .betterleaks.toml)
   - repo: https://github.com/betterleaks/betterleaks
     rev: v2.0.3

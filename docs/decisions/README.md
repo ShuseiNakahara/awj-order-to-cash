@@ -16,6 +16,7 @@
 | [0009](0009-use-jpa-for-data-access.md)                     | データアクセスに Spring Data JPA を使用する                        |
 | [0010](0010-follow-google-aip-for-api-design.md)            | API の設計を Google の AIP に合わせる                              |
 | [0011](0011-split-openapi-contract-by-domain.md)            | OpenAPI の契約を業務領域ごとに分割する                             |
+| [0012](0012-use-conventional-commits.md)                    | コミットメッセージに Conventional Commits を使用する               |
 
 新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
 

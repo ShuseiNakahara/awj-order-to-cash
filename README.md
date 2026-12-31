@@ -217,9 +217,9 @@ dropdb o2c_test
 dropdb -h localhost -p 54329 -U postgres o2c_it
 ```
 
-## 変更をコミットする前の検査
+## コミット時の検査
 
-コミットのたびに、Git の `pre-commit` フックが linter、formatter、型検査、循環的複雑度の計測、資格情報の検査のツールを実行します。検査には Java 21、Maven、Docker、[uv](https://docs.astral.sh/uv/) が必要です。リポジトリを複製した後に、フックを 1 回だけ設定します。
+コミットのたびに、Git の `pre-commit` フックが linter、formatter、型検査、循環的複雑度の計測、資格情報の検査のツールを実行します。続いて `commit-msg` フックが、コミットメッセージの形式を検査します。検査には Java 21、Maven、Docker、[uv](https://docs.astral.sh/uv/) が必要です。リポジトリを複製した後に、フックを 1 回だけ設定します。
 
 ```bash
 uv tool install pre-commit && pre-commit install
@@ -235,6 +235,21 @@ pre-commit run --all-files
 
 ```bash
 pre-commit run betterleaks-history --hook-stage manual --all-files
+```
+
+コミットメッセージは [Conventional Commits](https://www.conventionalcommits.org/ja/v1.0.0/) の形式で、英語で記述します。本文には変更の理由を書きます。
+
+```text
+fix: reject shipments that exceed the ordered quantity
+
+Over-shipped lines were invoiced in full, so customers were billed for
+goods they had not ordered.
+```
+
+type の一覧と規則は [ADR-0012](docs/decisions/0012-use-conventional-commits.md) に記載しています。CI は、`main` に取り込まれていないコミットのメッセージを検査します。同じ検査を手元で実行するには、次のコマンドを使用します。
+
+```bash
+pre-commit run commitlint-branch --hook-stage manual
 ```
 
 対象の言語とツールは [ADR-0004](docs/decisions/0004-choose-linters-and-formatters.md) に、セキュリティの検査は [ADR-0005](docs/decisions/0005-choose-security-scanners.md) に、循環的複雑度の上限は [ADR-0006](docs/decisions/0006-limit-cyclomatic-complexity-with-lizard.md) に記載しています。コードコメントやエラーメッセージなどに使用する言語は、[ADR-0007](docs/decisions/0007-write-explanations-in-japanese.md) で定めています。
