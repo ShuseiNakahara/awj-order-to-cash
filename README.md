@@ -36,7 +36,7 @@ C4Container
 
   System_Boundary(awj, "AWJ Order-to-Cash") {
     Container(api, "API サーバー", "Java, Spring Boot", "業務ルールと権限を検証し、取引を記録する")
-    ContainerDb(db, "データベース", "PostgreSQL 16", "取引とイベントを保存する")
+    ContainerDb(db, "データベース", "PostgreSQL 19", "取引とイベントを保存する")
     ContainerQueue(topics, "トピック", "Kafka", "行の変更とイベントを種類別に保存する")
     Container(sim, "取引シミュレータ", "Python", "営業や倉庫などの部門として取引を生成する")
     Container(keycloak, "認証基盤", "Keycloak", "アクセストークンを発行する")

@@ -26,7 +26,7 @@ services:
       - -c
       - timezone=UTC
     ports: ["5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes: [pgdata:/var/lib/postgresql]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U o2c_owner -d o2c"]
       interval: 5s
