@@ -9,7 +9,7 @@ name: awj-o2c
 
 services:
   postgres:
-    image: postgres:16
+    image: postgres:19
     environment:
       POSTGRES_DB: o2c
       POSTGRES_USER: o2c_owner
@@ -44,7 +44,7 @@ services:
     volumes: ["./db/migration:/flyway/sql:ro"]
 
   cdc-setup:
-    image: postgres:16
+    image: postgres:19
     # db-bootstrap と並行して実行しない。GRANT が競合すると "tuple concurrently updated" で失敗する
     depends_on: { db-bootstrap: { condition: service_completed_successfully } }
     environment:
@@ -57,7 +57,7 @@ services:
       - 'psql -h postgres -U o2c_owner -d o2c -v ON_ERROR_STOP=1 -v cdc_password="$$CDC_PASSWORD" -f /cdc/01_logical_replication.sql'
 
   db-bootstrap:
-    image: postgres:16
+    image: postgres:19
     depends_on: { flyway: { condition: service_completed_successfully } }
     environment:
       PGHOST: postgres
