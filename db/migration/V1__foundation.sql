@@ -7,7 +7,7 @@
 -- AdventureWorks との相違点とその理由は、すべて docs/database-design.md に記載している。
 --
 -- 移植性の規則 (docs/platform-compatibility.md を参照):
---   * PostgreSQL 16 の標準機能だけを使用し、拡張機能を必要としない。
+--   * PostgreSQL の標準機能だけを使用し、拡張機能を必要としない。
 --   * ENUM 型を使用しない。ステータスの列は text と CHECK で定義する。
 --     CDC コネクタとレイクハウスの書き込み先で通常の文字列として扱え、
 --     ALTER TYPE を使用せずに値を追加できる。

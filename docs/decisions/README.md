@@ -2,21 +2,22 @@
 
 設計上の重要な決定を、Architectural Decision Records (ADR) として 1 件ずつ記録しています。書式と運用方法は [ADR-0000](0000-use-markdown-architectural-decision-records.md) で定めています。
 
-| 番号                                                        | 決定                                                               |
-| ----------------------------------------------------------- | ------------------------------------------------------------------ |
-| [0000](0000-use-markdown-architectural-decision-records.md) | 設計上の決定を MADR で記録する                                     |
-| [0001](0001-use-java-for-api-and-python-for-simulator.md)   | API を Java、シミュレータを Python で実装する                      |
-| [0002](0002-follow-adventureworks-schema.md)                | データベースの構造を AdventureWorks に合わせる                     |
-| [0003](0003-use-c4-model-for-architecture-diagrams.md)      | アーキテクチャの図に C4 モデルを使用する                           |
-| [0004](0004-choose-linters-and-formatters.md)               | 言語ごとに linter と formatter を定める                            |
-| [0005](0005-choose-security-scanners.md)                    | 資格情報、コード、依存関係の検査にセキュリティスキャナーを使用する |
-| [0006](0006-limit-cyclomatic-complexity-with-lizard.md)     | lizard で関数の循環的複雑度を制限する                              |
-| [0007](0007-write-explanations-in-japanese.md)              | 説明を日本語で、開発と運用の文字列を英語で記述する                 |
-| [0008](0008-use-bpmn-for-business-process-diagrams.md)      | 業務フローの図に BPMN の基本記号を使用する                         |
-| [0009](0009-use-jpa-for-data-access.md)                     | データアクセスに Spring Data JPA を使用する                        |
-| [0010](0010-follow-google-aip-for-api-design.md)            | API の設計を Google の AIP に合わせる                              |
-| [0011](0011-split-openapi-contract-by-domain.md)            | OpenAPI の契約を業務領域ごとに分割する                             |
-| [0012](0012-use-conventional-commits.md)                    | コミットメッセージに Conventional Commits を使用する               |
+| 番号                                                         | 決定                                                               |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ |
+| [0000](0000-use-markdown-architectural-decision-records.md)  | 設計上の決定を MADR で記録する                                     |
+| [0001](0001-use-java-for-api-and-python-for-simulator.md)    | API を Java、シミュレータを Python で実装する                      |
+| [0002](0002-follow-adventureworks-schema.md)                 | データベースの構造を AdventureWorks に合わせる                     |
+| [0003](0003-use-c4-model-for-architecture-diagrams.md)       | アーキテクチャの図に C4 モデルを使用する                           |
+| [0004](0004-choose-linters-and-formatters.md)                | 言語ごとに linter と formatter を定める                            |
+| [0005](0005-choose-security-scanners.md)                     | 資格情報、コード、依存関係の検査にセキュリティスキャナーを使用する |
+| [0006](0006-limit-cyclomatic-complexity-with-lizard.md)      | lizard で関数の循環的複雑度を制限する                              |
+| [0007](0007-write-explanations-in-japanese.md)               | 説明を日本語で、開発と運用の文字列を英語で記述する                 |
+| [0008](0008-use-bpmn-for-business-process-diagrams.md)       | 業務フローの図に BPMN の基本記号を使用する                         |
+| [0009](0009-use-jpa-for-data-access.md)                      | データアクセスに Spring Data JPA を使用する                        |
+| [0010](0010-follow-google-aip-for-api-design.md)             | API の設計を Google の AIP に合わせる                              |
+| [0011](0011-split-openapi-contract-by-domain.md)             | OpenAPI の契約を業務領域ごとに分割する                             |
+| [0012](0012-use-conventional-commits.md)                     | コミットメッセージに Conventional Commits を使用する               |
+| [0013](0013-align-postgresql-version-with-data-platforms.md) | PostgreSQL のメジャーバージョンをデータ基盤に合わせる              |
 
 新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
 

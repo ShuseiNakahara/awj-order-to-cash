@@ -102,7 +102,7 @@ SCD の検証に利用できる変更は次のとおりです。件数は平均�
 
 Docker を使用せずに全体を実行する手順です。前提条件は次のとおりです。
 
-- PostgreSQL 16 (CDC を検証する場合は `wal_level=logical`)
+- PostgreSQL 18 (CDC を検証する場合は `wal_level=logical`)
 - Java 21 と Maven
 - [uv](https://docs.astral.sh/uv/) (Python 3.11 以上が未導入の場合は、uv が自動で取得する)
 - [Keycloak 26](https://www.keycloak.org/downloads) (zip を展開済みであること)
