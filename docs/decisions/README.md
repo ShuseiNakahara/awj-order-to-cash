@@ -21,7 +21,6 @@
 | [0014](0014-separate-python-sdk-from-simulator.md)           | API のクライアントを Python SDK として分離し、認証方式を統一する   |
 | [0015](0015-log-in-with-authorization-code-and-pkce.md)      | 人のログインに認可コードグラントと PKCE を使用する                 |
 | [0016](0016-authenticate-github-actions-without-secrets.md)  | GitHub Actions を、シークレットを使用せずに認証する                |
-| [0017](0017-use-holidays-package-for-business-calendar.md)   | 営業日の判定に holidays パッケージを使用する                       |
 
 新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
 
