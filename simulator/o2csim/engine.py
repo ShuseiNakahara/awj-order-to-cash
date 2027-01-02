@@ -107,7 +107,7 @@ def setup(sim: Sim, start: date) -> None:
     finance.close_past_periods(sim, start)
 
     sim.s["usd"] = round(rng.uniform(140, 155), 2)
-    finance.put_fx(sim, jpcal.previous_business_day(start, inclusive=False, bank=True))
+    finance.put_fx(sim, jpcal.BANK.get_nth_working_day(start, -1))
 
     launched = start - timedelta(days=400)
     for fam in catalog.BASE_FAMILIES:
@@ -147,7 +147,7 @@ def begin_day(sim: Sim, d: date) -> None:
         return
     sim.rng = random.Random(f"{sim.s['seed']}:{d.isoformat()}")
     sim.today = d
-    bday, bank = jpcal.is_business_day(d), jpcal.is_bank_business_day(d)
+    bday, bank = jpcal.COMPANY.is_working_day(d), jpcal.BANK.is_working_day(d)
     if bank:
         sim.push(at(d, 8, 30), "fx")
     if bday:
@@ -162,7 +162,7 @@ def _schedule_billing_runs(sim: Sim, d: date) -> None:
     """翌営業日が今日にあたる締日ごとに、請求処理を 1 回実行する。"""
     for back in range(1, 10):
         c = d - timedelta(days=back)
-        if jpcal.next_business_day(c, inclusive=False) != d:
+        if jpcal.COMPANY.get_nth_working_day(c, 1) != d:
             break
         if c.day == 20 or c == jpcal.month_end(c):
             sim.push(at(d, 9, 0), "billing_run", closing=c.isoformat())
@@ -170,16 +170,17 @@ def _schedule_billing_runs(sim: Sim, d: date) -> None:
 
 def _schedule_desk_work(sim: Sim, d: date) -> None:
     """この営業日にあたる、月次、四半期、年次の定例処理。"""
-    if d == jpcal.nth_business_day(d.year, d.month, 3):
+    nth = jpcal.COMPANY.get_working_days_count(d.replace(day=1), d)
+    if nth == 3:
         sim.push(at(d, 17, 0), "fiscal_close")
     sim.push(at(d, 10, 0), "credit_desk")
-    if d.month in (1, 4, 7, 10) and d == jpcal.nth_business_day(d.year, d.month, 1):
+    if d.month in (1, 4, 7, 10) and nth == 1:
         sim.push(at(d, 15, 0), "credit_review")
-    if d.month in (2, 8) and d == jpcal.nth_business_day(d.year, d.month, 1):
+    if d.month in (2, 8) and nth == 1:
         sim.push(at(d, 10, 0), "launch")
-    if d.month == 3 and d == jpcal.nth_business_day(d.year, 3, 1):
+    if d.month == 3 and nth == 1:
         sim.push(at(d, 10, 30), "price_revision")
-    if d.month == 4 and d == jpcal.nth_business_day(d.year, 4, 1):
+    if d.month == 4 and nth == 1:
         sim.push(at(d, 8, 0), "list_price_update")
         sim.push(at(d, 9, 0), "realign")
 
@@ -191,7 +192,7 @@ def end_day(sim: Sim, d: date) -> None:
     log.info(
         "%s %s calls=%d %s",
         d.isoformat(),
-        "B" if jpcal.is_business_day(d) else "-",
+        "B" if jpcal.COMPANY.is_working_day(d) else "-",
         sim.desks.calls,
         " ".join(f"{k}={v}" for k, v in sorted(sim.stats.items())),
     )

@@ -47,12 +47,8 @@ def invoice_issued(sim: Sim, name: str, inv: Invoice | None = None) -> None:
         return
     c = sim.s["customers"][inv["customer"]]
     due = date.fromisoformat(inv["dueDate"])
-    if not jpcal.is_bank_business_day(due):
-        due = (
-            jpcal.previous_business_day(due, bank=True)
-            if c["pay"]["prev_bday"]
-            else jpcal.next_business_day(due, bank=True)
-        )
+    if not jpcal.BANK.is_working_day(due):
+        due = jpcal.BANK.get_nth_working_day(due, -1 if c["pay"]["prev_bday"] else 1)
     pay = c["pay"]
     when = due
     if pay["late"] and rng.random() < 0.6:
@@ -60,7 +56,7 @@ def invoice_issued(sim: Sim, name: str, inv: Invoice | None = None) -> None:
     elif rng.random() < 0.08:
         when = due - timedelta(days=rng.randint(1, 7))
     when = max(when, date.fromisoformat(inv["invoiceDate"]))
-    when = jpcal.next_business_day(when, bank=True)
+    when = jpcal.BANK.get_nth_working_day(when, 0)
     amount = amount_of(inv["totalDue"])
     if pay["chronic"] and rng.random() < 0.5:
         first = (amount * D(str(rng.uniform(0.5, 0.9)))).quantize(
@@ -68,8 +64,8 @@ def invoice_issued(sim: Sim, name: str, inv: Invoice | None = None) -> None:
         )
         _plan_payment(sim, inv["customer"], when, name, first)
         if rng.random() < 0.85:
-            later = jpcal.next_business_day(
-                when + timedelta(days=rng.randint(20, 60)), bank=True
+            later = jpcal.BANK.get_nth_working_day(
+                when + timedelta(days=rng.randint(20, 60)), 0
             )
             _plan_payment(sim, inv["customer"], later, name, amount - first)
         return
@@ -123,7 +119,7 @@ def on_pay(sim: Sim, when: str, key: str) -> None:
         # 前払いの得意先は、1 日に 2 回支払うことがある
         idempotency_key=sim.desks.key(f"receipt:{key}:{plan['items'][0][0]}"),
     ).body
-    work_day = jpcal.next_business_day(d)
+    work_day = jpcal.COMPANY.get_nth_working_day(d, 0)
     if rc.get("customer") is not None:
         sim.push(
             at(work_day, 11, rng.randint(0, 59)),
@@ -133,7 +129,7 @@ def on_pay(sim: Sim, when: str, key: str) -> None:
         )
     else:
         # 入金不明: 担当者が得意先に電話して支払元を特定し、次回のために名義を登録する
-        later = jpcal.add_business_days(work_day, rng.randint(0, 3))
+        later = jpcal.COMPANY.get_nth_working_day(work_day, rng.randint(0, 3))
         sim.push(
             at(later, 14, rng.randint(0, 59)),
             "identify",
