@@ -67,15 +67,16 @@ def change(
     name: str,
     *args: object,
     skip_if: Callable[[T], bool] | None = None,
-) -> T | None:
+) -> T:
     """リソースを取得し、その ETag を付けて act(name, *args) を呼び出す。
 
-    先に更新されていた場合は取得し直す。skip_if が完了済みと判定した場合は None を返す。
+    先に更新されていた場合は取得し直す。skip_if が完了済みと判定した場合は、現在の内容を返す。
+    再実行や応答の消失で完了済みになっていることがあるため、後続の予約は省略してはならない。
     """
     for attempt in range(3):
         current = get(name)
         if skip_if is not None and skip_if(current.body):
-            return None
+            return current.body
         try:
             return act(name, *args, etag=current.etag).body
         except ApiError as e:

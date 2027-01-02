@@ -9,9 +9,10 @@
      請求書 → 支払期日の前後に得意先が支払い → 債権担当が入金を確認して消込、と続く。
   3. end_day() が状態ファイルを保存する。
 
-乱数は、(シード, 日付) で初期化した 1 日 1 つの生成器から得る。作成の POST には常に、
-決定的に導出した Idempotency-Key を付ける。そのため、異常終了した日を再実行しても同じ呼び出しになり、
-API は以前の結果を返す。
+乱数は、begin_day() では日付、ハンドラーではイベントの日時と連番で初期化した生成器から得る。作成の POST
+には常に、決定的に導出した Idempotency-Key を付ける。そのため、異常終了した日を再実行しても同じ呼び出しに
+なり、API は以前の結果を返す。ハンドラーは、前回の実行で API の状態が進んでいても、同じ後続のイベントを
+予約しなければならない。
 """
 
 from __future__ import annotations
@@ -392,7 +393,9 @@ class Sim:
         tmp.replace(self.path)
 
     # =========================================================== キュー
-    def push(self, when: str, kind: str, **payload: str | int) -> None:
+    def push(
+        self, when: str, kind: str, **payload: str | int | list[list[str]]
+    ) -> None:
         self.s["seq"] += 1
         heapq.heappush(self.s["queue"], [when, self.s["seq"], kind, payload])
 
@@ -404,11 +407,12 @@ class Sim:
     ) -> None:
         q = self.s["queue"]
         while q and q[0][0] <= limit:
-            when, _, kind, payload = q[0]
+            when, seq, kind, payload = q[0]
             if wait:
                 wait(when)
             heapq.heappop(q)
             self.today = date.fromisoformat(when[:10])
+            self.rng = random.Random(f"{self.s['seed']}:{when}:{seq}")
             try:
                 getattr(self, f"on_{kind}")(when, **payload)
                 self.stats[kind] += 1
@@ -1107,17 +1111,14 @@ class Sim:
                 ),
             )
 
-    def _confirm(self, order: str) -> SalesOrder | None:
+    def _confirm(self, order: str) -> SalesOrder:
         orders = self.desks.sales.sales_orders
         return change(
             orders.get, orders.confirm, order, skip_if=lambda o: o["state"] != "DRAFT"
         )
 
     def _confirm_and_route(self, so: SalesOrder, ship: date, when: str) -> None:
-        confirmed = self._confirm(so["name"])
-        if confirmed is None:
-            confirmed = self.desks.sales.sales_orders.get(so["name"]).body
-        state = confirmed["state"]
+        state = self._confirm(so["name"])["state"]
         c = self.s["customers"][so["customer"]]
         month = so["orderDate"][:7]
         jpy = amount_of(so["totalDue"]) * D(so["jpyExchangeRate"]["value"])
@@ -1161,9 +1162,8 @@ class Sim:
     def on_rename(self, when: str, customer: str) -> None:
         """有限会社 → 株式会社 (組織変更)。振込名義も変わるが、新しい名義はまだ登録されていない。"""
         c = self.s["customers"][customer]
-        cur = self.desks.sales.customers.get(customer).body
-        core = cur["title"].replace("有限会社", "")
-        prefix = cur["title"].startswith("有限会社")
+        core = c["name"].replace("有限会社", "")
+        prefix = c["name"].startswith("有限会社")
         new = ("株式会社" + core) if prefix else (core + "株式会社")
         self._update_customer(customer, {"title": new})
         c["name"], c["legal_form"] = new, "株式会社"
@@ -1327,7 +1327,7 @@ class Sim:
                 order,
                 skip_if=lambda o: o["state"] != "CREDIT_HOLD",
             )
-            if released is not None:
+            if released["state"] == "CONFIRMED":
                 lead = rng.randint(*LEAD_BDAYS[c["segment"]])
                 self.push(
                     at(
@@ -1343,10 +1343,10 @@ class Sim:
     def on_credit_review(self, when: str) -> None:
         """四半期ごとに、直近 3 か月の購入額に応じて与信限度額を見直す (2.5 か月分)。"""
         d = self.today
-        months = [
-            (d.replace(day=1) - timedelta(days=30 * i)).strftime("%Y-%m")
-            for i in range(1, 4)
-        ]
+        months, first = [], d.replace(day=1)
+        for _ in range(3):
+            first = (first - timedelta(days=1)).replace(day=1)
+            months.append(first.strftime("%Y-%m"))
         for code, c in self.s["customers"].items():
             if not c["active"]:
                 continue
@@ -1359,28 +1359,34 @@ class Sim:
                 c["limit"] = target
 
     # =============================================================== ハンドラー: 倉庫
-    def on_fulfil(self, when: str, order: str) -> None:
+    def on_fulfil(
+        self, when: str, order: str, backorder: list[list[str]] | None = None
+    ) -> None:
+        """受注を出荷する。backorder は、前回の欠品で残った [明細番号, 数量] である。
+
+        再実行では出荷済みの場合があるため、残数を API の出荷済数量から計算しない。
+        """
         rng, d = self.rng, self.today
         so = self.desks.warehouse.sales_orders.get(order).body
-        if so["state"] not in ("CONFIRMED", "PARTIALLY_SHIPPED"):
+        if so["state"] == "CANCELLED":
             return
+        due = None if backorder is None else {int(n): D(q) for n, q in backorder}
         shipments = self.desks.warehouse.shipments
         by_wh: dict[str, list[dict[str, Any]]] = {}
-        backorder = False
+        rest: list[list[str]] = []
         for ln in so["lines"]:
-            open_q = (
-                D(ln["quantity"]["value"])
-                - D(ln["shippedQuantity"]["value"])
-                - D(ln["cancelledQuantity"]["value"])
-            )
-            if open_q <= 0:
+            if due is None:
+                open_q = D(ln["quantity"]["value"])
+            elif ln["lineNumber"] in due:
+                open_q = due[ln["lineNumber"]]
+            else:
                 continue
             q = open_q
             if rng.random() < 0.02:  # 欠品: 一部を先に出荷し、残りを後日出荷する
                 q = (open_q * D(str(rng.choice([0, 0.5, 0.7])))).to_integral_value(
                     ROUND_DOWN
                 )
-                backorder = True
+                rest.append([str(ln["lineNumber"]), str(open_q - q)])
             if q > 0:
                 by_wh.setdefault(ln["location"], []).append(
                     {"orderLineNumber": ln["lineNumber"], "quantity": {"value": str(q)}}
@@ -1418,8 +1424,6 @@ class Sim:
                 shipping,
                 skip_if=lambda s: s["state"] != "PLANNED",
             )
-            if doc is None:
-                doc = shipments.get(sh["name"]).body
             transit = (
                 rng.randint(1, 2)
                 if so["totalDue"]["currencyCode"] == "JPY"
@@ -1446,7 +1450,7 @@ class Sim:
             invoice = doc.get("invoice")
             if invoice is not None:
                 self._invoice_issued(invoice)
-        if backorder:
+        if rest:
             self.push(
                 at(
                     jpcal.add_business_days(d, rng.randint(3, 8)),
@@ -1455,6 +1459,7 @@ class Sim:
                 ),
                 "fulfil",
                 order=order,
+                backorder=rest,
             )
 
     def on_deliver(self, when: str, shipment: str) -> None:
@@ -1517,8 +1522,6 @@ class Sim:
             receipt,
             skip_if=lambda x: x["state"] != "REQUESTED",
         )
-        if doc is None:
-            doc = returns.get(ret).body
         credit_memo = doc.get("creditMemoInvoice")
         if credit_memo is not None:
             self._credit_memo_issued(doc["customer"], credit_memo)
@@ -1542,7 +1545,8 @@ class Sim:
             datetime.fromisoformat(run["startTime"]) - timedelta(seconds=5)
         ).isoformat()
         invoices = self.desks.ar.invoices.list(filter=f'updateTime >= "{since}"')
-        for inv in invoices:
+        # API は更新日時順に返すため、入金の状況によって順序が変わらないように並べ替える
+        for inv in sorted(invoices, key=lambda i: i["name"]):
             if inv.get("billingRun") != run["name"]:
                 continue
             if inv["invoiceType"] == "CREDIT_MEMO":
