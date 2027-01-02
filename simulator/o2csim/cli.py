@@ -16,12 +16,14 @@ import argparse
 import logging
 import os
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from o2csim import engine
 from o2csim.desks import SECRETS, Desks
-from o2csim.engine import Sim
 from o2csim.model import State
+from o2csim.sim import Sim
+from o2csim.values import JST
 
 
 def _desks(state: State) -> Desks:
@@ -81,7 +83,7 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(f"{args.state} exists; remove it to start a new simulation")
         state = Sim.new_state(args.seed, args.scale, args.start)
         sim = Sim(_desks(state), args.state, state)
-        sim.setup(args.start)
+        engine.setup(sim, args.start)
         return
     if not args.state.exists():
         sys.exit(f"{args.state} not found; run 'o2csim init' first")
@@ -98,12 +100,10 @@ def main(argv: list[str] | None = None) -> None:
     sim = Sim(desks, args.state, state)
     try:
         if args.cmd == "backfill":
-            until = args.until or (
-                datetime.now(timezone(timedelta(hours=9))).date() - timedelta(days=1)
-            )
-            sim.run_backfill(until)
+            until = args.until or (datetime.now(JST).date() - timedelta(days=1))
+            engine.run_backfill(sim, until)
         else:
-            sim.run_live(args.speed)
+            engine.run_live(sim, args.speed)
     finally:
         desks.close()
 

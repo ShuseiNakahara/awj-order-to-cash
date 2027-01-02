@@ -12,6 +12,7 @@
 ## 構造
 
 - シミュレータ (simulator/) は DB に直接書き込まず、API (api-server/) だけを通して取引を生成する。API は Python SDK (sdk/) で呼び出し、パスと認証の処理をシミュレータに書かない (docs/decisions/0014)。
+- シミュレータの業務は、部門ごとのモジュールに `on_イベント名(sim, when, ...)` の関数として書き、engine.py の `HANDLERS` に登録する。中断後の再実行でも、同じ後続のイベントを予約する。
 - 業務の規則と状態の遷移は、エンティティのメソッドに書く。サービスは、検索、参照範囲の検査、保存だけを行う。トリガーは使用しない。
 - 更新は `@Transactional` のサービスで行い、集約ルートをリポジトリの `save` か `saveAndFlush` に渡す。このとき、`raise` で登録したドメインイベントを `Outbox` が同じトランザクションで保存し、Debezium が Kafka に送る。`save` を呼ばないとイベントは失われる。
 - テーブルは Flyway の SQL で定義し、Hibernate に DDL を生成させない (docs/decisions/0009)。
