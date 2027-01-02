@@ -54,7 +54,7 @@ API は次の順序で検証します。
 - Implicit フローと Resource Owner Password フローは使用しない
 - シークレットはリポジトリに格納しない。`infra/keycloak/awj-realm.json` では `${SIM_SALES_DESK_SECRET}` 形式で環境変数を参照する
 
-realm の登録済み利用者は、シミュレータのサービスアカウントと、営業管理職の「名無しの権兵衛」(`nanashino.gonbee`、ロールは `sales.manager`) です。`nanashino.gonbee` のパスワードは、`.env` の `SALES_MANAGER_PASSWORD` で指定します。
+realm の登録済み利用者は、シミュレータのサービスアカウントと、営業本部長の `yamada.taro` (`sales.manager`) です。`yamada.taro` のパスワードは、`.env` の `SALES_MANAGER_PASSWORD` で指定します。
 
 realm ファイルでクライアントスコープを定義した場合、Keycloak は標準スコープを自動生成しません。このため、`basic` (`sub`)、`profile` (`preferred_username`)、`roles` (`realm_access.roles`) を同一ファイルで定義しています。これらを削除すると、トークンから利用者名とロールが欠落します。
 
@@ -90,7 +90,7 @@ for item in client.open_items.list(filter='customer = "customers/C000001"'):
 
 ### ブラウザによるログイン
 
-`external-browser` を指定すると、最初の API 呼び出しでブラウザが開きます。`nanashino.gonbee` でログインすると、処理が続行します。
+`external-browser` を指定すると、最初の API 呼び出しでブラウザが開きます。`yamada.taro` でログインすると、処理が続行します。
 
 ```bash
 cd sdk
@@ -104,13 +104,13 @@ print(next(O2CClient().open_items.list(), None))'
 - 最後のトークン取得から 30 分、またはログインから 10 時間が経過すると、再度ログインが必要になる
 - 利用者を切り替える場合は、`~/.o2c/` を削除し、ブラウザでも Keycloak からログアウトする
 
-ログインだけでは、利用者の権限は増えません。`nanashino.gonbee` が `credit.approve` を要求すると、トークンにはこのスコープが含まれます。それでも、`credit.controller` ロールがないため、与信保留の解除は 403 になります。
+ログインだけでは、利用者の権限は増えません。`yamada.taro` が `credit.approve` を要求すると、トークンにはこのスコープが含まれます。それでも、`credit.controller` ロールがないため、与信保留の解除は 403 になります。
 
 #### 認可コードの横取り
 
 ログイン後、Keycloak はブラウザ経由で SDK に**認可コード**を渡します。SDK はこのコードをアクセストークンに交換します。
 
-SDK は利用者の端末で動作するため、プログラムに含めたシークレットは誰でも読み取れます。このため、`o2c-cli` にはシークレットがありません。同じ端末の別のプログラムが認可コードを読み取った場合、コードだけで交換できるとすれば、`nanashino.gonbee` として API を操作できます。
+SDK は利用者の端末で動作するため、プログラムに含めたシークレットは誰でも読み取れます。このため、`o2c-cli` にはシークレットがありません。同じ端末の別のプログラムが認可コードを読み取った場合、コードだけで交換できるとすれば、`yamada.taro` として API を操作できます。
 
 PKCE は、ログインを始めたプログラムだけが交換できるようにする仕組みです。
 
