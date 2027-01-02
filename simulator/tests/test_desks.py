@@ -28,6 +28,8 @@ def test_change_skips_a_finished_transition_and_raises_other_errors() -> None:
     def act(name: str, *, etag: str) -> Resource[str]:
         raise ApiError("POST", name, 409, "conflict")
 
-    assert change(get, act, "salesOrders/1", skip_if=lambda s: s != "DRAFT") is None
+    assert (
+        change(get, act, "salesOrders/1", skip_if=lambda s: s != "DRAFT") == "CONFIRMED"
+    )
     with pytest.raises(ApiError, match="409"):
         change(get, act, "salesOrders/1")

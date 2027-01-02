@@ -3,7 +3,7 @@ import time
 import httpx
 import pytest
 
-from o2c import ApiError, O2CClient
+from o2c import ApiError, AuthenticationError, O2CClient
 
 
 class Server:
@@ -111,3 +111,29 @@ def test_a_replayed_creation_has_a_body_but_no_etag() -> None:
     assert created.body["name"] == "salesOrders/1"
     with pytest.raises(ValueError, match="no ETag"):
         _ = created.etag
+
+
+@pytest.mark.parametrize("error", [httpx.ReadError, httpx.ConnectTimeout])
+def test_a_lost_connection_is_retried(error: type[httpx.TransportError]) -> None:
+    attempts = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise error("lost")
+        return order()
+
+    http = httpx.Client(transport=httpx.MockTransport(respond))
+    client = O2CClient(token="t", auth_type="token", http=http)
+    assert client.sales_orders.get("salesOrders/1").body["name"] == "salesOrders/1"
+
+
+def test_a_missing_realm_is_not_an_api_error() -> None:
+    missing = httpx.MockTransport(lambda _: httpx.Response(404, text="no realm"))
+    http = httpx.Client(transport=missing)
+    client = O2CClient(
+        client_id="c", client_secret="s", auth_type="oauth-m2m", http=http
+    )
+    with pytest.raises(AuthenticationError, match="404: no realm"):
+        client.sales_orders.get("salesOrders/1")

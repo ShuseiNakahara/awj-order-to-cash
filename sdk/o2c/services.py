@@ -60,8 +60,8 @@ class StateProvinces(_Service):
 class Employees(_Service):
     """社員"""
 
-    def list(self, *, filter: str | None = None) -> Iterator[types.Employee]:
-        return self._api.list("employees", types.Employee, filter=filter)
+    def list(self) -> Iterator[types.Employee]:
+        return self._api.list("employees", types.Employee)
 
 
 class Products(_Service):
@@ -124,8 +124,8 @@ class CurrencyRates(_Service):
 class FiscalPeriods(_Service):
     """会計期間"""
 
-    def list(self, *, filter: str | None = None) -> Iterator[types.FiscalPeriod]:
-        return self._api.list("fiscalPeriods", types.FiscalPeriod, filter=filter)
+    def list(self) -> Iterator[types.FiscalPeriod]:
+        return self._api.list("fiscalPeriods", types.FiscalPeriod)
 
     def close(self, name: str) -> types.FiscalPeriod:
         return read(self._api.request("POST", f"/{name}:close"), types.FiscalPeriod)

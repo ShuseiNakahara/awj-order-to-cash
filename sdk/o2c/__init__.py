@@ -2,6 +2,6 @@
 
 from o2c.client import O2CClient
 from o2c.config import Config
-from o2c.transport import ApiError, Resource
+from o2c.transport import ApiError, AuthenticationError, Resource
 
-__all__ = ["ApiError", "Config", "O2CClient", "Resource"]
+__all__ = ["ApiError", "AuthenticationError", "Config", "O2CClient", "Resource"]
