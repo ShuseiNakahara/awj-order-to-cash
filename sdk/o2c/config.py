@@ -9,7 +9,7 @@ from __future__ import annotations
 import configparser
 import os
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict, Unpack
 
 
 class _Attribute(NamedTuple):
@@ -31,33 +31,27 @@ _ATTRIBUTES = {
 }
 
 
+class Options(TypedDict, total=False):
+    """O2CClient と Config に渡せる引数。省略した項目は、環境変数、設定ファイルの順に解決する。"""
+
+    api_url: str | None
+    discovery_url: str | None
+    token: str | None
+    client_id: str | None
+    client_secret: str | None
+    scopes: str | None
+    auth_type: str | None
+    profile: str | None
+    config_file: str | None
+
+
 class Config:
-    def __init__(
-        self,
-        *,
-        api_url: str | None = None,
-        discovery_url: str | None = None,
-        token: str | None = None,
-        client_id: str | None = None,
-        client_secret: str | None = None,
-        scopes: str | None = None,
-        auth_type: str | None = None,
-        profile: str | None = None,
-        config_file: str | None = None,
-    ) -> None:
-        arguments = {
-            "api_url": api_url,
-            "discovery_url": discovery_url,
-            "token": token,
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "scopes": scopes,
-            "auth_type": auth_type,
-            "profile": profile,
-            "config_file": config_file,
-        }
+    def __init__(self, **options: Unpack[Options]) -> None:
+        # ty は、Unpack で受け取る引数の名前の誤りを検出しない
+        if unknown := options.keys() - _ATTRIBUTES.keys():
+            raise TypeError(f"unknown options: {', '.join(sorted(unknown))}")
         # 空文字列は、環境変数と設定ファイルでも未設定として扱う
-        self._values = {k: v for k, v in arguments.items() if v is not None and v != ""}
+        self._values = {k: str(v) for k, v in options.items() if v}
         self._load_environment()
         self._load_file()
         self._reject_ambiguous_auth()

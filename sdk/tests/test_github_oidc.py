@@ -56,7 +56,7 @@ def test_each_access_token_needs_a_new_id_token() -> None:
     o2c = client()
     assert "id-token-1" in o2c.sales_orders.get("salesOrders/1").body["name"]
     assert "id-token-1" in o2c.sales_orders.get("salesOrders/1").body["name"]
-    renewed = o2c.sales_orders._api._credentials.headers(refresh=True)
+    renewed = o2c.sales_orders._api._auth_headers(True)
     assert "id-token-2" in renewed["Authorization"]
 
 

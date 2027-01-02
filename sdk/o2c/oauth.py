@@ -58,7 +58,8 @@ class CachedToken:
         self._access_token = ""
         self._expires_at = 0.0
 
-    def headers(self, *, refresh: bool = False) -> dict[str, str]:
+    def headers(self, refresh: bool) -> dict[str, str]:
+        """認証ヘッダーを返す。refresh が真の場合は、キャッシュしたトークンを使用しない。"""
         if refresh or time.monotonic() > self._expires_at - 30:
             grant = self._fetch()
             self._access_token = grant["access_token"]

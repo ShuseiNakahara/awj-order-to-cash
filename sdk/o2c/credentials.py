@@ -10,24 +10,15 @@ import httpx
 from o2c.browser import ExternalBrowser
 from o2c.config import Config
 from o2c.oauth import AuthorizationServer, CachedToken, describe
-from o2c.transport import AuthenticationError, Credentials, read, send
+from o2c.transport import AuthenticationError, read, send
 
 
-class StaticToken:
-    """取得済みのアクセストークン。有効期限が切れても更新できない。"""
-
-    def __init__(self, token: str) -> None:
-        self._token = token
-
-    def headers(self, *, refresh: bool = False) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self._token}"}
+def _token(cfg: Config, http: httpx.Client) -> CachedToken | None:
+    token = cfg.token
+    return None if token is None else CachedToken(lambda: {"access_token": token})
 
 
-def _token(cfg: Config, http: httpx.Client) -> Credentials | None:
-    return None if cfg.token is None else StaticToken(cfg.token)
-
-
-def _oauth_m2m(cfg: Config, http: httpx.Client) -> Credentials | None:
+def _oauth_m2m(cfg: Config, http: httpx.Client) -> CachedToken | None:
     if cfg.client_id is None or cfg.client_secret is None:
         return None
     server = AuthorizationServer(cfg.discovery_url, http)
@@ -37,7 +28,7 @@ def _oauth_m2m(cfg: Config, http: httpx.Client) -> Credentials | None:
     )
 
 
-def _github_oidc(cfg: Config, http: httpx.Client) -> Credentials | None:
+def _github_oidc(cfg: Config, http: httpx.Client) -> CachedToken | None:
     """GitHub が署名した ID トークンを、シークレットの代わりに Keycloak へ提示する (RFC 7523)。"""
     # id-token: write を許可したジョブにだけ、GitHub Actions が設定する
     url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
@@ -67,7 +58,7 @@ def _github_oidc(cfg: Config, http: httpx.Client) -> Credentials | None:
     return CachedToken(lambda: server.grant(assertion))
 
 
-def _external_browser(cfg: Config, http: httpx.Client) -> Credentials | None:
+def _external_browser(cfg: Config, http: httpx.Client) -> CachedToken | None:
     # 無人のプログラムがログインを待ち続けないように、明示した場合だけ使用する
     if cfg.auth_type != "external-browser":
         return None
@@ -77,7 +68,7 @@ def _external_browser(cfg: Config, http: httpx.Client) -> Credentials | None:
     return CachedToken(browser.fetch)
 
 
-_STRATEGIES: dict[str, Callable[[Config, httpx.Client], Credentials | None]] = {
+_STRATEGIES: dict[str, Callable[[Config, httpx.Client], CachedToken | None]] = {
     # 試す順に並べる
     "token": _token,
     "oauth-m2m": _oauth_m2m,
@@ -86,7 +77,7 @@ _STRATEGIES: dict[str, Callable[[Config, httpx.Client], Credentials | None]] = {
 }
 
 
-def default_credentials(cfg: Config, http: httpx.Client) -> Credentials:
+def default_credentials(cfg: Config, http: httpx.Client) -> CachedToken:
     for auth_type, strategy in _STRATEGIES.items():
         if cfg.auth_type in (None, auth_type):
             credentials = strategy(cfg, http)
