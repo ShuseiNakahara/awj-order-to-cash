@@ -133,7 +133,7 @@ Keycloak、API、シミュレータを並行して実行するため、3 つの�
 cp .env.example .env
 ```
 
-`.env` の `change-me` をすべて変更します。各ターミナルで、次のコマンドにより環境変数を読み込みます。
+`.env` の `change-me` をすべて変更します。`SALES_MANAGER_PASSWORD` は 12 文字以上とします。各ターミナルで、次のコマンドにより環境変数を読み込みます。
 
 ```bash
 set -a && . ./.env && set +a
@@ -239,15 +239,16 @@ rm simulator/o2csim-state.json
 
 ### 障害時の確認事項
 
-| 症状                                        | 確認事項                                                                                             |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `missing client secrets in the environment` | 当該ターミナルで `.env` を読込済みである                                                             |
-| `AuthenticationError` (401)                 | Keycloak 起動時のシークレットと現在の `.env` が一致している (手順 3)                                 |
-| `AuthenticationError` (404)                 | Keycloak に realm を読込済みで、`O2C_DISCOVERY_URL` が正しい (手順 3)                                |
-| トークン取得時の接続エラー                  | Keycloak が起動している。既定値以外の場所で起動した場合は、`O2C_DISCOVERY_URL` を設定済みである      |
-| `bootstrap_org.sql has not been loaded`     | 手順 2 のスクリプトを、API の接続先と同一のデータベースに適用している                                |
-| `o2csim-state.json exists`                  | 前回の状態ファイルが残存している。初期状態から再実行する場合は、データベースの再作成と併せて削除する |
-| API の起動失敗                              | `O2C_DB_URL` のポートとデータベース名、`APP_DB_PASSWORD` が手順 2 と一致している                     |
+| 症状                                                 | 確認事項                                                                                             |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `missing client secrets in the environment`          | 当該ターミナルで `.env` を読込済みである                                                             |
+| `AuthenticationError` (401)                          | Keycloak 起動時のシークレットと現在の `.env` が一致している (手順 3)                                 |
+| `AuthenticationError` (404)                          | Keycloak に realm を読込済みで、`O2C_DISCOVERY_URL` が正しい (手順 3)                                |
+| `invalidPasswordMinLengthMessage` で Keycloak が停止 | `SALES_MANAGER_PASSWORD` が 12 文字以上である                                                        |
+| トークン取得時の接続エラー                           | Keycloak が起動している。既定値以外の場所で起動した場合は、`O2C_DISCOVERY_URL` を設定済みである      |
+| `bootstrap_org.sql has not been loaded`              | 手順 2 のスクリプトを、API の接続先と同一のデータベースに適用している                                |
+| `o2csim-state.json exists`                           | 前回の状態ファイルが残存している。初期状態から再実行する場合は、データベースの再作成と併せて削除する |
+| API の起動失敗                                       | `O2C_DB_URL` のポートとデータベース名、`APP_DB_PASSWORD` が手順 2 と一致している                     |
 
 ## テスト
 

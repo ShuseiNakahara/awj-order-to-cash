@@ -504,9 +504,63 @@
       "attributes": {
         "client.secret.creation.time": "0"
       }
+    },
+    {
+      "clientId": "o2c-cli",
+      "name": "O2C SDK (人のブラウザログイン)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://127.0.0.1/callback"],
+      "webOrigins": [],
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles",
+        "o2c-audience",
+        "customers.read",
+        "products.read",
+        "organization.read",
+        "currency-rates.read",
+        "finance.read",
+        "orders.read",
+        "shipments.read",
+        "billing.read",
+        "receivables.read"
+      ],
+      "optionalClientScopes": [
+        "customers.write",
+        "products.write",
+        "organization.write",
+        "currency-rates.write",
+        "orders.write",
+        "orders.price_override",
+        "credit.approve",
+        "shipments.write",
+        "billing.run",
+        "receivables.write",
+        "finance.close"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
     }
   ],
   "users": [
+    {
+      "username": "yamada.taro",
+      "enabled": true,
+      "firstName": "太郎",
+      "lastName": "山田",
+      "email": "yamada.taro@awj.example",
+      "emailVerified": true,
+      "credentials": [
+        { "type": "password", "value": "${SALES_MANAGER_PASSWORD}" }
+      ],
+      "realmRoles": ["sales.manager"]
+    },
     {
       "username": "service-account-sim-product-desk",
       "enabled": true,
