@@ -65,3 +65,5 @@ def test_incomplete_or_unknown_credentials_are_rejected() -> None:
         O2CClient(client_id="c", client_secret="")
     with pytest.raises(ValueError, match=match):
         O2CClient(token="t", auth_type="basic")
+    with pytest.raises(TypeError, match="unknown options: tokn"):
+        O2CClient(tokn="t")

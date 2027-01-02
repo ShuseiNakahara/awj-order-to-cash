@@ -49,29 +49,9 @@ class Customer(TypedDict):
     title: str
 
 
-class Price(TypedDict):
-    name: str
-    product: str
-    unitPrice: Money
-
-
-class RevisePricesResponse(TypedDict):
-    prices: list[Price]
-
-
 class SpecialOffer(TypedDict):
     name: str
     products: list[str]
-
-
-class CurrencyRate(TypedDict):
-    name: str
-    averageRate: DecimalValue
-    endOfDayRate: DecimalValue
-
-
-class BatchUpdateCurrencyRatesResponse(TypedDict):
-    currencyRates: list[CurrencyRate]
 
 
 class SalesOrderLine(TypedDict):

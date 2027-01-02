@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Generic, NotRequired, Protocol, TypedDict, TypeVar, cast
+from typing import Any, Generic, NotRequired, TypedDict, TypeVar, cast
 
 import httpx
 
@@ -30,14 +30,6 @@ class ApiError(Exception):
 
 class AuthenticationError(Exception):
     """トークンを取得できない。API が要求を拒否した場合の ApiError とは区別する。"""
-
-
-class Credentials(Protocol):
-    """認証方式の違いを隠す境界。通信の処理は、どの方式でもこのメソッドだけを呼び出す。"""
-
-    def headers(self, *, refresh: bool = False) -> dict[str, str]:
-        """認証ヘッダーを返す。refresh を指定した場合は、キャッシュしたトークンを使用しない。"""
-        ...
 
 
 @dataclass(frozen=True)
@@ -72,10 +64,6 @@ def send(call: Callable[[], httpx.Response], attempts: int = 6) -> httpx.Respons
         else:
             if r.status_code not in (429, 502, 503, 504) or i == attempts - 1:
                 return r
-            retry_after = r.headers.get("Retry-After")
-            delay = (
-                float(retry_after) if retry_after and retry_after.isdigit() else delay
-            )
             log.warning("HTTP %s; retrying in %.1fs", r.status_code, delay)
         time.sleep(delay)
         delay = min(delay * 2, 30)
@@ -84,10 +72,13 @@ def send(call: Callable[[], httpx.Response], attempts: int = 6) -> httpx.Respons
 
 class ApiClient:
     def __init__(
-        self, base_url: str, credentials: Credentials, http: httpx.Client
+        self,
+        base_url: str,
+        auth_headers: Callable[[bool], dict[str, str]],
+        http: httpx.Client,
     ) -> None:
         self._base = base_url
-        self._credentials = credentials
+        self._auth_headers = auth_headers
         self._http = http
 
     def request(
@@ -110,7 +101,7 @@ class ApiClient:
                     params=query,
                     headers={
                         **(headers or {}),
-                        **self._credentials.headers(refresh=refresh),
+                        **self._auth_headers(refresh),
                     },
                 )
             )

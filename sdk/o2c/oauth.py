@@ -37,9 +37,12 @@ class AuthorizationServer:
             self._metadata = read(r, dict[str, str])
         return self._metadata[name]
 
-    def grant(self, data: dict[str, str], auth: httpx.Auth | None = None) -> Grant:
+    def grant(
+        self, data: Callable[[], dict[str, str]], auth: httpx.Auth | None = None
+    ) -> Grant:
+        """トークンを取得する。data は、再試行のたびに呼び出す。"""
         url = self.metadata("token_endpoint")
-        r = send(lambda: self._http.post(url, data=data, auth=auth or httpx.Auth()))
+        r = send(lambda: self._http.post(url, data=data(), auth=auth or httpx.Auth()))
         if r.status_code != 200:
             invalid = r.status_code == 400 and '"invalid_grant"' in r.text
             error = InvalidGrant if invalid else AuthenticationError
@@ -55,7 +58,8 @@ class CachedToken:
         self._access_token = ""
         self._expires_at = 0.0
 
-    def headers(self, *, refresh: bool = False) -> dict[str, str]:
+    def headers(self, refresh: bool) -> dict[str, str]:
+        """認証ヘッダーを返す。refresh が真の場合は、キャッシュしたトークンを使用しない。"""
         if refresh or time.monotonic() > self._expires_at - 30:
             grant = self._fetch()
             self._access_token = grant["access_token"]

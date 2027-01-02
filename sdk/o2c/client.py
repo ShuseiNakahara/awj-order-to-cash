@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Unpack
+
 import httpx
 
 from o2c import services
-from o2c.config import Config
+from o2c.config import Config, Options
 from o2c.credentials import default_credentials
 from o2c.transport import ApiClient
 
@@ -18,35 +20,14 @@ class O2CClient:
     """
 
     def __init__(
-        self,
-        *,
-        api_url: str | None = None,
-        discovery_url: str | None = None,
-        token: str | None = None,
-        client_id: str | None = None,
-        client_secret: str | None = None,
-        scopes: str | None = None,
-        auth_type: str | None = None,
-        profile: str | None = None,
-        config_file: str | None = None,
-        http: httpx.Client | None = None,
+        self, *, http: httpx.Client | None = None, **options: Unpack[Options]
     ) -> None:
-        self.config = Config(
-            api_url=api_url,
-            discovery_url=discovery_url,
-            token=token,
-            client_id=client_id,
-            client_secret=client_secret,
-            scopes=scopes,
-            auth_type=auth_type,
-            profile=profile,
-            config_file=config_file,
-        )
+        self.config = Config(**options)
         self._owns_http = http is None
         self._http = http or httpx.Client(timeout=30)
         api = ApiClient(
             self.config.api_url,
-            default_credentials(self.config, self._http),
+            default_credentials(self.config, self._http).headers,
             self._http,
         )
         self.customers = services.Customers(api)

@@ -90,9 +90,8 @@ class Prices(_Service):
 
     def revise(
         self, price_list: str, body: Body, *, idempotency_key: str | None = None
-    ) -> types.RevisePricesResponse:
-        r = self._api.create(f"/{price_list}/prices:revise", body, idempotency_key)
-        return read(r, types.RevisePricesResponse)
+    ) -> None:
+        self._api.create(f"/{price_list}/prices:revise", body, idempotency_key)
 
 
 class SpecialOffers(_Service):
@@ -116,9 +115,8 @@ class SpecialOffers(_Service):
 class CurrencyRates(_Service):
     """為替レート"""
 
-    def batch_update(self, body: Body) -> types.BatchUpdateCurrencyRatesResponse:
-        r = self._api.request("POST", "/currencyRates:batchUpdate", json=body)
-        return read(r, types.BatchUpdateCurrencyRatesResponse)
+    def batch_update(self, body: Body) -> None:
+        self._api.request("POST", "/currencyRates:batchUpdate", json=body)
 
 
 class FiscalPeriods(_Service):

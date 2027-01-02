@@ -47,7 +47,7 @@ class ExternalBrowser:
             return None
         try:
             return self._server.grant(
-                {
+                lambda: {
                     "grant_type": "refresh_token",
                     "client_id": self._client_id,
                     "refresh_token": self._path.read_text(encoding="utf-8"),
@@ -112,7 +112,7 @@ class ExternalBrowser:
             reason = answer.get("error_description", answer.get("error"))
             raise AuthenticationError(f"login failed: {reason}")
         return self._server.grant(
-            {
+            lambda: {
                 "grant_type": "authorization_code",
                 "client_id": self._client_id,
                 "code": answer["code"],
