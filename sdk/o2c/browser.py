@@ -94,7 +94,7 @@ class ExternalBrowser:
             if self._scopes is not None:
                 query["scope"] = self._scopes
             url = (
-                f"{self._server.endpoint('authorization_endpoint')}?{urlencode(query)}"
+                f"{self._server.metadata('authorization_endpoint')}?{urlencode(query)}"
             )
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:

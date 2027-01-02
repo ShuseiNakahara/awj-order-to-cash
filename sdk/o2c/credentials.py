@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 
 import httpx
 
 from o2c.browser import ExternalBrowser
 from o2c.config import Config
-from o2c.oauth import AuthorizationServer, CachedToken
-from o2c.transport import Credentials
+from o2c.oauth import AuthorizationServer, CachedToken, Grant, describe
+from o2c.transport import AuthenticationError, Credentials, read, send
 
 
 class StaticToken:
@@ -34,6 +35,38 @@ def _oauth_m2m(cfg: Config, http: httpx.Client) -> Credentials | None:
     return CachedToken(lambda: server.grant({"grant_type": "client_credentials"}, auth))
 
 
+def _github_oidc(cfg: Config, http: httpx.Client) -> Credentials | None:
+    """GitHub が署名した ID トークンを、シークレットの代わりに Keycloak へ提示する (RFC 7523)。"""
+    # id-token: write を許可したジョブにだけ、GitHub Actions が設定する
+    url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
+    request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    if cfg.client_id is None or url is None or request_token is None:
+        return None
+    server = AuthorizationServer(cfg.discovery_url, http)
+
+    def fetch() -> Grant:
+        # Keycloak は ID トークンを 1 回しか受け付けないため、毎回取得する
+        r = send(
+            lambda: http.get(
+                httpx.URL(url).copy_merge_params(
+                    {"audience": server.metadata("issuer")}
+                ),
+                headers={"Authorization": f"Bearer {request_token}"},
+            )
+        )
+        if r.status_code != 200:
+            raise AuthenticationError(describe("GET", url, r))
+        return server.grant(
+            {
+                "grant_type": "client_credentials",
+                "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                "client_assertion": read(r, dict[str, str])["value"],
+            }
+        )
+
+    return CachedToken(fetch)
+
+
 def _external_browser(cfg: Config, http: httpx.Client) -> Credentials | None:
     # 無人のプログラムがログインを待ち続けないように、明示した場合だけ使用する
     if cfg.auth_type != "external-browser":
@@ -48,6 +81,7 @@ _STRATEGIES: dict[str, Callable[[Config, httpx.Client], Credentials | None]] = {
     # 試す順に並べる
     "token": _token,
     "oauth-m2m": _oauth_m2m,
+    "github-oidc": _github_oidc,
     "external-browser": _external_browser,
 }
 

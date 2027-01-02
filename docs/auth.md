@@ -44,11 +44,12 @@ API は次の順序で検証します。
 
 ## 認証: OIDC (Keycloak)
 
-| クライアント     | 種別             | フロー                         | 用途                                  |
-| ---------------- | ---------------- | ------------------------------ | ------------------------------------- |
-| `o2c-api`        | リソースサーバー | —                              | アクセストークンの `aud`              |
-| `o2c-cli`        | public           | **Authorization Code と PKCE** | SDK を使用する人のブラウザログイン    |
-| `sim-*` (7 種類) | confidential     | **Client Credentials**         | 取引シミュレータ。業務部門ごとに 1 つ |
+| クライアント     | 種別             | フロー                                       | 用途                                  |
+| ---------------- | ---------------- | -------------------------------------------- | ------------------------------------- |
+| `o2c-api`        | リソースサーバー | —                                            | アクセストークンの `aud`              |
+| `o2c-cli`        | public           | **Authorization Code と PKCE**               | SDK を使用する人のブラウザログイン    |
+| `ci-verifier`    | confidential     | **Client Credentials** (GitHub の署名で認証) | CI による受注の参照                   |
+| `sim-*` (7 種類) | confidential     | **Client Credentials**                       | 取引シミュレータ。業務部門ごとに 1 つ |
 
 - アクセストークンの有効期限は 5 分とする
 - Implicit フローと Resource Owner Password フローは使用しない
@@ -70,11 +71,12 @@ for item in client.open_items.list(filter='customer = "customers/C000001"'):
     print(item)
 ```
 
-| 認証方式 (`auth_type`) | 必要な値                               | 用途                                 |
-| ---------------------- | -------------------------------------- | ------------------------------------ |
-| `token`                | `O2C_TOKEN`                            | 取得済みのアクセストークンによる検証 |
-| `oauth-m2m`            | `O2C_CLIENT_ID` と `O2C_CLIENT_SECRET` | シミュレータなどの常駐プログラム     |
-| `external-browser`     | `O2C_AUTH_TYPE=external-browser`       | 人によるブラウザログイン             |
+| 認証方式 (`auth_type`) | 必要な値                                              | 用途                                 |
+| ---------------------- | ----------------------------------------------------- | ------------------------------------ |
+| `token`                | `O2C_TOKEN`                                           | 取得済みのアクセストークンによる検証 |
+| `oauth-m2m`            | `O2C_CLIENT_ID` と `O2C_CLIENT_SECRET`                | シミュレータなどの常駐プログラム     |
+| `github-oidc`          | `O2C_CLIENT_ID` と、GitHub Actions が設定する環境変数 | GitHub Actions のジョブ              |
+| `external-browser`     | `O2C_AUTH_TYPE=external-browser`                      | 人によるブラウザログイン             |
 
 値は、次の順序で決まります。
 
@@ -130,6 +132,38 @@ PKCE は、ログインを始めたプログラムだけが交換できるよう
 誤った乱数で交換を試みた認可コードは、無効になります。その後は本人も交換できないため、ログインをやり直します。
 
 PKCE が守るのは交換の段階だけです。逆に、攻撃者が自分の認可コードを SDK に送り込み、攻撃者の ID で操作させる手口もあります。SDK は、ログインごとに生成した `state` が一致しない応答を無視します。
+
+### GitHub Actions からの認証
+
+CI は、シークレットを保存せずに API を呼び出します。GitHub が実行中のジョブに発行する ID トークンを、シークレットの代わりに Keycloak へ提示する方式です。この方式を Workload Identity Federation (WIF) と呼びます。
+
+1. SDK は、GitHub から ID トークンを取得する。署名したのは GitHub であり、`sub` にリポジトリと実行環境が記載されている
+2. SDK は、ID トークンを Keycloak に提示する
+3. Keycloak は、GitHub の公開鍵で署名を検証し、`sub` を `ci-verifier` に登録した値と照合する
+4. Keycloak は、`ci-verifier` のアクセストークンを発行する。ロールは `auditor`、スコープは `orders.read` だけである
+
+ジョブには `id-token: write` の権限と、`O2C_CLIENT_ID` の指定が必要です。使用例は `.github/workflows/ci.yml` の `e2e` ジョブにあります。
+
+#### 署名だけを信頼できない理由
+
+GitHub は、他人のリポジトリのジョブにも同じ鍵で署名します。署名だけを検証すると、GitHub の全利用者のジョブが `ci-verifier` として認証されます。このため、Keycloak は `sub` の完全一致も要求します。
+
+```text
+repo:ShuseiNakahara@91191801/awj-order-to-cash@1501942541:environment:e2e
+```
+
+`@` の後の数値は、所有者とリポジトリの ID です。名前は改名や削除の後に他人が再取得できますが、ID は再利用されません。
+
+| 提示した ID トークン                           | Keycloak の応答              |
+| ---------------------------------------------- | ---------------------------- |
+| `sub` が登録した値と一致する                   | 200                          |
+| ほかのリポジトリ、または同名で ID が異なるもの | 401                          |
+| 同じリポジトリの、`e2e` 以外の環境のジョブ     | 401                          |
+| GitHub 以外の鍵で署名したもの                  | 401                          |
+| `aud` が Keycloak の realm ではないもの        | 400 `Invalid token audience` |
+| 一度使用したもの                               | 400 `Token reuse detected`   |
+
+リポジトリをフォークした場合は、`infra/keycloak/awj-realm.json` の `jwt.credential.sub` を変更します。
 
 ### シミュレータのクライアント
 
