@@ -8,7 +8,7 @@ from collections.abc import Callable
 import httpx
 
 from o2c.config import Config
-from o2c.transport import ApiError, Credentials, send
+from o2c.transport import AuthenticationError, Credentials, send
 
 
 class StaticToken:
@@ -47,7 +47,7 @@ class ClientCredentials:
         if self._token_url is None:
             r = send(lambda: self._http.get(self._discovery_url))
             if r.status_code != 200:
-                raise ApiError("GET", self._discovery_url, r.status_code, r.text[:300])
+                raise _failure("GET", self._discovery_url, r)
             self._token_url = str(r.json()["token_endpoint"])
         url = self._token_url
         r = send(
@@ -56,10 +56,14 @@ class ClientCredentials:
             )
         )
         if r.status_code != 200:
-            raise ApiError("POST", url, r.status_code, r.text[:300])
+            raise _failure("POST", url, r)
         grant = r.json()
         self._access_token = grant["access_token"]
         self._expires_at = time.monotonic() + grant.get("expires_in", 300)
+
+
+def _failure(method: str, url: str, r: httpx.Response) -> AuthenticationError:
+    return AuthenticationError(f"{method} {url} -> {r.status_code}: {r.text[:300]}")
 
 
 def _token(cfg: Config, http: httpx.Client) -> Credentials | None:

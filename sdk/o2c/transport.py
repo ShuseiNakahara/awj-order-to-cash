@@ -28,6 +28,10 @@ class ApiError(Exception):
         super().__init__(f"{method} {path} -> {status}: {detail}")
 
 
+class AuthenticationError(Exception):
+    """トークンを取得できない。API が要求を拒否した場合の ApiError とは区別する。"""
+
+
 class Credentials(Protocol):
     """認証方式の違いを隠す境界。通信の処理は、どの方式でもこのメソッドだけを呼び出す。"""
 
@@ -58,8 +62,8 @@ def send(call: Callable[[], httpx.Response], attempts: int = 6) -> httpx.Respons
         try:
             r = call()
         except (
-            httpx.ConnectError,
-            httpx.ReadTimeout,
+            httpx.NetworkError,
+            httpx.TimeoutException,
             httpx.RemoteProtocolError,
         ) as e:
             if i == attempts - 1:

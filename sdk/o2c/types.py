@@ -77,8 +77,6 @@ class BatchUpdateCurrencyRatesResponse(TypedDict):
 class SalesOrderLine(TypedDict):
     lineNumber: int
     quantity: DecimalValue
-    shippedQuantity: DecimalValue
-    cancelledQuantity: DecimalValue
     location: str
 
 
