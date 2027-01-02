@@ -77,11 +77,38 @@ jobs:
     if: github.event_name == 'push' || needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # Keycloak に提示する ID トークンの取得
+    # PR と main で ID トークンの sub を同じ値にする (infra/keycloak/awj-realm.json の ci-verifier)
+    environment:
+      name: e2e
+      deployment: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: cp .env.example .env
       - run: ./scripts/e2e.sh
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      # フォークと Dependabot の PR には、ID トークンが発行されない
+      - name: Read an order with the GitHub identity
+        if: >-
+          github.event_name == 'push' ||
+          (github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]')
+        env:
+          O2C_AUTH_TYPE: github-oidc
+          O2C_CLIENT_ID: ci-verifier
+        run: |
+          order=$(docker compose exec -T postgres psql -U o2c_owner -d o2c -Atc \
+            "SELECT min(sales_order_number) FROM sales.sales_order_header")
+          uv run --project sdk --locked python -c '
+          import sys
+          from o2c import O2CClient
+          print(O2CClient().sales_orders.get(f"salesOrders/{sys.argv[1]}").body["state"])
+          ' "$order"
       - if: failure()
         run: docker compose ps -a && docker compose logs --tail 100

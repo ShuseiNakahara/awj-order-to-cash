@@ -22,28 +22,28 @@ class InvalidGrant(AuthenticationError):
 
 
 class AuthorizationServer:
-    """OpenID Connect の設定情報から、Keycloak のエンドポイントを取得して呼び出す。"""
+    """OpenID Connect の設定情報に従い、Keycloak を呼び出す。"""
 
     def __init__(self, discovery_url: str, http: httpx.Client) -> None:
         self._discovery_url = discovery_url
         self._http = http
-        self._endpoints: dict[str, str] = {}
+        self._metadata: dict[str, str] = {}
 
-    def endpoint(self, name: str) -> str:
-        if not self._endpoints:
+    def metadata(self, name: str) -> str:
+        if not self._metadata:
             r = send(lambda: self._http.get(self._discovery_url))
             if r.status_code != 200:
-                raise AuthenticationError(_describe("GET", self._discovery_url, r))
-            self._endpoints = read(r, dict[str, str])
-        return self._endpoints[name]
+                raise AuthenticationError(describe("GET", self._discovery_url, r))
+            self._metadata = read(r, dict[str, str])
+        return self._metadata[name]
 
     def grant(self, data: dict[str, str], auth: httpx.Auth | None = None) -> Grant:
-        url = self.endpoint("token_endpoint")
+        url = self.metadata("token_endpoint")
         r = send(lambda: self._http.post(url, data=data, auth=auth or httpx.Auth()))
         if r.status_code != 200:
             invalid = r.status_code == 400 and '"invalid_grant"' in r.text
             error = InvalidGrant if invalid else AuthenticationError
-            raise error(_describe("POST", url, r))
+            raise error(describe("POST", url, r))
         return read(r, Grant)
 
 
@@ -63,5 +63,5 @@ class CachedToken:
         return {"Authorization": f"Bearer {self._access_token}"}
 
 
-def _describe(method: str, url: str, r: httpx.Response) -> str:
+def describe(method: str, url: str, r: httpx.Response) -> str:
     return f"{method} {url} -> {r.status_code}: {r.text[:300]}"

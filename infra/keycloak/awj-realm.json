@@ -546,6 +546,44 @@
       "attributes": {
         "pkce.code.challenge.method": "S256"
       }
+    },
+    {
+      "clientId": "ci-verifier",
+      "name": "CI の検証 (GitHub Actions)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "federated-jwt",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles",
+        "o2c-audience",
+        "orders.read"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "jwt.credential.issuer": "github-actions",
+        "jwt.credential.sub": "repo:ShuseiNakahara@91191801/awj-order-to-cash@1501942541:environment:e2e"
+      }
+    }
+  ],
+  "identityProviders": [
+    {
+      "alias": "github-actions",
+      "displayName": "GitHub Actions",
+      "providerId": "oidc",
+      "enabled": true,
+      "hideOnLogin": true,
+      "config": {
+        "issuer": "https://token.actions.githubusercontent.com",
+        "useJwksUrl": "true",
+        "jwksUrl": "https://token.actions.githubusercontent.com/.well-known/jwks",
+        "validateSignature": "true",
+        "supportsClientAssertions": "true"
+      }
     }
   ],
   "users": [
@@ -602,6 +640,12 @@
       "enabled": true,
       "serviceAccountClientId": "sim-finance",
       "realmRoles": ["finance.controller"]
+    },
+    {
+      "username": "service-account-ci-verifier",
+      "enabled": true,
+      "serviceAccountClientId": "ci-verifier",
+      "realmRoles": ["auditor"]
     }
   ],
   "defaultDefaultClientScopes": ["basic", "profile", "roles"]
