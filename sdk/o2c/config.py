@@ -24,6 +24,7 @@ _ATTRIBUTES = {
     "token": _Attribute("O2C_TOKEN", auth="token", sensitive=True),
     "client_id": _Attribute("O2C_CLIENT_ID", auth="oauth"),
     "client_secret": _Attribute("O2C_CLIENT_SECRET", auth="oauth", sensitive=True),
+    "scopes": _Attribute("O2C_SCOPES"),
     "auth_type": _Attribute("O2C_AUTH_TYPE"),
     "profile": _Attribute("O2C_CONFIG_PROFILE"),
     "config_file": _Attribute("O2C_CONFIG_FILE"),
@@ -39,6 +40,7 @@ class Config:
         token: str | None = None,
         client_id: str | None = None,
         client_secret: str | None = None,
+        scopes: str | None = None,
         auth_type: str | None = None,
         profile: str | None = None,
         config_file: str | None = None,
@@ -49,6 +51,7 @@ class Config:
             "token": token,
             "client_id": client_id,
             "client_secret": client_secret,
+            "scopes": scopes,
             "auth_type": auth_type,
             "profile": profile,
             "config_file": config_file,
@@ -69,6 +72,7 @@ class Config:
         self.token = self._values.get("token")
         self.client_id = self._values.get("client_id")
         self.client_secret = self._values.get("client_secret")
+        self.scopes = self._values.get("scopes")
         self.auth_type = self._values.get("auth_type")
 
     def _load_environment(self) -> None:

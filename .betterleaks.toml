@@ -5,7 +5,7 @@
 # 本物のパスワードが含まれていれば検出される。
 filter = '''
 // placeholders in .env.example and scripts/test-db.sh (-dev-only is the ${VAR:-dev-only} default)
-finding["secret"] in ["change-me", "-dev-only"]
+finding["secret"] in ["change-me", "change-me-change-me", "-dev-only"]
 // psql variables, for example :'app_password'
 || matchesAny(finding["match"], [`^PASSWORD :'\w+'`])
 '''
