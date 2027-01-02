@@ -1,10 +1,10 @@
-# 設計上の決定
+# 重要な決定
 
-設計上の重要な決定を、Architectural Decision Records (ADR) として 1 件ずつ記録しています。書式と運用方法は [ADR-0000](0000-use-markdown-architectural-decision-records.md) で定めています。
+設計、開発ツール、規約などの重要な決定を、Architectural Decision Records (ADR) として 1 件ずつ記録しています。対象、書式、運用方法は [ADR-0000](0000-use-markdown-architectural-decision-records.md) で定めています。
 
 | 番号                                                         | 決定                                                               |
 | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| [0000](0000-use-markdown-architectural-decision-records.md)  | 設計上の決定を MADR で記録する                                     |
+| [0000](0000-use-markdown-architectural-decision-records.md)  | 重要な決定を MADR で記録する                                       |
 | [0001](0001-use-java-for-api-and-python-for-simulator.md)    | API を Java、シミュレータを Python で実装する                      |
 | [0002](0002-follow-adventureworks-schema.md)                 | データベースの構造を AdventureWorks に合わせる                     |
 | [0003](0003-use-c4-model-for-architecture-diagrams.md)       | アーキテクチャの図に C4 モデルを使用する                           |

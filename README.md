@@ -24,7 +24,7 @@ AWJ のデータベース、API、認証基盤に加え、取引を継続的に�
 | API の利用、権限設計の確認                   | ドメインモデル → [認証・認可](docs/auth.md) → [`api/openapi.yaml`](api/openapi.yaml)                        |
 | Databricks Lakebase Postgres 等への移行      | データエンジニアリング → [プラットフォーム互換性](docs/platform-compatibility.md)                           |
 | 用語の意味と英語の確認                       | [用語集](docs/glossary.md)                                                                                  |
-| 題材と構成の選定理由の確認                   | [コンセプト](docs/concept.md) → [設計上の決定 (ADR)](docs/decisions/README.md)                              |
+| 題材と構成の選定理由の確認                   | [コンセプト](docs/concept.md) → [重要な決定 (ADR)](docs/decisions/README.md)                                |
 
 ## システム構成
 
@@ -273,7 +273,7 @@ pre-commit run commitlint-branch --hook-stage manual
 │   └── tests
 │       └── smoke_o2c.sql      # 受注〜消込の E2E テストと制約の否定テスト
 ├── docs                       # 設計文書
-│   └── decisions              # 設計上の重要な決定の記録 (ADR)
+│   └── decisions              # 重要な決定の記録 (ADR)
 ├── infra
 │   ├── debezium               # CDC コネクタ / outbox コネクタ
 │   └── keycloak               # realm 定義
