@@ -63,12 +63,13 @@ The following files are derived from MADR 4.0.0, published in
 
 - docs/decisions/adr-template.md, adr-template-minimal.md, adr-template-bare.md
   and adr-template-bare-minimal.md: Japanese translations of the templates in
-  template/. The decision records in docs/decisions/ use their headings
+  template/. Most headings of the decision records in docs/decisions/
+  come from them
 - docs/decisions/0000-use-markdown-architectural-decision-records.md: the
   title and part of the considered options are translated from the record of
   the same name in template/; the rest is written for this repository
-- docs/decisions/.markdownlint.yml: an unmodified copy of
-  template/.markdownlint.yml
+- docs/decisions/.markdownlint.yml: a copy of
+  template/.markdownlint.yml with its comments translated into Japanese
 
 MADR is dual-licensed under MIT OR CC0-1.0. This repository uses it under the
 MIT License:

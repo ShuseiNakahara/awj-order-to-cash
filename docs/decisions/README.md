@@ -1,10 +1,10 @@
 # 重要な決定
 
-設計、開発ツール、規約などの重要な決定を、Architectural Decision Records (ADR) として 1 件ずつ記録しています。対象、書式、運用方法は [ADR-0000](0000-use-markdown-architectural-decision-records.md) で定めています。
+設計、開発ツール、規約などの重要な決定を、Architectural Decision Records (ADR) として 1 件ずつ記録しています。記録の対象は [ADR-0017](0017-record-any-important-decision.md)、書式と運用方法は [ADR-0000](0000-use-markdown-architectural-decision-records.md) で定めています。
 
 | 番号                                                         | 決定                                                               |
 | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| [0000](0000-use-markdown-architectural-decision-records.md)  | 重要な決定を MADR で記録する                                       |
+| [0000](0000-use-markdown-architectural-decision-records.md)  | 設計上の決定を MADR で記録する                                     |
 | [0001](0001-use-java-for-api-and-python-for-simulator.md)    | API を Java、シミュレータを Python で実装する                      |
 | [0002](0002-follow-adventureworks-schema.md)                 | データベースの構造を AdventureWorks に合わせる                     |
 | [0003](0003-use-c4-model-for-architecture-diagrams.md)       | アーキテクチャの図に C4 モデルを使用する                           |
@@ -21,6 +21,7 @@
 | [0014](0014-separate-python-sdk-from-simulator.md)           | API のクライアントを Python SDK として分離し、認証方式を統一する   |
 | [0015](0015-log-in-with-authorization-code-and-pkce.md)      | 人のログインに認可コードグラントと PKCE を使用する                 |
 | [0016](0016-authenticate-github-actions-without-secrets.md)  | GitHub Actions を、シークレットを使用せずに認証する                |
+| [0017](0017-record-any-important-decision.md)                | 設計に限らず、重要な決定を ADR に記録する                          |
 
 新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
 
