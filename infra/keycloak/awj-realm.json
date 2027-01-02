@@ -550,11 +550,11 @@
   ],
   "users": [
     {
-      "username": "yamada.taro",
+      "username": "nanashino.gonbee",
       "enabled": true,
-      "firstName": "太郎",
-      "lastName": "山田",
-      "email": "yamada.taro@awj.example",
+      "firstName": "権兵衛",
+      "lastName": "名無しの",
+      "email": "nanashino.gonbee@awj.example",
       "emailVerified": true,
       "credentials": [
         { "type": "password", "value": "${SALES_MANAGER_PASSWORD}" }
