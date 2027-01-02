@@ -18,6 +18,7 @@
 | [0011](0011-split-openapi-contract-by-domain.md)             | OpenAPI の契約を業務領域ごとに分割する                             |
 | [0012](0012-use-conventional-commits.md)                     | コミットメッセージに Conventional Commits を使用する               |
 | [0013](0013-align-postgresql-version-with-data-platforms.md) | PostgreSQL のメジャーバージョンをデータ基盤に合わせる              |
+| [0014](0014-separate-python-sdk-from-simulator.md)           | API のクライアントを Python SDK として分離し、認証方式を統一する   |
 
 新しい ADR は、次のいずれかのテンプレートを `NNNN-title-with-dashes.md` に複製して作成します。`NNNN` は次の連番です。
 

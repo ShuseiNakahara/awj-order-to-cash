@@ -89,6 +89,7 @@ Docker による全体構成で、取引の生成から Kafka への送信まで
 | API 契約 (`api/openapi.yaml`)      | OpenAPI 3.1 の仕様検証、結合テストでのレスポンス検証                         | —                                           |
 | API サーバー (`api-server/`)       | 結合テスト 31 件 (業務フロー、取引条件、セキュリティ、API の共通規則、契約)  | 負荷試験                                    |
 | 認証 (`infra/keycloak/`)           | Keycloak 26 の起動、シミュレータのトークンによる API 実行                    | 人間の利用者によるログイン (利用者は未登録) |
+| Python SDK (`sdk/`)                | 全メソッドの要求と API 契約の一致、シミュレータからの API 実行               | シミュレータ以外での使用                    |
 | シミュレータ (`simulator/`)        | 規模 0.01 での 20 か月分、規模 0.03 での 34 か月分の生成                     | 規模 1.0                                    |
 | CDC (`db/cdc/`, `infra/debezium/`) | 受注・請求書・消込の件数とドメインイベントの総数について、DB と Kafka の一致 | 長時間の連続稼働、障害からの復旧            |
 | `docker-compose.yml`               | WSL2 上の Docker Desktop での全コンテナの起動                                | 他の環境                                    |
@@ -276,6 +277,7 @@ pre-commit run commitlint-branch --hook-stage manual
 ├── infra
 │   ├── debezium               # CDC コネクタ / outbox コネクタ
 │   └── keycloak               # realm 定義
+├── sdk                        # API を呼び出す Python SDK
 └── simulator                  # 取引シミュレータ (Python)
 ```
 

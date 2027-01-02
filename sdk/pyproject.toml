@@ -1,0 +1,34 @@
+[project]
+name = "awj-o2c-sdk"
+version = "0.1.0"
+description = "Python SDK for the AWJ order-to-cash API"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["httpx>=0.27,<1"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pyyaml>=6"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.ruff.lint]
+# I: import の順序、ANN: 型注釈を必須とし Any を禁止、PGH: 包括的な抑制を禁止、
+# PYI: 型付けの慣用的な書き方、S: セキュリティ
+extend-select = ["I", "ANN", "PGH", "PYI", "S"]
+# S101: テストで assert を使用する
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+# S105、S106: テストのダミーのシークレット
+"tests/*" = ["S105", "S106"]
+
+[tool.setuptools.package-data]
+o2c = ["py.typed"]
+
+[tool.setuptools.packages.find]
+include = ["o2c*"]
+
+[tool.ty.rules]
+all = "error"

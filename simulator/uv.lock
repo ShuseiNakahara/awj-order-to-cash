@@ -16,6 +16,23 @@ wheels = [
 ]
 
 [[package]]
+name = "awj-o2c-sdk"
+version = "0.1.0"
+source = { editable = "../sdk" }
+dependencies = [
+  { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.27,<1" }]
+
+[package.metadata.requires-dev]
+dev = [
+  { name = "pytest", specifier = ">=8" },
+  { name = "pyyaml", specifier = ">=6" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -93,6 +110,7 @@ name = "o2csim"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+  { name = "awj-o2c-sdk" },
   { name = "httpx" },
 ]
 
@@ -102,7 +120,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "httpx", specifier = ">=0.27,<1" }]
+requires-dist = [
+  { name = "awj-o2c-sdk", editable = "../sdk" },
+  { name = "httpx", specifier = ">=0.27,<1" },
+]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]

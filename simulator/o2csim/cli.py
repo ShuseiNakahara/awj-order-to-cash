@@ -5,9 +5,9 @@
   o2csim live     [--speed 1]                                     follow the wall clock (JST)
 
 Configuration comes from the environment (see .env.example):
-  O2C_API_URL     default http://localhost:8080/api/v1
-  O2C_TOKEN_URL   default http://localhost:8180/realms/awj/protocol/openid-connect/token
-  SIM_*_SECRET    one client secret per desk
+  O2C_API_URL        default http://localhost:8080/api/v1
+  O2C_DISCOVERY_URL  default http://localhost:8180/realms/awj/.well-known/openid-configuration
+  SIM_*_SECRET       one client secret per desk
 """
 
 from __future__ import annotations
@@ -19,24 +19,17 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from o2csim.api import DESKS, Api
+from o2csim.desks import SECRETS, Desks
 from o2csim.engine import Sim
 from o2csim.model import State
 
 
-def _api(state: State) -> Api:
-    missing = [env for _, env in DESKS.values() if not os.environ.get(env, "")]
+def _desks(state: State) -> Desks:
+    missing = [env for env in SECRETS.values() if not os.environ.get(env, "")]
     if missing:
         sys.exit(f"missing client secrets in the environment: {', '.join(missing)}")
-    return Api(
-        os.environ.get("O2C_API_URL", "http://localhost:8080/api/v1"),
-        os.environ.get(
-            "O2C_TOKEN_URL",
-            "http://localhost:8180/realms/awj/protocol/openid-connect/token",
-        ),
-        {desk: os.environ[env] for desk, (_, env) in DESKS.items()},
-        state["run_id"],
-    )
+    secrets = {client_id: os.environ[env] for client_id, env in SECRETS.items()}
+    return Desks(secrets, state["run_id"])
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -87,7 +80,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.state.exists():
             sys.exit(f"{args.state} exists; remove it to start a new simulation")
         state = Sim.new_state(args.seed, args.scale, args.start)
-        sim = Sim(_api(state), args.state, state)
+        sim = Sim(_desks(state), args.state, state)
         sim.setup(args.start)
         return
     if not args.state.exists():
@@ -101,8 +94,8 @@ def main(argv: list[str] | None = None) -> None:
         for k, v in sorted(state["totals"].items()):
             print(f"  {k:32} {v}")
         return
-    api = _api(state)
-    sim = Sim(api, args.state, state)
+    desks = _desks(state)
+    sim = Sim(desks, args.state, state)
     try:
         if args.cmd == "backfill":
             until = args.until or (
@@ -112,7 +105,7 @@ def main(argv: list[str] | None = None) -> None:
         else:
             sim.run_live(args.speed)
     finally:
-        api.close()
+        desks.close()
 
 
 if __name__ == "__main__":
