@@ -5,6 +5,8 @@ date: 2026-12-24
 
 # 設計上の決定を MADR で記録する
 
+> 2027年1月2日に、記録の対象 (設計上の重要な決定) だけを [ADR-0017](0017-record-any-important-decision.md) で変更しました。その他の決定は有効です。
+
 ## 背景と課題
 
 本リポジトリでは、[adr.github.io](https://adr.github.io/) に従って Architectural Decision Records (ADR) を運用します。ADR は、設計上の重要な決定 1 件を、理由とともに記録する文書です。
