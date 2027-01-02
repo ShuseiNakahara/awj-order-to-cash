@@ -7,8 +7,9 @@ from typing import Any, cast
 import pytest
 from o2c import AuthenticationError, Resource
 
+from o2csim import engine
 from o2csim.desks import Desks
-from o2csim.engine import Sim
+from o2csim.sim import Sim
 
 ORDER = "salesOrders/1"
 CUSTOMER = "customers/C1"
@@ -101,10 +102,10 @@ def simulation(backend: Backend) -> Sim:
 def rerun(sim: Sim, limit: str) -> None:
     """イベントを実行し、保存前に異常終了したものとして、同じ状態から再実行する。"""
     before = copy.deepcopy(sim.s)
-    sim.process_until(limit)
+    engine.process_until(sim, limit)
     first = sim.s
     sim.s = before
-    sim.process_until(limit)
+    engine.process_until(sim, limit)
     assert sim.s == first
 
 
@@ -147,18 +148,18 @@ def test_the_credit_review_uses_the_last_three_months() -> None:
         "2025-03": 1_000_000,
     }
     sim.push("2025-04-01T15:00", "credit_review")
-    sim.process_until("2025-04-01T23:59")
+    engine.process_until(sim, "2025-04-01T23:59")
     assert sim.s["customers"][CUSTOMER]["limit"] == 5_000_000
 
 
 def test_an_authentication_failure_stops_the_simulation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fail(self: Sim, when: str) -> None:
+    def fail(sim: Sim, when: str) -> None:
         raise AuthenticationError("no realm")
 
-    monkeypatch.setattr(Sim, "on_fx", fail)
+    monkeypatch.setitem(engine.HANDLERS, "fx", fail)
     sim = simulation(Backend("CONFIRMED"))
     sim.push("2025-04-02T08:30", "fx")
     with pytest.raises(AuthenticationError):
-        sim.process_until("2025-04-02T23:59")
+        engine.process_until(sim, "2025-04-02T23:59")

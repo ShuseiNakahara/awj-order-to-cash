@@ -19,7 +19,8 @@ published by Microsoft in <https://github.com/microsoft/sql-server-samples>:
 - reference values: the names of address, phone number and contact types
   (db/migration/V2__person_and_human_resources.sql), and the types and
   categories of special offers, e.g. "Volume Discount"
-  (db/migration/V4__sales_and_finance.sql, simulator/o2csim/engine.py)
+  (db/migration/V4__sales_and_finance.sql, simulator/o2csim/engine.py,
+  simulator/o2csim/products.py)
 - the AdventureWorks table names and the summaries of their descriptions,
   quoted in docs/database-design.md to compare the two schemas
 
