@@ -19,7 +19,7 @@ def on_order(sim: Sim, when: str, customer: str, n: int) -> None:
     if not c["active"]:
         return
     lead = rng.randint(*LEAD_BDAYS[c["segment"]])
-    ship = jpcal.add_business_days(d, lead)
+    ship = jpcal.COMPANY.get_nth_working_day(d, lead)
     po = (
         f"PO{d:%y%m%d}{rng.randint(0, 99999):05d}"
         if c["channel"] in ("EDI", "WEB") or rng.random() < 0.6
@@ -56,14 +56,14 @@ def on_order(sim: Sim, when: str, customer: str, n: int) -> None:
         ).body
         _confirm(sim, dup["name"])
         sim.push(
-            at(jpcal.next_business_day(d, inclusive=False), 9, 30),
+            at(jpcal.COMPANY.get_nth_working_day(d, 1), 9, 30),
             "cancel",
             order=dup["name"],
             reason="DUPLICATE",
         )
     elif rng.random() < 0.01:
         sim.push(
-            at(jpcal.next_business_day(d, inclusive=False), 9, 45),
+            at(jpcal.COMPANY.get_nth_working_day(d, 1), 9, 45),
             "cancel",
             order=so["name"],
             reason=rng.choice(

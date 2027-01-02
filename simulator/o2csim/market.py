@@ -202,14 +202,14 @@ def poisson(rng: random.Random, lam: float) -> int:
 
 def _season(sim: Sim, d: date) -> float:
     f = MONTH_FACTOR[d.month]
-    if d.month == 3 and d >= jpcal.add_business_days(jpcal.month_end(d), -5):
+    if d.month == 3 and d >= jpcal.COMPANY.get_nth_working_day(jpcal.month_end(d), -5):
         f *= 1.3  # 期末の押し込み
     return f
 
 
 def arrivals(sim: Sim, d: date) -> None:
     rng = sim.rng
-    bday = jpcal.is_business_day(d)
+    bday = jpcal.COMPANY.is_working_day(d)
     for code, c in sim.s["customers"].items():
         if not c["active"] or c["wind_down"] is not None or c["ready"] > d.isoformat():
             continue

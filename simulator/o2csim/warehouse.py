@@ -91,8 +91,8 @@ def on_fulfil(
         if rng.random() < 0.015:
             sim.push(
                 at(
-                    jpcal.next_business_day(
-                        arrive + timedelta(days=rng.randint(2, 20))
+                    jpcal.COMPANY.get_nth_working_day(
+                        arrive + timedelta(days=rng.randint(2, 20)), 0
                     ),
                     11,
                     rng.randint(0, 59),
@@ -106,7 +106,7 @@ def on_fulfil(
     if rest:
         sim.push(
             at(
-                jpcal.add_business_days(d, rng.randint(3, 8)),
+                jpcal.COMPANY.get_nth_working_day(d, rng.randint(3, 8)),
                 13,
                 rng.randint(0, 59),
             ),
@@ -154,7 +154,7 @@ def on_return_request(sim: Sim, when: str, shipment: str) -> None:
         },
         idempotency_key=sim.desks.key(f"return:{shipment}:{d}"),
     ).body
-    nxt = jpcal.add_business_days(d, rng.randint(2, 7))
+    nxt = jpcal.COMPANY.get_nth_working_day(d, rng.randint(2, 7))
     kind = "return_reject" if rng.random() < 0.08 else "return_receive"
     sim.push(
         at(nxt, 15, rng.randint(0, 59)),

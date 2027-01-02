@@ -49,7 +49,7 @@ def on_credit_desk(sim: Sim, when: str) -> None:
             lead = rng.randint(*LEAD_BDAYS[c["segment"]])
             sim.push(
                 at(
-                    jpcal.add_business_days(d, max(1, lead - 1)),
+                    jpcal.COMPANY.get_nth_working_day(d, max(1, lead - 1)),
                     13,
                     rng.randint(0, 59),
                 ),
