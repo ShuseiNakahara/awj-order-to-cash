@@ -1,4 +1,5 @@
 import json
+import time
 from urllib.parse import parse_qs
 
 import httpx
@@ -16,8 +17,9 @@ def job(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "job-token")
 
 
-def client(github_status: int = 200) -> O2CClient:
+def client(github_status: int = 200, lost_responses: int = 0) -> O2CClient:
     issued = 0
+    used: set[str] = set()
 
     def respond(request: httpx.Request) -> httpx.Response:
         nonlocal issued
@@ -34,6 +36,12 @@ def client(github_status: int = 200) -> O2CClient:
             form = parse_qs(request.content.decode())
             assert form["grant_type"] == ["client_credentials"]
             assert "Authorization" not in request.headers
+            (assertion,) = form["client_assertion"]
+            if assertion in used:
+                return httpx.Response(400, text="Token reuse detected")
+            used.add(assertion)
+            if len(used) <= lost_responses:
+                raise httpx.ReadError("lost")
             return httpx.Response(200, json={"access_token": json.dumps(form)})
         return httpx.Response(200, json={"name": request.headers["Authorization"]})
 
@@ -50,6 +58,14 @@ def test_each_access_token_needs_a_new_id_token() -> None:
     assert "id-token-1" in o2c.sales_orders.get("salesOrders/1").body["name"]
     renewed = o2c.sales_orders._api._credentials.headers(refresh=True)
     assert "id-token-2" in renewed["Authorization"]
+
+
+def test_a_lost_token_response_is_retried_with_a_new_id_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    order = client(lost_responses=1).sales_orders.get("salesOrders/1").body
+    assert "id-token-2" in order["name"]
 
 
 def test_a_github_failure_is_an_authentication_error() -> None:

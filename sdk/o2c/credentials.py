@@ -9,7 +9,7 @@ import httpx
 
 from o2c.browser import ExternalBrowser
 from o2c.config import Config
-from o2c.oauth import AuthorizationServer, CachedToken, Grant, describe
+from o2c.oauth import AuthorizationServer, CachedToken, describe
 from o2c.transport import AuthenticationError, Credentials, read, send
 
 
@@ -32,7 +32,9 @@ def _oauth_m2m(cfg: Config, http: httpx.Client) -> Credentials | None:
         return None
     server = AuthorizationServer(cfg.discovery_url, http)
     auth = httpx.BasicAuth(cfg.client_id, cfg.client_secret)
-    return CachedToken(lambda: server.grant({"grant_type": "client_credentials"}, auth))
+    return CachedToken(
+        lambda: server.grant(lambda: {"grant_type": "client_credentials"}, auth)
+    )
 
 
 def _github_oidc(cfg: Config, http: httpx.Client) -> Credentials | None:
@@ -44,8 +46,8 @@ def _github_oidc(cfg: Config, http: httpx.Client) -> Credentials | None:
         return None
     server = AuthorizationServer(cfg.discovery_url, http)
 
-    def fetch() -> Grant:
-        # Keycloak は ID トークンを 1 回しか受け付けないため、毎回取得する
+    def assertion() -> dict[str, str]:
+        # Keycloak は ID トークンを 1 回しか受け付けないため、再試行でも取得し直す
         r = send(
             lambda: http.get(
                 httpx.URL(url).copy_merge_params(
@@ -56,15 +58,13 @@ def _github_oidc(cfg: Config, http: httpx.Client) -> Credentials | None:
         )
         if r.status_code != 200:
             raise AuthenticationError(describe("GET", url, r))
-        return server.grant(
-            {
-                "grant_type": "client_credentials",
-                "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-                "client_assertion": read(r, dict[str, str])["value"],
-            }
-        )
+        return {
+            "grant_type": "client_credentials",
+            "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            "client_assertion": read(r, dict[str, str])["value"],
+        }
 
-    return CachedToken(fetch)
+    return CachedToken(lambda: server.grant(assertion))
 
 
 def _external_browser(cfg: Config, http: httpx.Client) -> Credentials | None:
